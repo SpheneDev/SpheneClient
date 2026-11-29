@@ -50,12 +50,15 @@ public sealed class IpcCallerMoodles : IIpcCaller
     }
 
     public bool APIAvailable { get; private set; } = false;
+    public string? ApiVersionDetail { get; private set; }
 
     public void CheckAPI()
     {
         try
         {
-            APIAvailable = _moodlesApiVersion.InvokeFunc() >= MinimumApiVersion;
+            var version = _moodlesApiVersion.InvokeFunc();
+            ApiVersionDetail = version.ToString();
+            APIAvailable = version >= MinimumApiVersion;
         }
         catch
         {

@@ -42,6 +42,7 @@ public sealed class IpcCallerCustomize : IIpcCaller
     }
 
     public bool APIAvailable { get; private set; } = false;
+    public string? ApiVersionDetail { get; private set; }
 
     public async Task RevertAsync(nint character)
     {
@@ -118,6 +119,7 @@ public sealed class IpcCallerCustomize : IIpcCaller
         try
         {
             var version = _customizePlusApiVersion.InvokeFunc();
+            ApiVersionDetail = $"{version.Item1}.{version.Item2}";
             APIAvailable = (version.Item1 == 6 && version.Item2 >= 0);
         }
         catch

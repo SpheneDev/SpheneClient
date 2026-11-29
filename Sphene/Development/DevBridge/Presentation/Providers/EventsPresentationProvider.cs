@@ -8,6 +8,7 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 /// opens them; no reusable application-state cache exists yet. The provider
 /// therefore reports the domain as unloaded instead of synthesizing data or
 /// issuing additional server requests.</summary>
+[PresentationDependency("events.entries")]
 internal sealed class EventsPresentationProvider : PresentationProviderBase
 {
     public EventsPresentationProvider(ILogger<EventsPresentationProvider> logger, SpheneMediator mediator)

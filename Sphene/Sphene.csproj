@@ -3,9 +3,9 @@
   <PropertyGroup>
     <Authors></Authors>
     <Company></Company>
-    <Version>1.1.16.2623</Version>
-    <AssemblyVersion>1.1.16.2623</AssemblyVersion>
-    <FileVersion>1.1.16.2623</FileVersion>
+    <Version>1.1.16.2626</Version>
+    <AssemblyVersion>1.1.16.2626</AssemblyVersion>
+    <FileVersion>1.1.16.2626</FileVersion>
     <Description>Through the power of Living Memory, this plugin harmonizes your Penumbra modifications and Glamourer configurations across all connected souls, ensuring endless synchronization in your shared digital realm.</Description>
     <Copyright></Copyright>
     <PackageProjectUrl>https://github.com/SpheneDev/client</PackageProjectUrl>
@@ -76,6 +76,7 @@
     <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgePresentationContracts.cs" Link="Development/DevBridge/DevBridgePresentationContracts.cs" />
     <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/ProductionReferenceContract.cs" Link="Development/DevBridge/ProductionReferenceContract.cs" />
     <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/PresentationFixtureData.cs" Link="Development/DevBridge/PresentationFixtureData.cs" />
+    <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/PresentationContractCatalog.cs" Link="Development/DevBridge/PresentationContractCatalog.cs" />
   </ItemGroup>
 
   <!-- Debug configuration with build timestamp -->
@@ -83,9 +84,9 @@
     <BuildDate>$([System.DateTime]::Now.ToString("ddMM"))</BuildDate>
     <BuildTime>$([System.DateTime]::Now.ToString("HHMM"))</BuildTime>
     <BuildTimestamp>$([System.DateTime]::Now.ToString("dd-MM-yy HH:mm:ss"))</BuildTimestamp>
-    <Version>1.1.16.2623</Version>
-    <AssemblyVersion>1.1.16.2623</AssemblyVersion>
-    <FileVersion>1.1.16.2623</FileVersion>
+    <Version>1.1.16.2626</Version>
+    <AssemblyVersion>1.1.16.2626</AssemblyVersion>
+    <FileVersion>1.1.16.2626</FileVersion>
     <DefineConstants>$(DefineConstants);BUILD_TIMESTAMP</DefineConstants>
   </PropertyGroup>
   
@@ -229,6 +230,18 @@
   <Target Name="VerifySpheneWorkbenchContracts" BeforeTargets="PrepareForBuild"
           Condition="'$(SpheneDevBridgeEnabled)' == 'true' And !Exists('$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgeIpcContracts.cs')">
     <Error Text="Sphene DevBridge shared contracts not found at '$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared'. Clone the private SpheneWorkbench repository next to SpheneClient or pass /p:SpheneWorkbenchRoot=&lt;path-to-SpheneWorkbench&gt;." />
+  </Target>
+
+  <!-- Presentation Coverage Guard: source-aware inventory/contract/provider
+       checks for DevBridge-enabled builds only. Plain production builds never
+       touch the workbench checkout. Findings fail the build with actionable
+       PBxxx diagnostics; tools/PRESENTATION_GUARD.md documents coverage. -->
+  <Target Name="SphenePresentationCoverageGuard" BeforeTargets="CoreCompile"
+          Condition="'$(SpheneDevBridgeEnabled)' == 'true'">
+    <Error Condition="!Exists('$(SpheneWorkbenchRoot)/tools/PresentationGuard/PresentationGuard.csproj')"
+           Text="Presentation Coverage Guard not found at '$(SpheneWorkbenchRoot)/tools/PresentationGuard' - update the SpheneWorkbench checkout." />
+    <Exec Command="dotnet build &quot;$(SpheneWorkbenchRoot)/tools/PresentationGuard/PresentationGuard.csproj&quot; -c Release -v q --nologo" />
+    <Exec Command="dotnet &quot;$(SpheneWorkbenchRoot)/tools/PresentationGuard/bin/Release/net10.0/Sphene.PresentationGuard.dll&quot; --client-root &quot;$(MSBuildProjectDirectory)/..&quot; --workbench-root &quot;$(SpheneWorkbenchRoot)&quot; --inventory &quot;$(SpheneWorkbenchRoot)/docs/Runs/Unified-Presentation-Architecture-001/03_PRESENTATION_DEPENDENCY_INVENTORY.json&quot; --baseline &quot;$(SpheneWorkbenchRoot)/tools/PresentationGuard/baseline.json&quot; --mode build" />
   </Target>
 
   <Target Name="VerifySpheneDevBridgeExcluded" AfterTargets="Build"

@@ -8,6 +8,13 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 /// <summary>Projects the notification inbox (pending actionable items).
 /// Message contents never enter the contract - only kinds, length-preserving
 /// redacted titles and timestamps.</summary>
+[PresentationDependency("notif.entries")]
+[PresentationDependency("notif.unread-accuracy")]
+[PresentationDependency("notif.action-payload")]
+[PresentationTrigger(typeof(UserNotificationReceivedMessage))]
+[PresentationTrigger(typeof(RefreshUiMessage))]
+[PresentationTrigger(typeof(ConnectedMessage))]
+[PresentationTrigger(typeof(DisconnectedMessage))]
 internal sealed class NotificationsPresentationProvider : PresentationProviderBase
 {
     private readonly NotificationInboxService _inbox;
@@ -40,12 +47,32 @@ internal sealed class NotificationsPresentationProvider : PresentationProviderBa
 
         RefreshState = "ready";
         IsPartial = false;
+        // The inbox only stores pending/unread items, so every transported
+        // entry is unread and UnreadCount is the full item count - not the
+        // capped entry slice.
         var entries = items.Take(64).Select(item => new PresentationNotificationEntry(
             PresentationSanitizer.Pseudonym(item.Id),
             item.Kind.ToString(),
             PresentationSanitizer.Redact(item.Title),
             IsUnread: true,
-            item.Timestamp)).ToArray();
-        return Serialize(new PresentationNotificationsState(entries.Length, items.Count, entries, IsUnloaded: false));
+            item.Timestamp,
+            item.Actor == null ? null : PresentationSanitizer.Pseudonym(item.Actor.UID),
+            string.IsNullOrWhiteSpace(item.GroupGid) ? null : PresentationSanitizer.GroupPseudonym(item.GroupGid),
+            item.Source,
+            string.IsNullOrWhiteSpace(item.Detail) ? null : PresentationSanitizer.Redact(item.Detail),
+            ActionKind(item))).ToArray();
+        return Serialize(new PresentationNotificationsState(items.Count, items.Count, entries, IsUnloaded: false));
     }
+
+    /// <summary>Semantic row action - payload objects stay client-side, only
+    /// the action category travels so hosts can route the row correctly.</summary>
+    private static string ActionKind(InboxItem item) => item.Kind switch
+    {
+        InboxKind.ModTransferDone => DevBridgePresentationContract.NotificationActionOpenDownloads,
+        InboxKind.Update => DevBridgePresentationContract.NotificationActionViewUpdate,
+        InboxKind.AreaBoundConsent => DevBridgePresentationContract.NotificationActionReviewConsent,
+        InboxKind.Chat => DevBridgePresentationContract.NotificationActionOpenChat,
+        InboxKind.Announcement => DevBridgePresentationContract.NotificationActionReadAnnouncement,
+        _ => DevBridgePresentationContract.NotificationActionNone,
+    };
 }

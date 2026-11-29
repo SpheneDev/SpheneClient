@@ -12,12 +12,27 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 /// <summary>Projects syncshell membership, roster presence state and roles
 /// from caches PairManager already maintains. Member identities are reduced to
 /// session-scoped pseudonyms plus approved-or-synthetic presentation names.</summary>
+[PresentationDependency("shell.identity")]
+[PresentationDependency("shell.owner-identity")]
+[PresentationDependency("shell.role-flags")]
+[PresentationDependency("shell.group-permissions")]
+[PresentationDependency("shell.preferred-perms")]
+[PresentationDependency("shell.member-perm-detail")]
+[PresentationDependency("shell.area-bound-membership")]
+[PresentationDependency("shell.invite-link")]
+[PresentationDependency("shell.own-flags")]
+[PresentationDependency("shell.member-rows")]
+[PresentationTrigger(typeof(ConnectedMessage))]
+[PresentationTrigger(typeof(DisconnectedMessage))]
+[PresentationTrigger(typeof(RefreshUiMessage))]
+[PresentationTrigger(typeof(StructuralRefreshUiMessage))]
 internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
 {
     private readonly PairManager _pairManager;
     private readonly ApiController _apiController;
     private readonly SpheneProfileManager _profileManager;
     private readonly DevBridgePresentationMediaService _media;
+    private readonly AreaBoundSyncshellService _areaBoundSyncshells;
 
     public SyncshellsPresentationProvider(
         ILogger<SyncshellsPresentationProvider> logger,
@@ -25,13 +40,15 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
         PairManager pairManager,
         ApiController apiController,
         SpheneProfileManager profileManager,
-        DevBridgePresentationMediaService media)
+        DevBridgePresentationMediaService media,
+        AreaBoundSyncshellService areaBoundSyncshells)
         : base(logger, mediator)
     {
         _pairManager = pairManager;
         _apiController = apiController;
         _profileManager = profileManager;
         _media = media;
+        _areaBoundSyncshells = areaBoundSyncshells;
         SubscribeDirty<ConnectedMessage>();
         SubscribeDirty<DisconnectedMessage>();
         SubscribeDirty<RefreshUiMessage>();
@@ -71,6 +88,7 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
             foreach (var uid in pairsByUid.Keys) rosterUids.Add(uid);
             var memberEntries = new List<PresentationSyncshellMember>(rosterUids.Count);
             var online = 0;
+            var ownerUid = group.Owner?.UID;
             foreach (var uid in rosterUids.OrderBy(x => x, StringComparer.Ordinal))
             {
                 pairsByUid.TryGetValue(uid, out var pair);
@@ -79,6 +97,11 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
                     : userInfo.HasFlag(GroupPairUserInfo.IsPinned) ? "Pinned"
                     : userInfo.HasFlag(GroupPairUserInfo.IsStaff) ? "Staff"
                     : "Member";
+                var isShellOwner = string.Equals(uid, ownerUid, StringComparison.Ordinal);
+                const GroupPairUserInfo roleMask = GroupPairUserInfo.IsModerator
+                    | GroupPairUserInfo.IsPinned | GroupPairUserInfo.IsStaff;
+                var roleFlags = (int)(userInfo & roleMask)
+                    | (isShellOwner ? DevBridgePresentationContract.MemberRoleOwner : 0);
                 Sphene.API.Data.UserData? identity = null;
                 group.MemberIdentities?.TryGetValue(uid, out identity);
                 var preferredName = pair?.UserData.PreferredName ?? identity?.PreferredName ?? string.Empty;
@@ -101,10 +124,27 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
                     DevBridgePresentationPolicy.ProfileTheme(uid, profile?.Theme, isOwner),
                     media.AvatarHash,
                     media.BannerHash,
-                    media.RowImageHash));
+                    media.RowImageHash,
+                    roleFlags,
+                    pair == null ? null : (int)pair.UserPair.OwnPermissions,
+                    pair == null ? null : (int)pair.UserPair.OtherPermissions,
+                    isShellOwner));
             }
 
-            var isOwnerShell = string.Equals(group.Owner.UID, _apiController.UID, StringComparison.Ordinal);
+            var isOwnerShell = string.Equals(ownerUid, _apiController.UID, StringComparison.Ordinal);
+            bool? isAreaBound;
+            bool? inviteAvailable;
+            try
+            {
+                isAreaBound = _areaBoundSyncshells.IsAreaBoundSyncshell(group.Group.GID);
+                inviteAvailable = !group.GroupPermissions.IsDisableInvites();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Development syncshell projection could not resolve area-bound state");
+                isAreaBound = null;
+                inviteAvailable = null;
+            }
             shells.Add(new PresentationSyncshellEntry(
                 PresentationSanitizer.GroupPseudonym(group.Group.GID),
                 PresentationSanitizer.Redact(group.Group.AliasOrGID),
@@ -114,9 +154,15 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
                 online,
                 group.GroupUserPermissions.IsPaused(),
                 null,
-                IsAreaBound: false,
+                isAreaBound,
                 memberEntries.ToArray(),
-                DevBridgePresentationPolicy.GroupAlias(group.Group.GID, group.Group.AliasOrGID)));
+                DevBridgePresentationPolicy.GroupAlias(group.Group.GID, group.Group.AliasOrGID),
+                string.IsNullOrWhiteSpace(ownerUid) ? null : PresentationSanitizer.Pseudonym(ownerUid),
+                (int)group.GroupPermissions,
+                (int)group.GroupUserPermissions,
+                group.GroupUserInfo.HasFlag(GroupPairUserInfo.IsPinned),
+                group.GroupUserInfo.HasFlag(GroupPairUserInfo.IsStaff),
+                inviteAvailable));
         }
 
         return Serialize(new PresentationSyncshellsState(shells.ToArray(), IsUnloaded: false));

@@ -17,6 +17,10 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 /// production exactly instead of relying on metric-equivalent substitute
 /// fonts. Font configuration names can only contain asset file names and
 /// sizes - no user data enters this projection.</summary>
+[PresentationDependency("fonts.atlas")]
+[PresentationDependency("fonts.glyph-tables")]
+[PresentationTrigger(typeof(RefreshUiMessage))]
+[PresentationTrigger(typeof(StructuralRefreshUiMessage))]
 internal sealed unsafe class FontsPresentationProvider : PresentationProviderBase
 {
     private readonly DevBridgePresentationMediaService _media;

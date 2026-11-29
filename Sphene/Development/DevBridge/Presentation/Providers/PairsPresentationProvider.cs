@@ -11,6 +11,20 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 
 /// <summary>Projects the pair (friend) state the PairManager already
 /// maintains. Reads existing caches only - no additional server requests.</summary>
+[PresentationDependency("pairs.collection")]
+[PresentationDependency("pair.presence")]
+[PresentationDependency("pair.relationship")]
+[PresentationDependency("pair.pause-perms")]
+[PresentationDependency("pair.applied-data")]
+[PresentationDependency("pair.remote-version")]
+[PresentationDependency("pair.group-memberships")]
+[PresentationDependency("pair.note-presence")]
+[PresentationDependency("pair.supporter-flag")]
+[PresentationTrigger(typeof(ConnectedMessage))]
+[PresentationTrigger(typeof(DisconnectedMessage))]
+[PresentationTrigger(typeof(RefreshUiMessage))]
+[PresentationTrigger(typeof(StructuralRefreshUiMessage))]
+[PresentationTrigger(typeof(CharacterDataReceivedForPairMessage))]
 internal sealed class PairsPresentationProvider : PresentationProviderBase
 {
     private readonly PairManager _pairManager;
@@ -105,7 +119,10 @@ internal sealed class PairsPresentationProvider : PresentationProviderBase
                 DevBridgePresentationPolicy.ProfileTheme(user?.UID, profile?.Theme, isOwner: false),
                 media.AvatarHash,
                 media.BannerHash,
-                media.RowImageHash));
+                media.RowImageHash,
+                HasNote: pair.GetNote() != null,
+                OwnPermissions: (int)pair.UserPair.OwnPermissions,
+                OtherPermissions: (int)pair.UserPair.OtherPermissions));
         }
 
         var state = new PresentationPairsState(entries.ToArray(), entries.Count, online, visible, IsUnloaded: false);

@@ -10,6 +10,15 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 /// <summary>Projects an allowlist of non-sensitive UI-affecting settings.
 /// Credentials, secret keys, server endpoints and personal notes never enter
 /// this projection.</summary>
+[PresentationDependency("settings.values")]
+[PresentationDependency("settings.census-state")]
+[PresentationDependency("settings.allowlist-audit")]
+[PresentationDependency("settings.theme")]
+[PresentationDependency("pair.display-alias")]
+[PresentationDependency("cui.filter-prefs")]
+[PresentationTrigger(typeof(RefreshUiMessage))]
+[PresentationTrigger(typeof(StructuralRefreshUiMessage))]
+[PresentationTrigger(typeof(CompactUiChange))]
 internal sealed class UiSettingsPresentationProvider : PresentationProviderBase
 {
     private readonly SpheneConfigService _configService;

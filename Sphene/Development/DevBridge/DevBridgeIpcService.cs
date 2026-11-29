@@ -169,7 +169,8 @@ internal sealed class DevBridgeIpcService : IHostedService, IDisposable
                 DevBridgeIpcContract.CaptureSchemaVersion,
                 DevBridgeIpcContract.MaxPayloadBytes,
                 providers.ToArray(),
-                [DevBridgeIpcContract.ScopeCharacterInspectorRead, DevBridgeIpcContract.ScopeApprovedMediaRead, DevBridgeIpcContract.ScopePresentationRead, DevBridgeIpcContract.ScopeProductionReferenceRender]);
+                [DevBridgeIpcContract.ScopeCharacterInspectorRead, DevBridgeIpcContract.ScopeApprovedMediaRead, DevBridgeIpcContract.ScopePresentationRead, DevBridgeIpcContract.ScopeProductionReferenceRender],
+                PresentationContractCatalog.Serialize(PresentationContractCatalog.Build()));
             return JsonSerializer.Serialize(response, _jsonOptions);
         }
         catch (Exception ex)

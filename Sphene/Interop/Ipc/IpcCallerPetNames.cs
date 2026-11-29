@@ -48,15 +48,18 @@ public sealed class IpcCallerPetNames : IIpcCaller
     }
 
     public bool APIAvailable { get; private set; } = false;
+    public string? ApiVersionDetail { get; private set; }
 
     public void CheckAPI()
     {
         try
         {
             APIAvailable = _enabled?.InvokeFunc() ?? false;
-            if (APIAvailable)
+            if (APIAvailable && _apiVersion != null)
             {
-                APIAvailable = _apiVersion?.InvokeFunc() is { Item1: 4, Item2: >= 0 };
+                var version = _apiVersion.InvokeFunc();
+                ApiVersionDetail = $"{version.Item1}.{version.Item2}";
+                APIAvailable = version is { Item1: 4, Item2: >= 0 };
             }
         }
         catch

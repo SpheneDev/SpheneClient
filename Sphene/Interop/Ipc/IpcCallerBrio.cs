@@ -31,6 +31,7 @@ public sealed class IpcCallerBrio : IIpcCaller
 
 
     public bool APIAvailable { get; private set; }
+    public string? ApiVersionDetail { get; private set; }
 
     public IpcCallerBrio(ILogger<IpcCallerBrio> logger, IDalamudPluginInterface dalamudPluginInterface,
         DalamudUtilService dalamudUtilService)
@@ -56,6 +57,7 @@ public sealed class IpcCallerBrio : IIpcCaller
         try
         {
             var version = _brioApiVersion.InvokeFunc();
+            ApiVersionDetail = $"{version.Item1}.{version.Item2}";
             APIAvailable = version.Item1 == RequiredApiMajorVersion && version.Item2 >= 0;
         }
         catch

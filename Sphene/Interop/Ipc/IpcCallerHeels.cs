@@ -39,6 +39,7 @@ public sealed class IpcCallerHeels : IIpcCaller
     }
 
     public bool APIAvailable { get; private set; } = false;
+    public string? ApiVersionDetail { get; private set; }
 
     private void HeelsOffsetChange(string offset)
     {
@@ -90,7 +91,9 @@ public sealed class IpcCallerHeels : IIpcCaller
     {
         try
         {
-            APIAvailable = _heelsGetApiVersion.InvokeFunc() is { Item1: 2, Item2: >= 4 };
+            var version = _heelsGetApiVersion.InvokeFunc();
+            ApiVersionDetail = $"{version.Item1}.{version.Item2}";
+            APIAvailable = version is { Item1: 2, Item2: >= 4 };
         }
         catch
         {

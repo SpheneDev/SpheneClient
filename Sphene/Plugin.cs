@@ -354,7 +354,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<PairManager>(),
                 s.GetRequiredService<ApiController>(),
                 s.GetRequiredService<SpheneProfileManager>(),
-                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>()));
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
+                s.GetRequiredService<AreaBoundSyncshellService>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.NotificationsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.NotificationsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
@@ -366,7 +367,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.PluginsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.PluginsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
-                s.GetRequiredService<Sphene.Interop.Ipc.IpcManager>()));
+                s.GetRequiredService<Sphene.Interop.Ipc.IpcManager>(),
+                _pluginInterface,
+                s.GetRequiredService<SpheneConfigService>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.EventsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.EventsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>()));

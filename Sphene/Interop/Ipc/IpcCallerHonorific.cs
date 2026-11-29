@@ -43,6 +43,7 @@ public sealed class IpcCallerHonorific : IIpcCaller
     }
 
     public bool APIAvailable { get; private set; } = false;
+    public string? ApiVersionDetail { get; private set; }
 
     private volatile string _lastLocalTitleJson = string.Empty;
 
@@ -67,7 +68,9 @@ public sealed class IpcCallerHonorific : IIpcCaller
     {
         try
         {
-            APIAvailable = _honorificApiVersion.InvokeFunc() is { Item1: 3, Item2: >= 1 };
+            var version = _honorificApiVersion.InvokeFunc();
+            ApiVersionDetail = $"{version.Item1}.{version.Item2}";
+            APIAvailable = version is { Item1: 3, Item2: >= 1 };
         }
         catch
         {

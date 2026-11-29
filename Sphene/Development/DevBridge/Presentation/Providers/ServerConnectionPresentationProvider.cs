@@ -8,6 +8,23 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 
 /// <summary>Projects the server connection state already maintained by the
 /// ApiController. Never performs network traffic of its own.</summary>
+[PresentationDependency("runtime.connection-state")]
+[PresentationDependency("connection.pause-state")]
+[PresentationDependency("connection.user-roles")]
+[PresentationDependency("connection.own-identity")]
+[PresentationDependency("connection.online-users")]
+[PresentationDependency("connection.version")]
+[PresentationDependency("connection.server-name")]
+[PresentationDependency("connection.auth-failure")]
+[PresentationDependency("connection.connected-services")]
+[PresentationDependency("connection.own-media")]
+[PresentationDependency("connection.area-syncshell-flags")]
+[PresentationTrigger(typeof(ConnectedMessage))]
+[PresentationTrigger(typeof(DisconnectedMessage))]
+[PresentationTrigger(typeof(HubReconnectingMessage))]
+[PresentationTrigger(typeof(HubReconnectedMessage))]
+[PresentationTrigger(typeof(RefreshUiMessage))]
+[PresentationTrigger(typeof(AreaBoundLocationChangedMessage))]
 internal sealed class ServerConnectionPresentationProvider : PresentationProviderBase
 {
     private readonly ApiController _apiController;

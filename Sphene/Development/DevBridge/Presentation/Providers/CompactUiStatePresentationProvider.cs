@@ -9,6 +9,11 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 /// draw into <see cref="DevBridgeCompactUiInteraction"/>. Owner clicks in game
 /// must be mirrored into the workbench rendering, so changes reported by the
 /// interaction sink mark this provider dirty outside of mediator messages.</summary>
+[PresentationDependency("cui.open-tags")]
+[PresentationDependency("cui.window-fold")]
+[PresentationDependency("cui.scroll")]
+[PresentationTrigger(typeof(StructuralRefreshUiMessage))]
+[PresentationTrigger(typeof(CompactUiChange))]
 internal sealed class CompactUiStatePresentationProvider : PresentationProviderBase
 {
     public CompactUiStatePresentationProvider(ILogger<CompactUiStatePresentationProvider> logger, SpheneMediator mediator)

@@ -90,6 +90,7 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
     }
 
     public bool APIAvailable { get; private set; }
+    public string? ApiVersionDetail { get; private set; }
     public bool PluginDetected { get; private set; }
 
     public void CheckAPI()
@@ -104,6 +105,7 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
             var version = _apiVersion.InvokeFunc();
             hasAnySignal = true;
             versionText = $"{version.Item1}.{version.Item2}";
+            ApiVersionDetail = versionText;
             versionCompatible = version.Item1 > RequiredApiMajorVersion
                                 || (version.Item1 == RequiredApiMajorVersion && version.Item2 >= RequiredApiMinorVersion);
             _preferLocalPlayerStateEvents = version.Item1 > LocalPlayerEventApiMajorVersion
