@@ -53,6 +53,10 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
     private readonly GetModDirectory _penumbraResolveModDir;
     private readonly ResolvePlayerPathsAsync _penumbraResolvePaths;
     private readonly GetGameObjectResourcePaths _penumbraResourcePaths;
+    private readonly GetGameObjectResourceTrees _penumbraResourceTrees;
+    private readonly GetCollectionForObject _penumbraCollectionForObject;
+    private readonly GetAllModSettings _penumbraAllModSettings;
+    private readonly GetModList _penumbraModList;
 
     public IpcCallerPenumbra(ILogger<IpcCallerPenumbra> logger, IDalamudPluginInterface pi, DalamudUtilService dalamudUtil,
         SpheneMediator spheneMediator, RedrawManager redrawManager) : base(logger, spheneMediator)
@@ -81,6 +85,10 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         });
         _penumbraConvertTextureFile = new ConvertTextureFile(pi);
         _penumbraResourcePaths = new GetGameObjectResourcePaths(pi);
+        _penumbraResourceTrees = new GetGameObjectResourceTrees(pi);
+        _penumbraCollectionForObject = new GetCollectionForObject(pi);
+        _penumbraAllModSettings = new GetAllModSettings(pi);
+        _penumbraModList = new GetModList(pi);
 
         _penumbraGameObjectResourcePathResolved = GameObjectResourcePathResolved.Subscriber(pi, ResourceLoaded);
 
@@ -194,6 +202,73 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         _penumbraDispose.Dispose();
         _penumbraInit.Dispose();
         _penumbraObjectIsRedrawn.Dispose();
+    }
+
+    public async Task<(bool Valid, bool Individual, Guid Id, string Name)> GetCollectionForObjectAsync(int objectIndex)
+    {
+        if (!APIAvailable) return (false, false, Guid.Empty, string.Empty);
+        try
+        {
+            return await _dalamudUtil.RunOnFrameworkThread(() =>
+            {
+                var result = _penumbraCollectionForObject.Invoke(objectIndex);
+                return (result.ObjectValid, result.IndividualSet, result.EffectiveCollection.Id, result.EffectiveCollection.Name);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Failed to query Penumbra collection for object");
+            return (false, false, Guid.Empty, string.Empty);
+        }
+    }
+
+    public async Task<Penumbra.Api.ResourceTreeDto?> GetResourceTreeAsync(int objectIndex)
+    {
+        if (!APIAvailable || objectIndex < 0 || objectIndex > ushort.MaxValue) return null;
+        try
+        {
+            return await _dalamudUtil.RunOnFrameworkThread(() =>
+                _penumbraResourceTrees.Invoke(true, (ushort)objectIndex).FirstOrDefault()).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Failed to query Penumbra resource tree");
+            return null;
+        }
+    }
+
+    public async Task<Dictionary<string, string>> GetModListAsync()
+    {
+        if (!APIAvailable) return [];
+        try
+        {
+            return await _dalamudUtil.RunOnFrameworkThread(() => _penumbraModList.Invoke()).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Failed to query Penumbra mod list");
+            return [];
+        }
+    }
+
+    public async Task<Dictionary<string, (bool Enabled, int Priority, Dictionary<string, List<string>> Options, bool Inherited, bool Temporary)>> GetAllModSettingsAsync(Guid collectionId)
+    {
+        if (!APIAvailable || collectionId == Guid.Empty) return [];
+        try
+        {
+            return await _dalamudUtil.RunOnFrameworkThread(() =>
+            {
+                var (ec, settings) = _penumbraAllModSettings.Invoke(collectionId);
+                return ec != PenumbraApiEc.Success || settings == null
+                    ? []
+                    : settings;
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Failed to query Penumbra collection mod settings");
+            return [];
+        }
     }
 
     public async Task AssignTemporaryCollectionAsync(ILogger logger, Guid collName, int idx)

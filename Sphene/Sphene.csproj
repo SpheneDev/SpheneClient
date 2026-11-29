@@ -3,9 +3,9 @@
   <PropertyGroup>
     <Authors></Authors>
     <Company></Company>
-    <Version>1.1.16.2469</Version>
-    <AssemblyVersion>1.1.16.2469</AssemblyVersion>
-    <FileVersion>1.1.16.2469</FileVersion>
+    <Version>1.1.16.2623</Version>
+    <AssemblyVersion>1.1.16.2623</AssemblyVersion>
+    <FileVersion>1.1.16.2623</FileVersion>
     <Description>Through the power of Living Memory, this plugin harmonizes your Penumbra modifications and Glamourer configurations across all connected souls, ensuring endless synchronization in your shared digital realm.</Description>
     <Copyright></Copyright>
     <PackageProjectUrl>https://github.com/SpheneDev/client</PackageProjectUrl>
@@ -44,14 +44,48 @@
     <AssemblyMetadata Include="IsTestBuild" Value="true" />
   </ItemGroup>
 
+  <!-- Development bridge sources are compile-time gated. Normal release and
+       test builds must neither compile nor package them. Opt in explicitly
+       with /p:SpheneDevBridgeEnabled=true for local development builds. -->
+  <PropertyGroup>
+    <SpheneDevBridgeEnabled Condition="'$(SpheneDevBridgeEnabled)' == ''">false</SpheneDevBridgeEnabled>
+    <!-- Root of the private SpheneWorkbench repository that hosts the shared
+         DevBridge contract sources. Defaults to a sibling checkout next to
+         this repository; override with /p:SpheneWorkbenchRoot=<path>. -->
+    <SpheneWorkbenchRoot Condition="'$(SpheneWorkbenchRoot)' == ''">$(MSBuildProjectDirectory)/../../SpheneWorkbench</SpheneWorkbenchRoot>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(SpheneDevBridgeEnabled)' == 'true'">
+    <DefineConstants>$(DefineConstants);SPHENE_DEV_BRIDGE</DefineConstants>
+    <BaseOutputPath>bin-devbridge/</BaseOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(SpheneDevBridgeEnabled)' != 'true'">
+    <Compile Remove="Development/DevBridge/**" />
+    <EmbeddedResource Remove="Development/DevBridge/**" />
+    <None Remove="Development/DevBridge/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="obj/**/*.cs" />
+    <Compile Remove="obj-devbridge/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SpheneDevBridgeEnabled)' == 'true'">
+    <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgeIpcContracts.cs" Link="Development/DevBridge/DevBridgeIpcContracts.cs" />
+    <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgePresentationContracts.cs" Link="Development/DevBridge/DevBridgePresentationContracts.cs" />
+    <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/ProductionReferenceContract.cs" Link="Development/DevBridge/ProductionReferenceContract.cs" />
+    <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/PresentationFixtureData.cs" Link="Development/DevBridge/PresentationFixtureData.cs" />
+  </ItemGroup>
+
   <!-- Debug configuration with build timestamp -->
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
     <BuildDate>$([System.DateTime]::Now.ToString("ddMM"))</BuildDate>
     <BuildTime>$([System.DateTime]::Now.ToString("HHMM"))</BuildTime>
     <BuildTimestamp>$([System.DateTime]::Now.ToString("dd-MM-yy HH:mm:ss"))</BuildTimestamp>
-    <Version>1.1.16.2469</Version>
-    <AssemblyVersion>1.1.16.2469</AssemblyVersion>
-    <FileVersion>1.1.16.2469</FileVersion>
+    <Version>1.1.16.2623</Version>
+    <AssemblyVersion>1.1.16.2623</AssemblyVersion>
+    <FileVersion>1.1.16.2623</FileVersion>
     <DefineConstants>$(DefineConstants);BUILD_TIMESTAMP</DefineConstants>
   </PropertyGroup>
   
@@ -190,5 +224,20 @@
     <!-- Official KLIPY wordmark - attribution overlay on rendered GIFs. -->
     <EmbeddedResource Include="Resources/Gifs/klipy-mark.png" />
   </ItemGroup>
+
+
+  <Target Name="VerifySpheneWorkbenchContracts" BeforeTargets="PrepareForBuild"
+          Condition="'$(SpheneDevBridgeEnabled)' == 'true' And !Exists('$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgeIpcContracts.cs')">
+    <Error Text="Sphene DevBridge shared contracts not found at '$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared'. Clone the private SpheneWorkbench repository next to SpheneClient or pass /p:SpheneWorkbenchRoot=&lt;path-to-SpheneWorkbench&gt;." />
+  </Target>
+
+  <Target Name="VerifySpheneDevBridgeExcluded" AfterTargets="Build"
+          Condition="'$(SpheneDevBridgeEnabled)' != 'true'">
+    <ItemGroup>
+      <_SpheneDevBridgeArtifact Include="$(OutDir)**/*DevBridge*" />
+    </ItemGroup>
+    <Error Condition="'@(_SpheneDevBridgeArtifact)' != ''"
+           Text="Development bridge artifact found in a non-development output: @(_SpheneDevBridgeArtifact)" />
+  </Target>
 
 </Project>

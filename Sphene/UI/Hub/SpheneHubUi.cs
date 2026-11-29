@@ -256,6 +256,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private List<AreaBoundSyncshellDto>? _areaBoundShells;
     private bool _areaBoundLoading;
     private bool _charaDataVisible;
+    private bool _dataAnalysisVisible;
     private bool _wasOpenBeforeGpose;
     private bool _suppressOpenStatePersist;
     private readonly SpheneConfigService _configService;
@@ -1117,6 +1118,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     _charaDataHubUi.DrawEmbeddedContent();
                     break;
                 case SpheneHubPage.DataAnalysis:
+                    _dataAnalysisVisible = true;
                     _dataAnalysisUi.DrawEmbeddedContent();
                     break;
                 case SpheneHubPage.ModSharing:
@@ -1333,6 +1335,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             _charaDataVisible = false;
             _charaDataHubUi.OnEmbeddedHidden();
+        }
+        if (_dataAnalysisVisible)
+        {
+            _dataAnalysisVisible = false;
+            _dataAnalysisUi.OnEmbeddedHidden();
         }
         if (_activePage == SpheneHubPage.Syncshells
             && (target.Page != SpheneHubPage.Syncshells
@@ -1577,6 +1584,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             _charaDataVisible = false;
             _charaDataHubUi.OnEmbeddedHidden();
+        }
+        if (_dataAnalysisVisible)
+        {
+            _dataAnalysisVisible = false;
+            _dataAnalysisUi.OnEmbeddedHidden();
         }
         _selectedGroupGid = null;
         _syncshellSubPage = SyncshellHubSubPage.List;

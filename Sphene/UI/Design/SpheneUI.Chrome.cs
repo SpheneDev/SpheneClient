@@ -145,6 +145,9 @@ public static partial class SpheneUI
         {
             public bool Collapsed;
             public float Amount;
+            // Workbench live-mirror override: applied and cleared inside
+            // UpdateCollapse where the window context is available.
+            public bool? OverrideCollapsed;
             public Vector2 OpenSize;
             public WindowSizeConstraints? SavedConstraints;
             public Vector2? SavedSize;
@@ -185,10 +188,31 @@ public static partial class SpheneUI
         /// when positive, shrinks the width alongside the height toward that
         /// collapsed size instead of keeping the open width.
         /// </summary>
+        /// <summary>Requests a fold-state change from outside the window draw.
+        /// Consumed inside <see cref="UpdateCollapse"/> where window context is
+        /// available; the target is snapped without animation so a time-frozen
+        /// renderer still lands on the requested end state.</summary>
+        internal static void SetFoldOverride(string windowName, bool collapsed)
+        {
+            GetFold(windowName).OverrideCollapsed = collapsed;
+        }
+
         public static void UpdateCollapse(Window window, string windowName,
             float collapsedHeightUnscaled, float collapsedWidthUnscaled = 0f)
         {
             var fold = GetFold(windowName);
+            if (fold.OverrideCollapsed is { } overrideTarget && overrideTarget != fold.Collapsed)
+            {
+                if (overrideTarget && fold.Amount <= 0f)
+                {
+                    fold.OpenSize = window.Size ?? ImGui.GetWindowSize();
+                }
+                var pos = ImGui.GetWindowPos();
+                fold.AnchorRightTop = new Vector2(pos.X + (window.Size?.X ?? ImGui.GetWindowSize().X), pos.Y);
+                fold.Collapsed = overrideTarget;
+                fold.Amount = overrideTarget ? 1f : 0f;
+            }
+            fold.OverrideCollapsed = null;
             var target = fold.Collapsed ? 1f : 0f;
             var animating = !MathF.Equals(fold.Amount, target);
             if (animating)
@@ -688,9 +712,20 @@ public static partial class SpheneUI
         /// the main viewport; <paramref name="strengthFactor"/> is the
         /// user-facing [0,1] blur amount.
         /// </summary>
+#if SPHENE_DEV_BRIDGE
+        private static bool _devReferenceRenderingActive;
+        internal static void SetDevReferenceRenderingActive(bool value) => _devReferenceRenderingActive = value;
+#endif
+
         public static void WindowBlur(float strengthFactor, Vector4? tintColor = null,
             float noiseOpacity = WindowBlurNoiseOpacity)
         {
+#if SPHENE_DEV_BRIDGE
+            if (_devReferenceRenderingActive)
+            {
+                return;
+            }
+#endif
             if (strengthFactor <= 0f)
             {
                 return;

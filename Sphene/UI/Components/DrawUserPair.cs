@@ -44,7 +44,9 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
     private readonly CharaDataManager _charaDataManager;
     private readonly PairManager _pairManager;
     private readonly SpheneConfigService _configService;
+#if SPHENE_EMOTE_SYNC
     private readonly LocalPairEmoteForceSyncService _localPairEmoteForceSyncService;
+#endif
     private readonly SpheneProfileManager _spheneProfileManager;
     private readonly ChatService _chatService;
     private byte[] _avatarBytes = [];
@@ -64,7 +66,10 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         ServerConfigurationManager serverConfigurationManager,
         UiSharedService uiSharedService, PlayerPerformanceConfigService performanceConfigService,
         CharaDataManager charaDataManager, PairManager pairManager, SpheneConfigService configService,
-        LocalPairEmoteForceSyncService localPairEmoteForceSyncService, SpheneProfileManager spheneProfileManager,
+#if SPHENE_EMOTE_SYNC
+        LocalPairEmoteForceSyncService localPairEmoteForceSyncService,
+#endif
+        SpheneProfileManager spheneProfileManager,
         ChatService chatService)
     {
         _id = id;
@@ -81,7 +86,9 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         _charaDataManager = charaDataManager;
         _pairManager = pairManager;
         _configService = configService;
+#if SPHENE_EMOTE_SYNC
         _localPairEmoteForceSyncService = localPairEmoteForceSyncService;
+#endif
         _spheneProfileManager = spheneProfileManager;
         _chatService = chatService;
         _mediator.Subscribe<PenumbraModTransferAvailableMessage>(this, OnPenumbraModTransferAvailable);
@@ -146,8 +153,10 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         {
             hasOfflineGrace = false;
         }
+#if SPHENE_EMOTE_SYNC
         var hasTimingSyncTarget = _localPairEmoteForceSyncService.IsTargetSelected(_pair.UserData.UID);
         var hasTimingLeader = _localPairEmoteForceSyncService.IsLeader(_pair.UserData.UID);
+#endif
         var rowTheme = SpheneTheme.Current;
         var color = ImRaii.PushColor(ImGuiCol.ChildBg,
             ImGui.ColorConvertFloat4ToU32(rowTheme.CompactPairRowHover), _wasHovered);
@@ -178,6 +187,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             SpheneUI.Profile.RowBackdrop(drawList, rowMin, rowMax, accent, _wasHovered, hoverT,
                 profileTheme.RowHover, profileTheme.RowIdle, rowImage, rowRadius);
 
+#if SPHENE_EMOTE_SYNC
             if (hasTimingSyncTarget)
             {
                 var rowStart = ImGui.GetCursorScreenPos();
@@ -187,7 +197,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 var endColor = new Vector4(0.60f, 0.34f, 1.0f, 0.0f);
                 DrawRowGradient(rowStart, rowEnd, startColor, endColor, rowRadius);
             }
-
+            
             if (hasTimingLeader)
             {
                 var rowStart = ImGui.GetCursorScreenPos();
@@ -197,6 +207,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 var endColor = new Vector4(1.0f, 0.30f, 0.76f, 0.0f);
                 DrawRowGradient(rowStart, rowEnd, startColor, endColor, rowRadius);
             }
+#endif
 
             DrawLeftSide(profile, accent, rowHeight, hasOfflineGrace);
             ImGui.SameLine();
@@ -257,6 +268,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         return SpheneUI.Media.Animated(key, data);
     }
 
+#if SPHENE_EMOTE_SYNC
     private static void DrawRowGradient(Vector2 rowStart, Vector2 rowEnd, Vector4 startColor, Vector4 endColor, float rounding)
     {
         var drawList = ImGui.GetWindowDrawList();
@@ -277,6 +289,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             drawList.AddRectFilled(new Vector2(x0, rowStart.Y), new Vector2(x1, rowEnd.Y), ImGui.ColorConvertFloat4ToU32(gradientColor), cornerRadius, flags);
         }
     }
+#endif
 
     private void DrawCommonClientMenu()
     {
@@ -287,6 +300,9 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 _displayHandler.OpenProfile(_pair);
                 ImGui.CloseCurrentPopup();
             }
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+            CompactUiProbes.ReportOpenProfileProbe(ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+#endif
             SpheneUI.AttachTooltip("Opens the profile for this user in a new window");
 
             if (_pair.IndividualPairStatus != API.Data.Enum.IndividualPairStatus.None
@@ -350,19 +366,15 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             ImGui.CloseCurrentPopup();
         }
         
+#if SPHENE_EMOTE_SYNC
         var emoteSyncEnabled =
-#if IS_TEST_BUILD
             true;
-#else
-            false;
-#endif
-
-
+        
         if (emoteSyncEnabled)
         {
         SpheneUI.Layout.Separator();
         SpheneUI.Text.Plain("Emote Sync");
-
+        
         var selectedForForceSync = _localPairEmoteForceSyncService.IsTargetSelected(_pair.UserData.UID);
         var selectionIcon = selectedForForceSync ? FontAwesomeIcon.ToggleOn : FontAwesomeIcon.ToggleOff;
         if (DrawStateColoredToggleButton(selectionIcon, "Local timing sync target", selectedForForceSync))
@@ -378,7 +390,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 TimeSpan.FromSeconds(3)));
         }
         SpheneUI.AttachTooltip("Marks this pair as a local timing-sync target. A pair cannot be both timing leader and target.");
-
+        
         var isLeader = _localPairEmoteForceSyncService.IsLeader(_pair.UserData.UID);
         var leaderIcon = isLeader ? FontAwesomeIcon.Crown : FontAwesomeIcon.User;
         if (DrawStateColoredToggleButton(leaderIcon, "Set as timing leader", isLeader))
@@ -394,7 +406,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 TimeSpan.FromSeconds(3)));
         }
         SpheneUI.AttachTooltip("When this leader triggers an emote update, your timing and selected target timing are reset to 0. Setting a leader disables auto reset on your emote and removes this pair from targets.");
-
+        
         var followLeaderEnabled = _localPairEmoteForceSyncService.FollowLeaderOnLeaderEmoteEnabled;
         var followLeaderIcon = followLeaderEnabled ? FontAwesomeIcon.ToggleOn : FontAwesomeIcon.ToggleOff;
         if (DrawStateColoredToggleButton(followLeaderIcon, "Follow leader emote timing", followLeaderEnabled))
@@ -407,7 +419,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 TimeSpan.FromSeconds(3)));
         }
         SpheneUI.AttachTooltip("Enables or disables automatic timing follow when your selected leader emotes.");
-
+        
         var autoResetEnabled = _localPairEmoteForceSyncService.AutoResetOnLocalEmoteEnabled;
         var autoResetIcon = autoResetEnabled ? FontAwesomeIcon.ToggleOn : FontAwesomeIcon.ToggleOff;
         if (DrawStateColoredToggleButton(autoResetIcon, "Auto reset selected on my emote", autoResetEnabled))
@@ -422,7 +434,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 TimeSpan.FromSeconds(3)));
         }
         SpheneUI.AttachTooltip("When enabled, selected visible targets are reset to animation time 0 whenever your emote state updates. Enabling this clears the timing leader.");
-
+        
         var selectedCount = _localPairEmoteForceSyncService.GetSelectedTargetCount();
         using (ImRaii.Disabled(selectedCount <= 0))
         {
@@ -449,6 +461,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             : "Select at least one target to reset emote timing.");
         SpheneUI.Layout.Separator();
         }
+#endif
 
         SpheneUI.Text.Plain("Pair Permission Functions");
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
@@ -643,8 +656,10 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
 
         var isVisibleForIcon = _pair.IsMutuallyVisible || (_uiSharedService.IsInGpose && _pair.WasMutuallyVisibleInGpose);
         var suppressAckUi = _pair.IsInDuty;
+#if SPHENE_EMOTE_SYNC
         var isTimingSyncTarget = _localPairEmoteForceSyncService.IsTargetSelected(_pair.UserData.UID);
         var isAutoResetActiveForTargets = _localPairEmoteForceSyncService.AutoResetOnLocalEmoteEnabled;
+#endif
 
         // the avatar ring colors by sync state: incoming pending (their change
         // still applying on this client) pulses yellow, any failed direction
@@ -825,12 +840,14 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
 
 
 
+#if SPHENE_EMOTE_SYNC
         if (isTimingSyncTarget && isAutoResetActiveForTargets)
         {
             iconsX = DrawCenteredGlyph(iconsX, rowCenterY, FontAwesomeIcon.PersonCircleCheck,
                 ImGuiColors.DalamudYellow,
                 "Auto reset on your emote is active for this timing-sync target. Their current emote timing resets to 0 when your emote updates.") + glyphGap;
         }
+#endif
 
         if (showPerfWarning)
         {
@@ -1283,7 +1300,9 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         
         // Adjust button positioning for grouped syncshell folders
         var buttonOffset = (_currentGroup != null && _configService.Current.GroupUpSyncshells) ? 20f : 0f;
-        var rowInset = SpheneTheme.Current.CompactPairRowContentPadding;
+        // mirror the avatar's left inset so the rightmost button sits at the
+        // same distance from the row edge
+        var rowInset = SpheneTheme.Current.CompactPairRowContentPadding + 1f * SpheneUI.Scale;
         float currentRightSide = actualWindowEndX - rightmostButtonSize.X - buttonOffset - rowInset;
 
         // Rightmost action button
@@ -1300,6 +1319,9 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 ImGui.OpenPopup("User Flyout Menu");
             }
         }
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+        CompactUiProbes.ReportPairMenuProbe(_pair.UserData.UID, ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+#endif
         SpheneUI.AttachTooltip(isOneSidedIndividualListEntry
             ? "Open profile of " + _pair.UserData.PreferredName + " in the Sphene Hub"
             : "Open user menu");

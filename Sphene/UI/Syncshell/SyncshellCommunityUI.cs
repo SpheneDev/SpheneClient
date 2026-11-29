@@ -41,6 +41,7 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
     /// <summary>Window-bottom strip left outside the scroll child so the
     /// parent's bottom-edge and corner resize zones stay hoverable.</summary>
     private const float ResizeStripUnscaled = 10f;
+    private bool _widthInitialized;
 
     public SyncshellCommunityUI(ILogger<SyncshellCommunityUI> logger, SpheneMediator mediator,
         SpheneConfigService configService, ApiController apiController,
@@ -99,12 +100,10 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         // width · then the venue layout renders identically on both surfaces.
         // The width is locked by min==max; the height range is refreshed live
         // in PreDraw so the window resizes vertically within the work area.
-        SizeConstraints = new()
-        {
-            MinimumSize = new(SpheneHubUi.MinContentWidth, 520),
-            MaximumSize = new(SpheneHubUi.MinContentWidth, 10000)
-        };
-
+        // MinContentWidth measures text through ImGui, which is only legal on
+        // the render thread - this constructor can run on a thread pool
+        // thread during plugin install, so the constraints are applied on the
+        // first PreDraw instead.
         Flags = ImGuiWindowFlags.NoCollapse;
         IsOpen = true;
     }
@@ -124,6 +123,15 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
     public override void PreDraw()
     {
         base.PreDraw();
+        if (!_widthInitialized)
+        {
+            _widthInitialized = true;
+            SizeConstraints = new()
+            {
+                MinimumSize = new(SpheneHubUi.MinContentWidth, 520),
+                MaximumSize = new(SpheneHubUi.MinContentWidth, 10000)
+            };
+        }
         if (SpheneUI.Chrome.CollapseAmount(WindowName) <= 0f
             && SizeConstraints is { } constraints)
         {

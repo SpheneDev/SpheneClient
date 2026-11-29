@@ -50,6 +50,15 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
     private int _forceRedrawOnNextData = 0;
     private DateTimeOffset _forceRedrawRequestAt = DateTimeOffset.MinValue;
     private int _forceRedrawRequestToken = 0;
+#if SPHENE_DEV_BRIDGE
+    private bool? _devFixtureIsOnline;
+    private bool? _devFixtureIsVisible;
+    private bool? _devFixtureIsMutuallyVisible;
+    private string? _devFixturePlayerName;
+    private long? _devFixtureLastAppliedDataBytes;
+    private long? _devFixtureLastAppliedDataTris;
+    private long? _devFixtureLastAppliedApproximateVramBytes;
+#endif
 
     public Pair(ILogger<Pair> logger, UserFullPairDto userPair, PairHandlerFactory cachedPlayerFactory,
         SpheneMediator mediator, ServerConfigurationManager serverConfigurationManager,
@@ -74,14 +83,43 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
     public IndividualPairStatus IndividualPairStatus => UserPair.IndividualPairStatus;
     public bool IsDirectlyPaired => IndividualPairStatus != IndividualPairStatus.None;
     public bool IsOneSidedPair => IndividualPairStatus == IndividualPairStatus.OneSided;
-    public bool IsOnline => CachedPlayer != null;
+    public bool IsOnline
+    {
+        get
+        {
+#if SPHENE_DEV_BRIDGE
+            if (_devFixtureIsOnline.HasValue) return _devFixtureIsOnline.Value;
+#endif
+            return CachedPlayer != null;
+        }
+    }
     public bool IsInDuty => _dalamudUtilService.IsInDuty;
     public bool IsEffectivelyOffline => !IsOnline;
 
     public bool IsPaired => IndividualPairStatus == IndividualPairStatus.Bidirectional || UserPair.Groups.Any();
     public bool IsPaused => UserPair.OwnPermissions.IsPaused();
-    public bool IsVisible => CachedPlayer?.IsVisible ?? false;
-    public bool IsMutuallyVisible { get; private set; } = false;
+    public bool IsVisible
+    {
+        get
+        {
+#if SPHENE_DEV_BRIDGE
+            if (_devFixtureIsVisible.HasValue) return _devFixtureIsVisible.Value;
+#endif
+            return CachedPlayer?.IsVisible ?? false;
+        }
+    }
+    private bool _isMutuallyVisible;
+    public bool IsMutuallyVisible
+    {
+        get
+        {
+#if SPHENE_DEV_BRIDGE
+            if (_devFixtureIsMutuallyVisible.HasValue) return _devFixtureIsMutuallyVisible.Value;
+#endif
+            return _isMutuallyVisible;
+        }
+        private set => _isMutuallyVisible = value;
+    }
     public bool WasMutuallyVisibleInGpose { get; private set; } = false;
     public bool IsInGpose { get; private set; } = false;
     public CharacterData? LastReceivedCharacterData { get; private set; }
@@ -90,7 +128,16 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
     public string? PreviousReceivedCharacterDataHash { get; private set; }
     public DateTimeOffset? LastReceivedCharacterDataTime { get; private set; }
     public DateTimeOffset? LastReceivedCharacterDataChangeTime { get; private set; }
-    public string? PlayerName => CachedPlayer?.PlayerName ?? string.Empty;
+    public string? PlayerName
+    {
+        get
+        {
+#if SPHENE_DEV_BRIDGE
+            if (_devFixturePlayerName != null) return _devFixturePlayerName;
+#endif
+            return CachedPlayer?.PlayerName ?? string.Empty;
+        }
+    }
 
     /// <summary>Home world name while the remote character is spawned ·
     /// empty for offline users (no game object to read).</summary>
@@ -112,9 +159,54 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
                 (ushort)ch.HomeWorld.RowId, out var w) ? w : string.Empty;
         }
     }
-    public long LastAppliedDataBytes => CachedPlayer?.LastAppliedDataBytes ?? -1;
+    public long LastAppliedDataBytes
+    {
+        get
+        {
+#if SPHENE_DEV_BRIDGE
+            if (_devFixtureLastAppliedDataBytes.HasValue) return _devFixtureLastAppliedDataBytes.Value;
+#endif
+            return CachedPlayer?.LastAppliedDataBytes ?? -1;
+        }
+    }
+#if SPHENE_DEV_BRIDGE
+    private long _lastAppliedDataTris = -1;
+    public long LastAppliedDataTris
+    {
+        get
+        {
+            if (_devFixtureLastAppliedDataTris.HasValue) return _devFixtureLastAppliedDataTris.Value;
+            return _lastAppliedDataTris;
+        }
+        set => _lastAppliedDataTris = value;
+    }
+    private long _lastAppliedApproximateVramBytes = -1;
+    public long LastAppliedApproximateVRAMBytes
+    {
+        get
+        {
+            if (_devFixtureLastAppliedApproximateVramBytes.HasValue) return _devFixtureLastAppliedApproximateVramBytes.Value;
+            return _lastAppliedApproximateVramBytes;
+        }
+        set => _lastAppliedApproximateVramBytes = value;
+    }
+#else
     public long LastAppliedDataTris { get; set; } = -1;
     public long LastAppliedApproximateVRAMBytes { get; set; } = -1;
+#endif
+#if SPHENE_DEV_BRIDGE
+    internal void ApplyDevFixturePresentationState(bool isOnline, bool isVisible, bool isMutuallyVisible,
+        string playerName, long lastAppliedDataBytes, long lastAppliedDataTris, long lastAppliedApproximateVramBytes)
+    {
+        _devFixtureIsOnline = isOnline;
+        _devFixtureIsVisible = isVisible;
+        _devFixtureIsMutuallyVisible = isMutuallyVisible;
+        _devFixturePlayerName = playerName;
+        _devFixtureLastAppliedDataBytes = lastAppliedDataBytes;
+        _devFixtureLastAppliedDataTris = lastAppliedDataTris;
+        _devFixtureLastAppliedApproximateVramBytes = lastAppliedApproximateVramBytes;
+    }
+#endif
     public string Ident => _onlineUserIdentDto?.Ident ?? string.Empty;
     public string? RemoteClientVersion => UserPair.RemoteClientVersion ?? _onlineUserIdentDto?.ClientVersion;
     public bool IsLegacyAcknowledgmentClient => TryGetNormalizedRemoteClientVersion(out var v) && v <= LegacyAckMaxClientVersion;

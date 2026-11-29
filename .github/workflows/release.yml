@@ -22,13 +22,13 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
-    
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
       with:
         submodules: recursive
-        
+
     - name: Checkout SpheneAPI
       uses: actions/checkout@v4
       with:
@@ -36,7 +36,7 @@ jobs:
         path: ./SpheneAPI
         token: ${{ secrets.GITHUB_TOKEN }}  # Use PAT if private repo: ${{ secrets.API_ACCESS_TOKEN }}
         ref: ${{ github.event.inputs.api_branch || github.ref_name }}
-        
+
     - name: Checkout ShrinkU
       uses: actions/checkout@v4
       with:
@@ -44,17 +44,17 @@ jobs:
         path: ./ShrinkU
         token: ${{ secrets.GITHUB_TOKEN }}  # Use PAT if private repo: ${{ secrets.SHRINKU_ACCESS_TOKEN }}
         ref: ${{ github.event.inputs.shrinku_branch || github.ref_name }}
-        
+
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: '10.0.x'
-        
+
     - name: Download and install Dalamud
       run: |
         Invoke-WebRequest -Uri "https://goatcorp.github.io/dalamud-distrib/stg/latest.zip" -OutFile latest.zip
         Expand-Archive -Force latest.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
-        
+
     - name: Get version from CSProj
       id: get_version
       run: |
@@ -66,13 +66,13 @@ jobs:
         $version = $match.Groups[1].Value.Trim()
         if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw "Version '$version' in $csprojPath is not a 4-part version" }
         $newTag = "v$version"
-        
+
         echo "version=$version" >> $env:GITHUB_OUTPUT
         echo "tag=$newTag" >> $env:GITHUB_OUTPUT
         echo "Version: $version"
         echo "New tag: $newTag"
       shell: powershell
-        
+
     - name: Update project version
       run: |
         $version = "${{ steps.get_version.outputs.version }}"
@@ -83,14 +83,52 @@ jobs:
         $content = $content -replace '<FileVersion>.*?</FileVersion>', "<FileVersion>$version</FileVersion>"
         Set-Content $csprojPath $content
       shell: powershell
-      
+
     - name: Restore dependencies
       run: dotnet restore Sphene.Actions.sln
-      
+
     - name: Build Release
       run: dotnet build Sphene.Actions.sln --configuration Release --no-restore /p:IsTestBuild=${{ github.event.inputs.is_release == 'true' && 'false' || 'true' }} /p:AutoIncrementVersion=false
       shell: powershell
-      
+
+    - name: Verify development bridge exclusion
+      shell: bash
+      # The canonical script lives in the private SpheneWorkbench repository
+      # (tools/check-devbridge-exclusion.sh); release CI checks out only this
+      # repository, so the equivalent marker scan is inlined here.
+      run: |
+        python - "Sphene/bin/x64/Release" <<'PY'
+        import pathlib, sys
+        root = pathlib.Path(sys.argv[1])
+        markers = [
+            b"Sphene.DevBridge.",
+            b"SPHENE_DEV_BRIDGE",
+            b"Development/DevBridge/",
+            "Sphene.DevBridge.".encode("utf-16le"),
+            "SPHENE_DEV_BRIDGE".encode("utf-16le"),
+            "Development/DevBridge/".encode("utf-16le"),
+        ]
+        violations = []
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            if "devbridge" in path.name.lower():
+                violations.append(f"artifact filename: {rel}")
+                continue
+            data = path.read_bytes()
+            for marker in markers:
+                if marker in data:
+                    violations.append(f"forbidden marker in {rel}: {marker[:40]!r}")
+                    break
+        if violations:
+            print("Development bridge release exclusion check failed:", file=sys.stderr)
+            for violation in violations:
+                print(f"  - {violation}", file=sys.stderr)
+            sys.exit(1)
+        print(f"Development bridge exclusion verified: {root}")
+        PY
+
     - name: Create release package
       run: |
         $version = "${{ steps.get_version.outputs.version }}"
@@ -98,31 +136,31 @@ jobs:
         $assemblyName = if ($isRelease -eq "true") { "Sphene" } else { "SpheneTest" }
         $outputDir = "Sphene-v$version"
         New-Item -ItemType Directory -Path $outputDir -Force
-        
+
         $releasePath = "Sphene/bin/x64/Release/"
-        
+
         # Copy all files from Release directory except the plugin subfolder
         Get-ChildItem "$releasePath" -File | Copy-Item -Destination $outputDir
-        
+
         # Copy all subdirectories except the plugin subfolder
         Get-ChildItem "$releasePath" -Directory | Where-Object {
           $_.Name -ne $assemblyName
         } | Copy-Item -Destination $outputDir -Recurse
-        
+
         # Create zip file
         $zipName = "latest.zip"
         Compress-Archive -Path "$outputDir/*" -DestinationPath $zipName -Force
         echo "zip_name=$zipName" >> $env:GITHUB_OUTPUT
       shell: powershell
       id: package
-      
+
     - name: Checkout repo repository
       uses: actions/checkout@v4
       with:
         repository: SpheneDev/repo
         path: temp-repo
         token: ${{ secrets.REPO_ACCESS_TOKEN }}
-        
+
     - name: Update repo JSON
       run: |
         cd temp-repo
@@ -172,7 +210,7 @@ jobs:
         cd ..
         Remove-Item -Recurse -Force temp-repo
       shell: powershell
-      
+
     - name: Generate release body
       run: |
         $isRelease = "${{ github.event.inputs.is_release }}"
@@ -180,36 +218,36 @@ jobs:
         $repoUrl = if ($isRelease -eq "true") { "plogonmaster.json" } else { "plogontest.json" }
         $pluginName = if ($isRelease -eq "true") { "Sphene" } else { "SpheneTest" }
         $buildType = if ($isRelease -eq "true") { "Release" } else { "Testbuild" }
-        
+
         $body = @"
         ## Sphene Client $buildType v$version
-        
+
         ### Installation via Dalamud Plugin Repository
-        
+
         **Recommended Method:**
         1. Open Dalamud Settings in-game (`/xlsettings`)
         2. Go to "Experimental" tab
         3. Add this repository URL: `https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/$repoUrl`
         4. Install "$pluginName" from the plugin installer
-        
+
         ### Manual Installation
         1. Download the `latest.zip` file from this release
         2. Extract it to your Dalamud plugins directory
         3. Restart Final Fantasy XIV or reload Dalamud plugins
-        
+
         ### Registration Required
         Before using Sphene, join our [Discord Server](https://discord.gg/GbnwsP2XsF) and register in the `#sphene-registration` channel to get your Secret Key.
-        
+
         ### Changes
         See commit history for detailed changes in this $buildType.
-        
+
         **Full Changelog**: https://github.com/${{ github.repository }}/commits/${{ github.ref_name }}
         "@
-        
+
         $body | Out-File -FilePath "release_body.md" -Encoding utf8
       shell: powershell
       id: body
-      
+
     - name: Create Release
       uses: softprops/action-gh-release@v2
       with:

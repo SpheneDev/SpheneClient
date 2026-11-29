@@ -63,6 +63,14 @@ public class TagHandler
         return _serverConfigurationManager.ContainsOpenPairTag(tag);
     }
 
+    /// <summary>
+    /// Snapshot of all folder tags currently expanded in the paired clients UI.
+    /// </summary>
+    public IReadOnlyCollection<string> GetOpenTags()
+    {
+        return _serverConfigurationManager.GetOpenPairTags();
+    }
+
     public void RemoveTag(string tag)
     {
         _serverConfigurationManager.RemoveTag(tag);

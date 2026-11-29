@@ -397,6 +397,11 @@ public class ServerConfigurationManager
         return CurrentServerTagStorage().OpenPairTags.Contains(tag);
     }
 
+    internal IReadOnlyCollection<string> GetOpenPairTags()
+    {
+        return [.. CurrentServerTagStorage().OpenPairTags];
+    }
+
     internal bool ContainsTag(string uid, string tag)
     {
         if (CurrentServerTagStorage().UidServerPairedUserTags.TryGetValue(uid, out var tags))

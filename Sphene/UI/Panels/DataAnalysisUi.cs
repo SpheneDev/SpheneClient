@@ -35,7 +35,9 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         Textures,
         Transients,
         Recording,
-        Mcdf
+        Mcdf,
+        Inspector,
+        AppearanceSettings
     }
 
     private readonly ApiController _apiController;
@@ -226,6 +228,8 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         DataAnalysisPage.Transients => "Transient Files",
         DataAnalysisPage.Recording => "Recording",
         DataAnalysisPage.Mcdf => "MCDF",
+        DataAnalysisPage.Inspector => "Inspector",
+        DataAnalysisPage.AppearanceSettings => "Appearance Settings",
         _ => "Overview"
     };
 
@@ -248,7 +252,9 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             (FontAwesomeIcon.FolderOpen, "Files"),
             (FontAwesomeIcon.Images, "Textures"),
             (FontAwesomeIcon.Database, "Transient Files"),
-            (FontAwesomeIcon.DotCircle, "Recording")
+            (FontAwesomeIcon.DotCircle, "Recording"),
+            (FontAwesomeIcon.Search, "Inspector"),
+            (FontAwesomeIcon.Cog, "Appearance Settings")
         ]);
         SpheneUI.Layout.BeginNavRail("dataanalysis", railWidth, backdropPattern: true);
         // Same top offset as the hub rail so the first button sits at the
@@ -298,6 +304,10 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
 
         SpheneUI.Layout.NavRailCategoryLabel("MCDF", accentAnalysis, pinnedCategories, pinnedCenterY);
         SidebarButton("MCDF", FontAwesomeIcon.FileExport, DataAnalysisPage.Mcdf, accentAnalysis);
+        SpheneUI.Layout.NavRailDivider(accentAnalysis, accentAnalysis);
+        SpheneUI.Layout.NavRailCategoryLabel("Appearance", accentAnalysis, pinnedCategories, pinnedCenterY);
+        SidebarButton("Inspector", FontAwesomeIcon.Search, DataAnalysisPage.Inspector, accentAnalysis);
+        SidebarButton("Settings", FontAwesomeIcon.Cog, DataAnalysisPage.AppearanceSettings, accentAnalysis);
     }
 
     /// <summary>
@@ -401,6 +411,11 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             _lastDrawnStandalonePage = _activePage;
             ImGui.SetScrollY(0f);
         }
+        if (_activePage != DataAnalysisPage.Inspector)
+        {
+            var hub = _serviceProvider.GetRequiredService<Sphene.UI.CharaDataHub.CharaDataHubUi>();
+            hub.DeactivateInspectorSurface(_embeddedScope);
+        }
         switch (_activePage)
         {
             case DataAnalysisPage.Overview:
@@ -420,6 +435,12 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 break;
             case DataAnalysisPage.Mcdf:
                 DrawMcdfPage();
+                break;
+            case DataAnalysisPage.Inspector:
+                DrawInspectorPage();
+                break;
+            case DataAnalysisPage.AppearanceSettings:
+                DrawAppearanceSettingsPage();
                 break;
         }
     }
@@ -454,6 +475,25 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         {
             hub.DrawMcdfExportContent();
         }
+    }
+
+    private void DrawInspectorPage()
+    {
+        var hub = _serviceProvider.GetRequiredService<Sphene.UI.CharaDataHub.CharaDataHubUi>();
+        hub.DrawInspectorContent(_embeddedScope);
+    }
+
+    private void DrawAppearanceSettingsPage()
+    {
+        var hub = _serviceProvider.GetRequiredService<Sphene.UI.CharaDataHub.CharaDataHubUi>();
+        hub.DrawAppearanceSettingsContent(_embeddedScope);
+    }
+
+    /// <summary>Releases embedded activation when the Hub navigates away from the whole Character Data page.</summary>
+    internal void OnEmbeddedHidden()
+    {
+        var hub = _serviceProvider.GetRequiredService<Sphene.UI.CharaDataHub.CharaDataHubUi>();
+        hub.DeactivateInspectorSurface(true);
     }
 
     private void DrawConversionModal()
@@ -2227,6 +2267,13 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         _hasUpdate = true;
         _selectedHash = string.Empty;
         _texturesToConvert.Clear();
+    }
+
+    public override void OnClose()
+    {
+        var hub = _serviceProvider.GetRequiredService<Sphene.UI.CharaDataHub.CharaDataHubUi>();
+        hub.DeactivateInspectorSurface(false);
+        base.OnClose();
     }
 
     protected override void Dispose(bool disposing)

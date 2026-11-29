@@ -26,7 +26,9 @@ public class DrawEntityFactory
     private readonly IdDisplayHandler _uidDisplayHandler;
     private readonly PairManager _pairManager;
     private readonly AreaBoundSyncshellService _areaBoundSyncshellService;
+#if SPHENE_EMOTE_SYNC
     private readonly LocalPairEmoteForceSyncService _localPairEmoteForceSyncService;
+#endif
     private readonly SpheneProfileManager _spheneProfileManager;
     private readonly ChatService _chatService;
 
@@ -36,7 +38,7 @@ public class DrawEntityFactory
         ServerConfigurationManager serverConfigurationManager, UiSharedService uiSharedService,
         PlayerPerformanceConfigService playerPerformanceConfigService, CharaDataManager charaDataManager,
         PairManager pairManager, SpheneConfigService configService, AreaBoundSyncshellService areaBoundSyncshellService,
-        LocalPairEmoteForceSyncService localPairEmoteForceSyncService, SpheneProfileManager spheneProfileManager,
+        SpheneProfileManager spheneProfileManager,
         ChatService chatService)
     {
         _apiController = apiController;
@@ -52,7 +54,9 @@ public class DrawEntityFactory
         _pairManager = pairManager;
         _configService = configService;
         _areaBoundSyncshellService = areaBoundSyncshellService;
+#if SPHENE_EMOTE_SYNC
         _localPairEmoteForceSyncService = localPairEmoteForceSyncService;
+#endif
         _spheneProfileManager = spheneProfileManager;
         _chatService = chatService;
     }
@@ -91,7 +95,9 @@ public class DrawEntityFactory
             _charaDataManager,
             _pairManager,
             _configService,
+#if SPHENE_EMOTE_SYNC
             _localPairEmoteForceSyncService,
+#endif
             _spheneProfileManager,
             _chatService);
     }

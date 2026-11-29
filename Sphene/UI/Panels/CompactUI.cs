@@ -50,6 +50,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     private readonly DrawEntityFactory _drawEntityFactory;
     private readonly FileUploadManager _fileTransferManager;
     private readonly PairManager _pairManager;
+    private readonly ICompactUiPresentationSource _presentation;
     private readonly SelectTagForPairUi _selectGroupForPairUi;
     private readonly SelectPairForTagUi _selectPairsForGroupUi;
     private readonly IpcManager _ipcManager;
@@ -70,6 +71,9 @@ public class CompactUi : WindowMediatorSubscriberBase
     private bool _isIncognitoModeActive = false;
     private DateTime _lastIncognitoButtonClick = DateTime.MinValue;
     private bool _hadAvailableAreaSyncshells = false;
+#if SPHENE_DEV_BRIDGE
+    private int _fontMetricsFrameCounter;
+#endif
     private DateTime _areaSyncshellAttentionUntilUtc = DateTime.MinValue;
     private int _selectedSecretKeyForNewCharacter = -1;
     private string _customSecretKeyInput = string.Empty;
@@ -148,7 +152,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         AreaBoundSyncshellService areaBoundSyncshellService,
         ShrinkU.Services.TextureConversionService shrinkuConversionService,
         ShrinkUConfigService shrinkuConfigService,
-        SpheneProfileManager spheneProfileManager)
+        SpheneProfileManager spheneProfileManager, ICompactUiPresentationSource presentationSource)
         : base(logger, mediator, "###SpheneMainUI", performanceCollectorService)
     {
         _prePausedPairs = new(StringComparer.Ordinal);
@@ -156,6 +160,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         _configService = configService;
         _apiController = apiController;
         _pairManager = pairManager;
+        _presentation = presentationSource;
         _serverManager = serverManager;
         _fileTransferManager = fileTransferManager;
         _tagHandler = tagHandler;
@@ -169,7 +174,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         _shrinkuConfigService = shrinkuConfigService;
         _areaBoundSyncshellService = areaBoundSyncshellService;
         _spheneProfileManager = spheneProfileManager;
-        _tabMenu = new TopTabMenu(Mediator, _apiController, _pairManager);
+        _tabMenu = new TopTabMenu(Mediator, _apiController, _pairManager, _presentation);
 
         Mediator.Subscribe<PenumbraModTransferAvailableMessage>(this, OnModSharingTransferAvailable);
         Mediator.Subscribe<PenumbraModTransferCompletedMessage>(this, OnModSharingTransferCompleted);
@@ -646,6 +651,9 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     protected override void DrawInternal()
     {
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+        CompactUiProbes.BeginFrame();
+#endif
         // The profile popout widens this window on one side. The whole body
         // renders into a child region pinned to the pre-popout rect · the
         // grown strip is pure overlay, so existing content can never move
@@ -654,6 +662,62 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         var wpos = ImGui.GetWindowPos();
         var wsize = ImGui.GetWindowSize();
+#if SPHENE_DEV_BRIDGE
+        Development.DevBridge.Presentation.DevBridgeCompactUiGeometry.Report(wsize, wpos, ImGui.GetIO().FontGlobalScale);
+        Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.Report(
+            [.. _tagHandler.GetOpenTags().OrderBy(t => t, StringComparer.Ordinal)],
+            SpheneUI.Chrome.FoldCollapsed(ProfileFoldId));
+        if ((_fontMetricsFrameCounter++ % 120) == 0)
+        {
+            var fb = ImGui.GetIO().DisplayFramebufferScale;
+            Development.DevBridge.Presentation.DevBridgeCompactUiGeometry.ReportFontMetrics(
+                ImGui.GetFontSize(), fb,
+                [
+                    ("Connected Pairs", ImGui.CalcTextSize("Connected Pairs")),
+                    ("WWWWWW", ImGui.CalcTextSize("WWWWWW")),
+                    ("Yuna Rat", ImGui.CalcTextSize("Yuna Rat")),
+                    ("Acknowledgment", ImGui.CalcTextSize("Acknowledgment")),
+                    ("railWidth", new Vector2(SpheneHubUi.ProfileCardWidth, 0f)),
+                    ("iiiiii", ImGui.CalcTextSize("iiiiii")),
+                    ("i", ImGui.CalcTextSize("i")),
+                    ("ii", ImGui.CalcTextSize("ii")),
+                    ("W", ImGui.CalcTextSize("W")),
+                    ("m", ImGui.CalcTextSize("m")),
+                    ("a", ImGui.CalcTextSize("a")),
+                    ("o", ImGui.CalcTextSize("o")),
+                    ("n", ImGui.CalcTextSize("n")),
+                    ("l", ImGui.CalcTextSize("l")),
+                    ("t", ImGui.CalcTextSize("t")),
+                    ("x", ImGui.CalcTextSize("x")),
+                    ("space", ImGui.CalcTextSize(" ")),
+                ]);
+            if (Development.DevBridge.Presentation.DevBridgeCompactUiGeometry.GameFontHandle is { } gameFontHandle)
+            {
+                using (gameFontHandle.Push())
+                {
+                    Development.DevBridge.Presentation.DevBridgeCompactUiGeometry.ReportGameFontMetrics(
+                        ImGui.GetFontSize(),
+                        [
+                            ("Connected Pairs", ImGui.CalcTextSize("Connected Pairs")),
+                            ("WWWWWW", ImGui.CalcTextSize("WWWWWW")),
+                            ("Yuna Rat", ImGui.CalcTextSize("Yuna Rat")),
+                            ("iiiiii", ImGui.CalcTextSize("iiiiii")),
+                            ("i", ImGui.CalcTextSize("i")),
+                            ("ii", ImGui.CalcTextSize("ii")),
+                            ("W", ImGui.CalcTextSize("W")),
+                            ("m", ImGui.CalcTextSize("m")),
+                            ("a", ImGui.CalcTextSize("a")),
+                            ("o", ImGui.CalcTextSize("o")),
+                            ("n", ImGui.CalcTextSize("n")),
+                            ("l", ImGui.CalcTextSize("l")),
+                            ("t", ImGui.CalcTextSize("t")),
+                            ("x", ImGui.CalcTextSize("x")),
+                            ("space", ImGui.CalcTextSize(" ")),
+                        ]);
+                }
+            }
+        }
+#endif
 
         // Surface, blur and ambience cover the grown window · the popout
         // strip shares the same chrome as the rest of the window
@@ -665,8 +729,9 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         var bodyMin = new Vector2(wpos.X + (_popoutLeft ? popoutGrown : 0f), wpos.Y);
         ImGui.SetCursorScreenPos(bodyMin);
-        if (ImGui.BeginChild("##compactBody", wsize - new Vector2(popoutGrown, 0f), false,
-                ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground))
+        var bodyOpen = ImGui.BeginChild("##compactBody", wsize - new Vector2(popoutGrown, 0f), false,
+                ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground);
+        if (bodyOpen)
         {
             DrawInternalBody();
         }
@@ -688,6 +753,13 @@ public class CompactUi : WindowMediatorSubscriberBase
                 ImGui.GetColorU32(ImGuiCol.Border), ImGui.GetStyle().WindowRounding,
                 ImDrawFlags.RoundCornersAll, borderSize);
         }
+#if SPHENE_DEV_BRIDGE
+        if (bodyOpen)
+        {
+            Development.DevBridge.Reference.DevBridgeLiveSurfaceCapture.EmitIfRequested(
+                wpos, wsize);
+        }
+#endif
     }
 
     private void DrawInternalBody()
@@ -708,9 +780,9 @@ public class CompactUi : WindowMediatorSubscriberBase
             ImGui.GetStyle().Alpha * (1f - MathF.Min(1f, foldAmount * 1.4f)), foldAmount > 0f);
         DrawHyperSyncPopups();
 
-        if (!_apiController.IsCurrentVersion)
+        if (!_presentation.IsCurrentVersion)
         {
-            var ver = _apiController.CurrentClientVersion;
+            var ver = _presentation.CurrentClientVersion;
             var unsupported = "UNSUPPORTED VERSION";
             using (SpheneUI.UidFont.Push())
             {
@@ -723,7 +795,8 @@ public class CompactUi : WindowMediatorSubscriberBase
             $"Please update your client to maintain Network compatibility. Open /xlplugins and update the plugin.", SpheneTheme.Current.CompactServerStatusError);
         }
 
-        if (!_ipcManager.Initialized)
+        var ipcInitialized = _presentation.SuppressLiveServicePresentation || _ipcManager.Initialized;
+        if (!ipcInitialized)
         {
             var unsupported = "Limited functionality";
 
@@ -761,11 +834,11 @@ public class CompactUi : WindowMediatorSubscriberBase
         // with the native ImGui header it stays inside the header card.
         DrawHeaderCard(style, withProfile: !customHeader);
 
-        if (!_apiController.HasEverConnected
-            && !_apiController.IsConnected
-            && _apiController.ServerState is ServerState.Connecting or ServerState.Reconnecting or ServerState.Disconnected or ServerState.Offline)
+        if (!_presentation.HasEverConnected
+            && !_presentation.IsConnected
+            && _presentation.ServerState is ServerState.Connecting or ServerState.Reconnecting or ServerState.Disconnected or ServerState.Offline)
         {
-            if (_apiController.IsConnectionPaused)
+            if (_presentation.IsConnectionPaused)
             {
                 DrawManuallyDisconnectedScreen();
                 return;
@@ -825,7 +898,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 }
             }
 
-            var status = _apiController.ServerState switch
+            var status = _presentation.ServerState switch
             {
                 ServerState.Offline => "Server is not reachable...",
                 ServerState.Disconnected => "Unable to connect. Retrying...",
@@ -833,7 +906,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 _ => "Connecting to server...",
             };
             var reason = "Sphene is trying to establish a connection. The server may be offline, restarting, or undergoing maintenance.";
-            var elapsed = _apiController.InitialConnectElapsed;
+            var elapsed = _presentation.InitialConnectElapsed;
             var elapsedText = elapsed.TotalSeconds >= 1 ? $"Elapsed: {elapsed.Minutes:00}:{elapsed.Seconds:00}" : "Elapsed: 00:00";
 
             ImGui.Separator();
@@ -912,10 +985,10 @@ public class CompactUi : WindowMediatorSubscriberBase
             return;
         }
 
-        if (_apiController.HasEverConnected
-            && !_apiController.IsConnected
-            && _apiController.IsConnectionPaused
-            && _apiController.ServerState is ServerState.Disconnected or ServerState.Offline)
+        if (_presentation.HasEverConnected
+            && !_presentation.IsConnected
+            && _presentation.IsConnectionPaused
+            && _presentation.ServerState is ServerState.Disconnected or ServerState.Offline)
         {
             DrawManuallyDisconnectedScreen();
             return;
@@ -932,17 +1005,17 @@ public class CompactUi : WindowMediatorSubscriberBase
             isCharConfigured = currentServer.Authentications.Exists(a =>
                 string.Equals(a.CharacterName, youName, StringComparison.Ordinal) && a.WorldId == youWorld);
         }
-        bool showUnconfiguredSetup = _apiController.DisplayServerState == ServerState.NoAutoLogon && !isCharConfigured;
+        bool showUnconfiguredSetup = _presentation.DisplayServerState == ServerState.NoAutoLogon && !isCharConfigured;
 
         // 4. Error Text (if any) - Displayed below the header block
-        if (_apiController.DisplayServerState != ServerState.Connected && !showUnconfiguredSetup)
+        if (_presentation.DisplayServerState != ServerState.Connected && !showUnconfiguredSetup)
         {
              ImGui.Spacing();
-             if (_apiController.IsPostGraceUiHoldActive)
+             if (_presentation.IsPostGraceUiHoldActive)
              {
                  // Avoid duplicate messaging; the recovery screen below has a more detailed and centered presentation
              }
-             else if (_apiController.DisplayServerState == ServerState.Reconnecting && _apiController.IsTransientDisconnectInProgress)
+             else if (_presentation.DisplayServerState == ServerState.Reconnecting && _presentation.IsTransientDisconnectInProgress)
              {
                  var dots = (int)(ImGui.GetTime() * 2.0) % 4;
                  var text = "Reconnecting" + new string('.', dots);
@@ -959,7 +1032,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
 
         // Hard gate: if we are in post-grace UI hold, show loading and skip building the list entirely this frame
-        if (_apiController.IsPostGraceUiHoldActive)
+        if (_presentation.IsPostGraceUiHoldActive)
         {
             ImGui.Spacing();
             using var disabled = ImRaii.PushStyle(ImGuiStyleVar.Alpha, 0.85f);
@@ -1026,23 +1099,23 @@ public class CompactUi : WindowMediatorSubscriberBase
                 }
             }
 
-            var stage = _apiController.PostGraceUiHoldStageValue;
+            var stage = _presentation.PostGraceUiHoldStageValue;
             var status = stage switch
             {
                 2 => "Connected. Reloading required data...",
                 3 => "Refreshing connection...",
                 _ => "Trying to reconnect...",
             };
-            var reason = string.IsNullOrWhiteSpace(_apiController.PostGraceUiHoldReason)
+            var reason = string.IsNullOrWhiteSpace(_presentation.PostGraceUiHoldReason)
                 ? "Connection issues detected. Recovering session state."
-                : _apiController.PostGraceUiHoldReason;
+                : _presentation.PostGraceUiHoldReason;
             var sub = stage switch
             {
                 2 => "Loading required data from the server.",
                 3 => "Finalizing sync.",
                 _ => string.Empty,
             };
-            var elapsed = _apiController.PostGraceUiHoldElapsed;
+            var elapsed = _presentation.PostGraceUiHoldElapsed;
             var elapsedText = elapsed.TotalSeconds >= 1 ? $"Elapsed: {elapsed.Minutes:00}:{elapsed.Seconds:00}" : "Elapsed: 00:00";
 
             ImGui.Separator();
@@ -1139,7 +1212,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
         
         
-        if (_apiController.DisplayServerState is ServerState.Connected || showUnconfiguredSetup)
+        if (_presentation.DisplayServerState is ServerState.Connected || showUnconfiguredSetup)
         {            
             // Navigation / Buttons
             _tabMenu.Draw(GetPendingModSharingCount(), false);
@@ -1223,11 +1296,10 @@ public class CompactUi : WindowMediatorSubscriberBase
             else
             {
                 // Connected Pairs Section
-                var onlineCount = _pairManager.DirectPairs.Count(p => !p.IsEffectivelyOffline);
-                var totalCount = _pairManager.DirectPairs.Count;
+                var onlineCount = _presentation.DirectPairs.Count(p => !p.IsEffectivelyOffline);
+                var totalCount = _presentation.DirectPairs.Count;
                 var onlineText = $"Connected Pairs · {onlineCount}/{totalCount} online";
                 DrawSectionDivider(onlineText);
-                
                 using (ImRaii.PushId("pairlist")) DrawPairs();
                 
                 float pairlistEnd = ImGui.GetCursorPosY();
@@ -1237,7 +1309,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 // spacing is dead space the list may reuse
                 _transferPartHeight = ImGui.GetCursorPosY() - pairlistEnd
                     - ImGui.GetStyle().ItemSpacing.Y;
-                using (ImRaii.PushId("group-user-popup")) _selectPairsForGroupUi.Draw(_pairManager.DirectPairs);
+                using (ImRaii.PushId("group-user-popup")) _selectPairsForGroupUi.Draw(_presentation.DirectPairs);
                 using (ImRaii.PushId("grouping-popup")) _selectGroupForPairUi.Draw();
             }
         }
@@ -1316,10 +1388,9 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         }
         
-        if (_configService.Current.OpenPopupOnAdd && _pairManager.LastAddedUser != null)
+        if (_configService.Current.OpenPopupOnAdd && _presentation.ConsumeLastAddedUser() is { } consumedLastAddedUser)
         {
-            _lastAddedUser = _pairManager.LastAddedUser;
-            _pairManager.LastAddedUser = null;
+            _lastAddedUser = consumedLastAddedUser;
             ImGui.OpenPopup("Set Notes for New User");
             _showModalForUserAddition = true;
             _lastAddedUserComment = string.Empty;
@@ -1443,13 +1514,23 @@ public class CompactUi : WindowMediatorSubscriberBase
                 - (footerReserved > 0f ? style.WindowPadding.Y : 0f));
 
         // The list content insets by the configured horizontal padding: the
-        // child stops short on the right so button docks gain a real margin,
-        // and the indent carries the left side.
+        // scroll area's own content bound mirrors the left indent on the
+        // right edge, so the child must span the full avail width - shrinking
+        // it by the padding here would apply the inset twice on the right.
         var listPadX = SpheneTheme.Current.CompactPairListContentPadding;
-        var xSize = MathF.Max(1f, ImGui.GetContentRegionAvail().X - listPadX);
+        var xSize = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
         if (SpheneUI.Layout.BeginScrollArea("list", new Vector2(xSize, ySize),
                 noPadding: true, contentInset: listPadX))
         {
+#if SPHENE_DEV_BRIDGE
+            Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.ReportScroll(ImGui.GetScrollY());
+#elif SPHENE_UI_WORKBENCH
+            if (Sphene.UI.Workbench.ProductionHosting.WorkbenchUiInteraction.PendingListScrollY is { } pendingScroll)
+            {
+                ImGui.SetScrollY(pendingScroll);
+                Sphene.UI.Workbench.ProductionHosting.WorkbenchUiInteraction.PendingListScrollY = null;
+            }
+#endif
             foreach (var item in _drawFolders)
             {
                 item.Draw();
@@ -1535,14 +1616,14 @@ public class CompactUi : WindowMediatorSubscriberBase
         var buttonWidth = conversionButtonSize.X;
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var textureLabelWidth = ImGui.CalcTextSize("VRAM:").X;
-        var textureSizeBytes = GetCurrentTextureSize();
+        var textureSizeBytes = GetPresentationTextureSize();
         var textureSizeMB = textureSizeBytes / (1024.0 * 1024.0);
         var textureIndicatorText = $"{textureSizeMB:F0}MB";
         
         // Measure the icon width accurately based on the current indicator
         var (_, _, icon) = GetBc7ConversionIndicator();
         // If spinner is active, it uses LineHeight. If icon, measure it.
-        var iconWidth = _shrinkuConfigService.Current.TextureProcessingMode == TextureProcessingMode.Automatic && _shrinkuConversionService.IsConverting
+        var iconWidth = _shrinkuConfigService.Current.TextureProcessingMode == TextureProcessingMode.Automatic && IsTextureConversionActive()
             ? ImGui.GetTextLineHeight()
             : UiBuilder.IconFont.GetCharAdvance((ushort)icon); 
             
@@ -1559,14 +1640,14 @@ public class CompactUi : WindowMediatorSubscriberBase
         ImGui.BeginGroup();
         ImGui.TextColored(SpheneTheme.Current.CompactTextSecondary, "VRAM:");
         ImGui.SameLine();
-        using (ImRaii.Disabled(_shrinkuConversionService.IsConverting))
+        using (ImRaii.Disabled(IsTextureConversionActive()))
         {
-            if (SpheneUI.Icons.Button(FontAwesomeIcon.ArrowsToEye, null, null, null, null, ButtonStyleKeys.Compact_Conversion) && !_shrinkuConversionService.IsConverting)
+            if (SpheneUI.Icons.Button(FontAwesomeIcon.ArrowsToEye, null, null, null, null, ButtonStyleKeys.Compact_Conversion) && !IsTextureConversionActive())
             {
                 Mediator.Publish(new OpenTextureConversionMessage());
             }
         }
-        SpheneUI.AttachTooltip(_shrinkuConversionService.IsConverting
+        SpheneUI.AttachTooltip(IsTextureConversionActive()
             ? "Texture Conversion\nDisabled while background conversion is running"
             : "Texture Conversion\nOptimize and convert textures to BC7 format");
         ImGui.SameLine();
@@ -1576,6 +1657,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawTransfers()
     {
+        if (_presentation.SuppressLiveServicePresentation) return;
         var currentUploads = _fileTransferManager.CurrentUploads
             .Where(u => u != null && !string.IsNullOrWhiteSpace(u.Hash) && !_fileTransferManager.IsPenumbraModUpload(u.Hash))
             .ToList();
@@ -2131,8 +2213,8 @@ public class CompactUi : WindowMediatorSubscriberBase
         SpheneProfileData? profile, Vector4 accent)
     {
         var scale = SpheneUI.Scale;
-        var connected = _apiController.IsConnected;
-        var paused = _apiController.IsConnectionPaused;
+        var connected = _presentation.IsConnected;
+        var paused = _presentation.IsConnectionPaused;
         var connColor = !connected ? SpheneTheme.Current.CompactServerStatusError
             : paused ? SpheneTheme.Current.CompactServerStatusWarning
             : SpheneTheme.Current.CompactServerStatusConnected;
@@ -2142,9 +2224,9 @@ public class CompactUi : WindowMediatorSubscriberBase
         var padX = 6f * scale;
         var content = new SpheneUI.Profile.IdentityContent(
             GetCompactAvatarTexture(profile),
-            SpheneUI.Profile.OwnName(_apiController.OwnDisplayName, _apiController.OwnAlias),
+            SpheneUI.Profile.OwnName(_presentation.OwnDisplayName, _presentation.OwnAlias),
             accent, statusLine, statusColor,
-            connColor, connText, _apiController.OwnAlias, accent);
+            connColor, connText, _presentation.OwnAlias, accent);
 
         // the hub dictates the card width · the compact strip only clamps to
         // the space left of the bar buttons
@@ -2184,9 +2266,10 @@ public class CompactUi : WindowMediatorSubscriberBase
         Vector2 iconMax, Vector4 accent)
     {
         var scale = SpheneUI.Scale;
-        var hasAreaSyncshells = _areaBoundSyncshellService.HasAvailableAreaSyncshells();
-        var hasAnyHere = _areaBoundSyncshellService.HasAnyAreaSyncshellsInCurrentLocation();
-        var isInHere = _areaBoundSyncshellService.IsInAreaSyncshellInCurrentLocation();
+        var suppressLiveState = _presentation.SuppressLiveServicePresentation;
+        var hasAreaSyncshells = !suppressLiveState && _areaBoundSyncshellService.HasAvailableAreaSyncshells();
+        var hasAnyHere = !suppressLiveState && _areaBoundSyncshellService.HasAnyAreaSyncshellsInCurrentLocation();
+        var isInHere = !suppressLiveState && _areaBoundSyncshellService.IsInAreaSyncshellInCurrentLocation();
         if (hasAreaSyncshells && !_hadAvailableAreaSyncshells)
         {
             _areaSyncshellAttentionUntilUtc = DateTime.UtcNow.AddSeconds(20);
@@ -2364,7 +2447,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         // first-connect onboarding: radar ping around the identity card plus
         // a pill callout underneath until the user opened the hub once. Pure
         // overlay - nothing on screen is blocked or disabled.
-        var showHubHint = _apiController.IsConnected
+        var showHubHint = _presentation.IsConnected
             && !_configService.Current.HubOnboardingHintSeen;
         var hintT = (float)ImGui.GetTime();
         if (showHubHint)
@@ -2527,7 +2610,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 #endif
 
         ImGui.SetCursorScreenPos(new Vector2(currentX, buttonY));
-        if (_apiController.IsConnected)
+        if (_presentation.IsConnected)
         {
             if (SpheneUI.Icons.Button(FontAwesomeIcon.Unlink, null, null, null, null, ButtonStyleKeys.Compact_Disconnect) && _serverManager.CurrentServer != null)
             {
@@ -2583,7 +2666,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private (string Text, Vector4 Color) ProfileStatusLine(SpheneProfileData? profile)
     {
-        if (_apiController.DisplayServerState != ServerState.Connected)
+        if (_presentation.DisplayServerState != ServerState.Connected)
         {
             return (GetUidText(), GetServerStatusColor());
         }
@@ -2627,12 +2710,12 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 
     private SpheneProfileData? CompactProfile()
-        => string.IsNullOrEmpty(_apiController.UID)
+        => _presentation.SuppressLiveServicePresentation || string.IsNullOrEmpty(_presentation.UID)
             ? null
-            : _spheneProfileManager.GetSpheneProfile(new Sphene.API.Data.UserData(_apiController.UID));
+            : _spheneProfileManager.GetSpheneProfile(new Sphene.API.Data.UserData(_presentation.UID));
 
-    private string CompactAvatarKey => $"compactui:avatar:{_apiController.UID}";
-    private string CompactRowImageKey => $"compactui:rowimage:{_apiController.UID}";
+    private string CompactAvatarKey => $"compactui:avatar:{_presentation.UID}";
+    private string CompactRowImageKey => $"compactui:rowimage:{_presentation.UID}";
 
     private void DrawManuallyDisconnectedScreen()
     {
@@ -2740,7 +2823,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     {
         List<IDrawFolder> drawFolders = [];
 
-        var allPairs = _pairManager.PairsWithGroups
+        var allPairs = _presentation.PairsWithGroups
             .ToDictionary(k => k.Key, k => k.Value);
         var filteredPairs = allPairs
             .Where(p =>
@@ -2812,7 +2895,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
 
         List<IDrawFolder> groupFolders = new();
-        foreach (var group in _pairManager.GroupPairs.Select(g => g.Key).OrderBy(g => g.GroupAliasOrGID, StringComparer.OrdinalIgnoreCase))
+        foreach (var group in _presentation.GroupPairs.Select(g => g.Key).OrderBy(g => g.GroupAliasOrGID, StringComparer.OrdinalIgnoreCase))
         {
             var allGroupPairs = ImmutablePairList(allPairs
                 .Where(u => FilterGroupUsers(u, group)));
@@ -2925,15 +3008,15 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private string GetServerError()
     {
-        return _apiController.DisplayServerState switch
+        return _presentation.DisplayServerState switch
         {
             ServerState.Connecting => "Attempting to connect to the server.",
             ServerState.Reconnecting => "Connection to server interrupted, attempting to reconnect to the server.",
-            ServerState.Disconnected => _apiController.IsConnectionPaused
+            ServerState.Disconnected => _presentation.IsConnectionPaused
                 ? "You manually disconnected from the Sphene server last time. Please Press Connect to reconnect."
                 : "You are currently disconnected from the Sphene server.",
             ServerState.Disconnecting => "Disconnecting from the server",
-            ServerState.Unauthorized => "Server Response: " + _apiController.AuthFailureMessage,
+            ServerState.Unauthorized => "Server Response: " + _presentation.AuthFailureMessage,
             ServerState.Offline => "Your selected Sphene server is currently offline.",
             ServerState.VersionMisMatch =>
                 "Your plugin or the server you are connecting to is out of date. Please update your plugin now. If you already did so, contact the server provider to update their server to the latest version.",
@@ -2952,7 +3035,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private Vector4 GetServerStatusColor()
     {
-        return _apiController.DisplayServerState switch
+        return _presentation.DisplayServerState switch
         {
             ServerState.Connecting => SpheneTheme.Current.CompactServerStatusWarning,
             ServerState.Reconnecting => SpheneTheme.Current.CompactServerStatusError,
@@ -2974,7 +3057,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private string GetUidText()
     {
-        return _apiController.DisplayServerState switch
+        return _presentation.DisplayServerState switch
         {
             ServerState.Reconnecting => "Reconnecting",
             ServerState.Connecting => "Connecting",
@@ -2989,7 +3072,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             ServerState.OAuthMisconfigured => "Misconfigured OAuth2",
             ServerState.OAuthLoginTokenStale => "Stale OAuth2",
             ServerState.NoAutoLogon => "Auto Login disabled",
-            ServerState.Connected => _apiController.DisplayName,
+            ServerState.Connected => _presentation.DisplayName,
             _ => string.Empty
         };
     }
@@ -3026,7 +3109,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             if (_isIncognitoModeActive)
             {
                 // Resume: Unpause only user pairs that were paused by incognito mode (not pre-existing paused pairs)
-                var allUserPairs = _pairManager.DirectPairs.ToList();
+                var allUserPairs = _presentation.DirectPairs.ToList();
                 _logger.LogInformation("Resuming {count} user pairs", allUserPairs.Count);
                 foreach (var pair in allUserPairs)
                 {
@@ -3051,7 +3134,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 _prePausedPairs.Clear();
                 
                 // Unpause syncshells that were paused during incognito mode (but not those that were already paused)
-                var groupPairs = _pairManager.GroupPairs.ToList();
+                var groupPairs = _presentation.GroupPairs.ToList();
                 var syncshellsToUnpause = new Dictionary<string, Sphene.API.Data.Enum.GroupUserPreferredPermissions>(StringComparer.Ordinal);
                 
                 foreach (var groupPair in groupPairs)
@@ -3107,7 +3190,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             else
             {
                 // Incognito Mode: Pause user pairs that are NOT in current party
-                var allUserPairs = _pairManager.DirectPairs.ToList();
+                var allUserPairs = _presentation.DirectPairs.ToList();
         var partyMembers = await _dalamudUtilService.RunOnFrameworkThread(() => _dalamudUtilService.GetPartyMemberNames()).ConfigureAwait(false);
                 _logger.LogInformation("Emergency stop: Checking {count} user pairs against party members: [{members}]", 
                     allUserPairs.Count, string.Join(", ", partyMembers));
@@ -3146,7 +3229,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 }
 
                 // Pause syncshells/groups where no members are in current party
-                var groupPairs = _pairManager.GroupPairs.ToList();
+                var groupPairs = _presentation.GroupPairs.ToList();
                 _logger.LogInformation("Incognito mode: Checking {count} groups for non-party members", groupPairs.Count);
                 
                 var syncshellsToPause = new Dictionary<string, Sphene.API.Data.Enum.GroupUserPreferredPermissions>(StringComparer.Ordinal);
@@ -3222,6 +3305,12 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
     }
 
+    private long GetPresentationTextureSize()
+        => _presentation.ControlledTextureSizeBytes ?? GetCurrentTextureSize();
+
+    private bool IsTextureConversionActive()
+        => _presentation.ControlledTextureConversionActive ?? _shrinkuConversionService.IsConverting;
+
     private long GetCurrentTextureSize()
     {
         if (_characterAnalyzer.LastAnalysis == null || _characterAnalyzer.LastAnalysis.Count == 0)
@@ -3243,7 +3332,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private (Vector4 color, string text, FontAwesomeIcon icon) GetBc7ConversionIndicator()
     {
-        var textureSizeBytes = GetCurrentTextureSize();
+        var textureSizeBytes = GetPresentationTextureSize();
         var textureSizeMB = textureSizeBytes / (1024.0 * 1024.0);
 
         if (textureSizeMB <= 300)
@@ -3290,11 +3379,11 @@ public class CompactUi : WindowMediatorSubscriberBase
     private void DrawCompactTextureIndicator()
     {
         var (color, _, icon) = GetBc7ConversionIndicator();
-        var textureSizeBytes = GetCurrentTextureSize();
+        var textureSizeBytes = GetPresentationTextureSize();
         var textureSizeMB = textureSizeBytes / (1024.0 * 1024.0);
 
         // If automatic mode is enabled and conversion is running, show spinner instead of the icon
-        if (_shrinkuConfigService.Current.TextureProcessingMode == TextureProcessingMode.Automatic && _shrinkuConversionService.IsConverting)
+        if (_shrinkuConfigService.Current.TextureProcessingMode == TextureProcessingMode.Automatic && IsTextureConversionActive())
         {
             DrawRotatingSpinnerIcon();
             SpheneUI.AttachTooltip("Automatic conversion is running");

@@ -44,6 +44,7 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
     private GroupFullInfoDto? _group;
     private GroupData? _groupData;
     private long _previewEventId = -1;
+    private bool _widthInitialized;
 
     public EventPreviewUi(ILogger<EventPreviewUi> logger, SpheneMediator mediator,
         PerformanceCollectorService performanceCollectorService, PairManager pairManager,
@@ -59,12 +60,10 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
         // Fixed at the community window's presentation width so the page
         // renders exactly as an attendee sees it; the height resizes between
         // a usable floor and the live work-area cap (PreDraw refresh).
-        SizeConstraints = new()
-        {
-            MinimumSize = new(SpheneHubUi.MinContentWidth, MinHeightUnscaled),
-            MaximumSize = new(SpheneHubUi.MinContentWidth, 10000)
-        };
-        Size = new Vector2(SpheneHubUi.MinContentWidth, InitialHeightUnscaled);
+        // MinContentWidth measures text through ImGui, which is only legal on
+        // the render thread - this constructor can run on a thread pool
+        // thread during plugin install, so constraints and size are applied
+        // on the first PreDraw instead.
         SizeCondition = ImGuiCond.FirstUseEver;
         Flags = ImGuiWindowFlags.NoCollapse;
         Mediator.Subscribe<OpenEventPreviewMessage>(this, msg =>
@@ -92,6 +91,16 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
     public override void PreDraw()
     {
         base.PreDraw();
+        if (!_widthInitialized)
+        {
+            _widthInitialized = true;
+            SizeConstraints = new()
+            {
+                MinimumSize = new(SpheneHubUi.MinContentWidth, MinHeightUnscaled),
+                MaximumSize = new(SpheneHubUi.MinContentWidth, 10000)
+            };
+            Size = new Vector2(SpheneHubUi.MinContentWidth, InitialHeightUnscaled);
+        }
         if (SpheneUI.Chrome.CollapseAmount(WindowName) <= 0f
             && SizeConstraints is { } constraints)
         {

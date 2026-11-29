@@ -6,6 +6,8 @@ namespace Sphene.UI.Design;
 
 public class ThemeConfiguration
 {
+    /// <summary>Shallow field copy; nested reference types stay shared.</summary>
+
     // General Theme Settings
     public float WindowRounding { get; set; } = 10.0f;
     public float ChildRounding { get; set; } = 8.0f;

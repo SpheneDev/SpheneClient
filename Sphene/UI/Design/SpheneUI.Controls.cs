@@ -1834,6 +1834,7 @@ public static partial class SpheneUI
         /// </summary>
         public static bool CollapsibleSection(string label, bool defaultOpen = false)
         {
+            var displayLabel = label.Split("##", StringSplitOptions.None)[0];
             var storage = ImGui.GetStateStorage();
             var storageId = ImGui.GetID("collapsible##" + label);
             var open = storage.GetInt(storageId, defaultOpen ? 1 : 0) != 0;
@@ -1863,7 +1864,7 @@ public static partial class SpheneUI
             Icons.Icon(open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight,
                 hovered ? Colors.Accent : Colors.TextMuted);
             ImGui.SameLine(0f, Metrics.Gap * 0.5f);
-            Text.Colored(label, open ? Colors.TextPrimary : Colors.TextSecondary);
+            Text.Colored(displayLabel, open ? Colors.TextPrimary : Colors.TextSecondary);
 
             Lint.CheckBounds(label);
             return open;
@@ -1905,6 +1906,22 @@ public static partial class SpheneUI
                 ImDrawFlags.None, selected ? Metrics.SwatchSelectedThickness * scale : 1f * scale);
             Lint.CheckBounds(id);
             return clicked;
+        }
+
+        /// <summary>Passive color chip for read-only color display; unlike <see cref="ColorSwatch"/> it is not interactive.</summary>
+        public static void ColorChip(string id, Vector4 color, float size = -1f)
+        {
+            var scale = SpheneUI.Scale;
+            if (size < 0f) size = Metrics.SwatchSize;
+            var pos = ImGui.GetCursorScreenPos();
+            var rounding = Metrics.SwatchRadius(size);
+            var max = pos + new Vector2(size, size);
+            var drawList = ImGui.GetWindowDrawList();
+            drawList.AddRectFilled(pos, max, ColorUtils.ToU32(color), rounding);
+            drawList.AddRect(pos, max, ColorUtils.ToU32(new Vector4(1f, 1f, 1f, Metrics.SwatchBorderAlpha)), rounding,
+                ImDrawFlags.None, MathF.Max(1f, scale));
+            ImGui.Dummy(new Vector2(size, size));
+            Lint.CheckBounds(id);
         }
 
         /// <summary>

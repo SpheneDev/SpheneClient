@@ -1,5 +1,6 @@
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin;
+using Glamourer.Api.Enums;
 using Glamourer.Api.Helpers;
 using Glamourer.Api.IpcSubscribers;
 using Sphene.SpheneConfiguration.Models;
@@ -7,6 +8,7 @@ using Sphene.PlayerData.Handlers;
 using Sphene.Services;
 using Sphene.Services.Mediator;
 using Microsoft.Extensions.Logging;
+using Newtonsoft.Json.Linq;
 
 namespace Sphene.Interop.Ipc;
 
@@ -21,6 +23,7 @@ public sealed class IpcCallerGlamourer : DisposableMediatorSubscriberBase, IIpcC
     private readonly ApiVersion _glamourerApiVersions;
     private readonly ApplyState? _glamourerApplyAll;
     private readonly GetStateBase64? _glamourerGetAllCustomization;
+    private readonly GetState? _glamourerGetState;
     private readonly RevertState _glamourerRevert;
     private readonly RevertStateName _glamourerRevertByName;
     private readonly UnlockState _glamourerUnlock;
@@ -35,6 +38,7 @@ public sealed class IpcCallerGlamourer : DisposableMediatorSubscriberBase, IIpcC
     {
         _glamourerApiVersions = new ApiVersion(pi);
         _glamourerGetAllCustomization = new GetStateBase64(pi);
+        _glamourerGetState = new GetState(pi);
         _glamourerApplyAll = new ApplyState(pi);
         _glamourerRevert = new RevertState(pi);
         _glamourerRevertByName = new RevertStateName(pi);
@@ -149,6 +153,24 @@ public sealed class IpcCallerGlamourer : DisposableMediatorSubscriberBase, IIpcC
         catch
         {
             return string.Empty;
+        }
+    }
+
+    public async Task<(bool Success, JObject? State)> GetStructuredStateAsync(int objectIndex)
+    {
+        if (!APIAvailable) return (false, null);
+        try
+        {
+            return await _dalamudUtil.RunOnFrameworkThread(() =>
+            {
+                var (ec, state) = _glamourerGetState!.Invoke(objectIndex);
+                return (ec == GlamourerApiEc.Success && state != null, state);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to query structured Glamourer state");
+            return (false, null);
         }
     }
 

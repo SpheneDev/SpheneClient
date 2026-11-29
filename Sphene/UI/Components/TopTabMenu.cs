@@ -24,17 +24,19 @@ public class TopTabMenu
     private readonly SpheneMediator _spheneMediator;
 
     private readonly PairManager _pairManager;
+    private readonly ICompactUiPresentationSource _presentation;
     private string _filter = string.Empty;
     private int _globalControlCountdown = 0;
 
     private string _pairToAdd = string.Empty;
 
     private SelectedTab _selectedTab = SelectedTab.None;
-    public TopTabMenu(SpheneMediator spheneMediator, ApiController apiController, PairManager pairManager)
+    public TopTabMenu(SpheneMediator spheneMediator, ApiController apiController, PairManager pairManager, ICompactUiPresentationSource presentationSource)
     {
         _spheneMediator = spheneMediator;
         _apiController = apiController;
         _pairManager = pairManager;
+        _presentation = presentationSource;
     }
 
     private enum SelectedTab
@@ -53,7 +55,9 @@ public class TopTabMenu
         {
             if (!string.Equals(_filter, value, StringComparison.OrdinalIgnoreCase))
             {
-                _spheneMediator.Publish(new RefreshUiMessage());
+                _filter = value;
+                _spheneMediator.Publish(new StructuralRefreshUiMessage());
+                return;
             }
 
             _filter = value;
@@ -90,7 +94,7 @@ public class TopTabMenu
 
     public void Draw(int pendingModSharingCount, bool drawSeparator = true)
     {
-        var pendingPairRequestCount = _pairManager.UnseenInboundIndividualPairRequestCount;
+        var pendingPairRequestCount = _presentation.UnseenInboundIndividualPairRequestCount;
         var availableWidth = ImGui.GetWindowContentRegionMax().X - ImGui.GetWindowContentRegionMin().X
             - HorizontalPad * 2f;
         using var indent = ImRaii.PushIndent(HorizontalPad);
@@ -182,10 +186,10 @@ public class TopTabMenu
 
     private void DrawPairRequestsButton(float availableWidth, ImDrawListPtr drawList)
     {
-        var incoming = _pairManager.GetInboundIndividualPairRequestsSnapshot();
-        var outgoing = _pairManager.GetOutboundIndividualPairRequestsSnapshot();
+        var incoming = _presentation.GetInboundIndividualPairRequestsSnapshot();
+        var outgoing = _presentation.GetOutboundIndividualPairRequestsSnapshot();
         var totalRequests = incoming.Count + outgoing.Count;
-        var unseen = _pairManager.UnseenInboundIndividualPairRequestCount;
+        var unseen = _presentation.UnseenInboundIndividualPairRequestCount;
 
         SpheneUI.Layout.Space(SpheneUI.Spacing.X4);
 
@@ -220,6 +224,9 @@ public class TopTabMenu
         }
         var cell = new TabCell(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(),
             ImGui.IsItemHovered(), TabSelection == tab);
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+        if (tab == SelectedTab.Filter) CompactUiProbes.ReportFilterTabProbe(cell.Min, cell.Max);
+#endif
         ImGui.SameLine();
         return cell;
     }
@@ -323,7 +330,7 @@ public class TopTabMenu
         SpheneUI.Controls.InputTextWithHint("##otheruid", "@handle", ref _pairToAdd, 20);
         ImGui.SameLine();
         var pairInput = _pairToAdd.Trim().TrimStart('@');
-        var alreadyExisting = _pairManager.DirectPairs.Exists(p => string.Equals(p.UserData.UID, pairInput, StringComparison.Ordinal) || string.Equals(p.UserData.Alias, pairInput, StringComparison.OrdinalIgnoreCase));
+        var alreadyExisting = _presentation.DirectPairs.Exists(p => string.Equals(p.UserData.UID, pairInput, StringComparison.Ordinal) || string.Equals(p.UserData.Alias, pairInput, StringComparison.OrdinalIgnoreCase));
         using (ImRaii.Disabled(alreadyExisting || string.IsNullOrEmpty(pairInput)))
         {
             if (SpheneUI.Icons.TextButton(FontAwesomeIcon.UserPlus, "Add"))
@@ -344,12 +351,19 @@ public class TopTabMenu
         {
             Filter = filter;
         }
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+        var filterInputMin = ImGui.GetItemRectMin();
+        var filterInputMax = ImGui.GetItemRectMax();
+#endif
         ImGui.SameLine();
         using var disabled = ImRaii.Disabled(string.IsNullOrEmpty(Filter));
         if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Ban, "Clear"))
         {
             Filter = string.Empty;
         }
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+        CompactUiProbes.ReportFilterProbe(filterInputMin, filterInputMax, ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+#endif
     }
 
     private void DrawGlobalIndividualButtons(float availableXWidth, float spacingX)

@@ -64,17 +64,19 @@ public sealed class Plugin : IAsyncDalamudPlugin
     private readonly ITargetManager _targetManager;
     private readonly INotificationManager _notificationManager;
     private readonly ITextureProvider _textureProvider;
+    private readonly ITextureReadbackProvider _textureReadbackProvider;
     private readonly IContextMenu _contextMenu;
     private readonly IGameInteropProvider _gameInteropProvider;
     private readonly IGameConfig _gameConfig;
     private readonly IPartyList _partyList;
     private readonly INamePlateGui _namePlateGui;
+    private readonly IGameInventory _gameInventory;
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commandManager, IDataManager gameData,
         IFramework framework, IObjectTable objectTable, IClientState clientState, ICondition condition, IChatGui chatGui,
         IGameGui gameGui, IDtrBar dtrBar, IPluginLog pluginLog, ITargetManager targetManager, INotificationManager notificationManager,
         ITextureProvider textureProvider, IContextMenu contextMenu, IGameInteropProvider gameInteropProvider, IGameConfig gameConfig,
-        IPartyList partyList, INamePlateGui namePlateGui)
+        IPartyList partyList, INamePlateGui namePlateGui, IGameInventory gameInventory, ITextureReadbackProvider textureReadbackProvider)
     {
         _pluginInterface = pluginInterface;
         _commandManager = commandManager;
@@ -90,11 +92,13 @@ public sealed class Plugin : IAsyncDalamudPlugin
         _targetManager = targetManager;
         _notificationManager = notificationManager;
         _textureProvider = textureProvider;
+        _textureReadbackProvider = textureReadbackProvider;
         _contextMenu = contextMenu;
         _gameInteropProvider = gameInteropProvider;
         _gameConfig = gameConfig;
         _partyList = partyList;
         _namePlateGui = namePlateGui;
+        _gameInventory = gameInventory;
     }
 
     public async Task LoadAsync(CancellationToken cancellationToken)
@@ -168,7 +172,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(_objectTable);
             collection.AddSingleton(_gameGui);
             collection.AddSingleton(_gameData);
+            collection.AddSingleton(_gameInventory);
             collection.AddSingleton(_textureProvider);
+            collection.AddSingleton(_textureReadbackProvider);
             collection.AddSingleton(_gameInteropProvider);
 
             // ShrinkU integration services and windows
@@ -320,6 +326,92 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<IdDisplayHandler>();
             collection.AddSingleton<PlayerPerformanceService>();
             collection.AddSingleton<TransientResourceManager>();
+            collection.AddSingleton<Services.Appearance.AppearanceEquipmentIconService>();
+            collection.AddSingleton<Services.Appearance.CharacterAppearanceAcquisitionService>();
+            collection.AddSingleton<Services.Appearance.CharacterInspectorService>();
+            collection.AddSingleton(s => new Services.WorkbenchCapture.WorkbenchCaptureService(_pluginInterface, _clientState));
+#if SPHENE_DEV_BRIDGE
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.DevBridgePresentationMediaService());
+            collection.AddSingleton<Development.DevBridge.Reference.ProductionCompactUiReferenceRenderer>();
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.ServerConnectionPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.ServerConnectionPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<SpheneProfileManager>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
+                s.GetRequiredService<CharacterAnalyzer>(),
+                s.GetRequiredService<AreaBoundSyncshellService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.PairsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.PairsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<PairManager>(),
+                s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<SpheneProfileManager>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.SyncshellsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.SyncshellsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<PairManager>(),
+                s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<SpheneProfileManager>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.NotificationsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.NotificationsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<NotificationInboxService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.UiSettingsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.UiSettingsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<SpheneConfigService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.PluginsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.PluginsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<Sphene.Interop.Ipc.IpcManager>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.EventsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.EventsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.FontsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.FontsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
+                _pluginInterface.UiBuilder.FontAtlas));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.CompactUiStatePresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.CompactUiStatePresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.DevBridgePresentationRegistry(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.DevBridgePresentationRegistry>>(),
+                _framework,
+                new Development.DevBridge.Presentation.IPresentationProvider[]
+                {
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.ServerConnectionPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.PairsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.SyncshellsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.NotificationsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.UiSettingsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.PluginsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.EventsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.FontsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.CompactUiStatePresentationProvider>(),
+                }));
+            collection.AddSingleton(s => new Development.DevBridge.Reference.ProductionLiveSurfaceCaptureService(
+                s.GetRequiredService<ILogger<Development.DevBridge.Reference.ProductionLiveSurfaceCaptureService>>(),
+                s.GetRequiredService<ScreenCaptureService>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationRegistry>(),
+                s.GetRequiredService<SpheneConfiguration.SpheneConfigService>()));
+            collection.AddSingleton(s => new Development.DevBridge.DevBridgeIpcService(
+                s.GetRequiredService<ILogger<Development.DevBridge.DevBridgeIpcService>>(),
+                _pluginInterface,
+                s.GetRequiredService<Services.Appearance.CharacterInspectorService>(),
+                s.GetRequiredService<Services.WorkbenchCapture.WorkbenchCaptureService>(),
+                s.GetRequiredService<DalamudUtilService>(),
+                s.GetRequiredService<Services.Appearance.AppearanceEquipmentIconService>(),
+                s.GetRequiredService<SpheneConfiguration.CharaDataConfigService>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationRegistry>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
+                s.GetRequiredService<Development.DevBridge.Reference.ProductionCompactUiReferenceRenderer>(),
+                s.GetRequiredService<Development.DevBridge.Reference.ProductionLiveSurfaceCaptureService>()));
+#endif
 
             collection.AddSingleton<CharaDataManager>();
             collection.AddSingleton<CharaDataFileHandler>();
@@ -365,7 +457,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<AcknowledgmentTimeoutManager>(), s.GetRequiredService<Lazy<AreaBoundSyncshellService>>(),
                 s.GetRequiredService<VisibilityGateService>(), s.GetRequiredService<PairCharacterCacheConfigService>(),
                 s.GetRequiredService<DalamudUtilService>()));
+#if SPHENE_EMOTE_SYNC
             collection.AddSingleton<LocalPairEmoteForceSyncService>();
+#endif
             collection.AddSingleton(s => new EnhancedAcknowledgmentManager(s.GetRequiredService<ILogger<EnhancedAcknowledgmentManager>>(),
                 s.GetRequiredService<Lazy<ApiController>>().Value, s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SpheneMediator>(),
                 new AcknowledgmentConfiguration(), s.GetRequiredService<SessionAcknowledgmentManager>()));
@@ -464,6 +558,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<UiFactory>();
             collection.AddScoped<SelectTagForPairUi>();
             collection.AddScoped<SettingsUi>();
+            collection.AddScoped<ICompactUiPresentationSource, LiveCompactUiPresentationSource>();
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<SettingsUi>());
             collection.AddScoped<SupporterNameplateStudioUi>();
             collection.AddScoped<WindowMediatorSubscriberBase, CompactUi>();
@@ -620,6 +715,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddHostedService(p => p.GetRequiredService<DtrEntry>());
             collection.AddHostedService(p => p.GetRequiredService<EventAggregator>());
             collection.AddHostedService(p => p.GetRequiredService<IpcProvider>());
+#if SPHENE_DEV_BRIDGE
+            collection.AddHostedService(p => p.GetRequiredService<Development.DevBridge.DevBridgeIpcService>());
+#endif
             collection.AddHostedService(p => p.GetRequiredService<LoginHandler>());
             collection.AddHostedService(p => p.GetRequiredService<LodestoneAvatarService>());
             collection.AddHostedService(p => p.GetRequiredService<UpdateCheckService>());

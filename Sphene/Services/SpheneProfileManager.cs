@@ -167,6 +167,38 @@ public class SpheneProfileManager : MediatorSubscriberBase
             : !string.IsNullOrWhiteSpace(u.Alias) ? u.Alias : null;
     }
 
+    internal SpheneProfileData? GetCachedRenderableProfile(UserData data)
+    {
+        foreach (var entry in GetCachedRenderableProfiles())
+        {
+            if (UserDataComparer.Instance.Equals(entry.Key, data)) return entry.Value;
+        }
+        return null;
+    }
+
+    internal IReadOnlyList<KeyValuePair<UserData, SpheneProfileData>> GetCachedRenderableProfiles()
+    {
+        var result = new List<KeyValuePair<UserData, SpheneProfileData>>();
+        foreach (var entry in _spheneProfiles)
+        {
+            var profile = entry.Value;
+            if (ReferenceEquals(profile, _defaultProfileData)
+                || ReferenceEquals(profile, _loadingProfileData)
+                || ReferenceEquals(profile, _nsfwProfileData)
+                || profile.IsFlagged
+                || (profile.IsNSFW && !_SpheneConfigService.Current.ProfilesAllowNsfw))
+            {
+                continue;
+            }
+            var hasAvatar = !string.IsNullOrEmpty(profile.Base64ProfilePicture)
+                && !string.Equals(profile.Base64ProfilePicture, _spheneLogo, StringComparison.Ordinal);
+            var hasBanner = !string.IsNullOrEmpty(profile.Base64BannerImage);
+            var hasRowImage = !string.IsNullOrEmpty(profile.Base64RowImage);
+            if (hasAvatar || hasBanner || hasRowImage) result.Add(entry);
+        }
+        return result;
+    }
+
     /// <summary>Drops the cached extras so the next read refetches.</summary>
     public void InvalidateProfileExtras(UserData data)
     {

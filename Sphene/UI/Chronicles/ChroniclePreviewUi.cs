@@ -36,6 +36,7 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
     private IDalamudTextureWrap? _avatarWrap;
     private string _avatarKey = string.Empty;
     private byte[] _lastAvatarBytes = [];
+    private bool _widthInitialized;
 
     public ChroniclePreviewUi(ILogger<ChroniclePreviewUi> logger, SpheneMediator mediator,
         PerformanceCollectorService performanceCollectorService,
@@ -43,12 +44,10 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
         : base(logger, mediator, "Chronicle Preview###ChroniclePreview", performanceCollectorService)
     {
         _spheneProfileManager = spheneProfileManager;
-        SizeConstraints = new()
-        {
-            MinimumSize = new(SpheneHubUi.MinContentWidth, MinHeightUnscaled),
-            MaximumSize = new(SpheneHubUi.MinContentWidth, 10000)
-        };
-        Size = new Vector2(SpheneHubUi.MinContentWidth, InitialHeightUnscaled);
+        // MinContentWidth measures text through ImGui, which is only legal on
+        // the render thread - this constructor can run on a thread pool
+        // thread during plugin install, so constraints and size are applied
+        // on the first PreDraw instead.
         SizeCondition = ImGuiCond.FirstUseEver;
         Flags = ImGuiWindowFlags.NoCollapse;
         Mediator.Subscribe<OpenChroniclePreviewMessage>(this, msg =>
@@ -72,6 +71,16 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
     public override void PreDraw()
     {
         base.PreDraw();
+        if (!_widthInitialized)
+        {
+            _widthInitialized = true;
+            SizeConstraints = new()
+            {
+                MinimumSize = new(SpheneHubUi.MinContentWidth, MinHeightUnscaled),
+                MaximumSize = new(SpheneHubUi.MinContentWidth, 10000)
+            };
+            Size = new Vector2(SpheneHubUi.MinContentWidth, InitialHeightUnscaled);
+        }
         if (SpheneUI.Chrome.CollapseAmount(WindowName) <= 0f
             && SizeConstraints is { } constraints)
         {

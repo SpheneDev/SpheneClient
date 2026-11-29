@@ -1,0 +1,94 @@
+using Microsoft.Extensions.Logging;
+using Sphene.DevBridge.Contracts;
+using Sphene.Services;
+using Sphene.Services.Mediator;
+using Sphene.WebAPI;
+
+namespace Sphene.Development.DevBridge.Presentation.Providers;
+
+/// <summary>Projects the server connection state already maintained by the
+/// ApiController. Never performs network traffic of its own.</summary>
+internal sealed class ServerConnectionPresentationProvider : PresentationProviderBase
+{
+    private readonly ApiController _apiController;
+    private readonly SpheneProfileManager _profileManager;
+    private readonly DevBridgePresentationMediaService _media;
+    private readonly CharacterAnalyzer _characterAnalyzer;
+    private readonly AreaBoundSyncshellService _areaBoundSyncshells;
+
+    public ServerConnectionPresentationProvider(ILogger<ServerConnectionPresentationProvider> logger, SpheneMediator mediator, ApiController apiController, SpheneProfileManager profileManager, DevBridgePresentationMediaService media, CharacterAnalyzer characterAnalyzer, AreaBoundSyncshellService areaBoundSyncshells)
+        : base(logger, mediator)
+    {
+        _apiController = apiController;
+        _profileManager = profileManager;
+        _media = media;
+        _characterAnalyzer = characterAnalyzer;
+        _areaBoundSyncshells = areaBoundSyncshells;
+        SubscribeDirty<ConnectedMessage>();
+        SubscribeDirty<DisconnectedMessage>();
+        SubscribeDirty<HubReconnectingMessage>();
+        SubscribeDirty<HubReconnectedMessage>();
+        SubscribeDirty<RefreshUiMessage>();
+        SubscribeDirty<AreaBoundLocationChangedMessage>();
+    }
+
+    public override string ProviderId => DevBridgePresentationContract.ServerConnectionProvider;
+
+    private static string RedactServerShard(string? shard)
+        => string.IsNullOrWhiteSpace(shard) ? string.Empty : shard;
+
+    protected override string? BuildStateJson()
+    {
+        var serverState = _apiController.ServerState;
+        RefreshState = "ready";
+        IsPartial = false;
+        var ownProfile = string.IsNullOrWhiteSpace(_apiController.UID)
+            ? null
+            : _profileManager.GetCachedRenderableProfile(new Sphene.API.Data.UserData(_apiController.UID));
+        var media = _media.RegisterProfileMedia(_apiController.UID, isOwner: true, ownProfile);
+        var ownTextureBytes = 0L;
+        foreach (var objectKindData in _characterAnalyzer.LastAnalysis.Values)
+        {
+            foreach (var fileEntry in objectKindData.Values)
+            {
+                if (fileEntry.FileType.Equals("tex", StringComparison.OrdinalIgnoreCase)) ownTextureBytes += fileEntry.OriginalSize;
+            }
+        }
+        var state = new PresentationServerConnectionState(
+            serverState.ToString(),
+            _apiController.DisplayServerState.ToString(),
+            _apiController.IsConnected,
+            _apiController.IsConnectionPaused,
+            _apiController.HasEverConnected,
+            _apiController.IsPostGraceUiHoldActive,
+            _apiController.IsPostGraceUiHoldActive ? _apiController.PostGraceUiHoldReason : null,
+            _apiController.IsAdmin,
+            _apiController.IsModerator,
+            _apiController.IsSupporter,
+            _apiController.SupporterTrialActive,
+            _apiController.SupporterFeaturesEnabled,
+            _apiController.RequiresAliasSetup,
+            _apiController.OnlineUsers,
+            _apiController.CurrentClientVersion?.ToString(),
+            _apiController.IsCurrentVersion,
+            RedactServerShard(_apiController.ServerInfo?.ShardName),
+            string.IsNullOrWhiteSpace(_apiController.UID) ? null : PresentationSanitizer.Pseudonym(_apiController.UID),
+            PresentationSanitizer.RedactOrNull(_apiController.OwnDisplayName),
+            PresentationSanitizer.RedactOrNull(_apiController.OwnAlias),
+            string.IsNullOrWhiteSpace(_apiController.AuthFailureMessage) ? null : "authentication failure (details redacted)",
+            1,
+            _apiController.OwnDisplayName,
+            _apiController.OwnAlias,
+            ownProfile?.StatusMessage,
+            ownProfile?.Theme,
+            media.AvatarHash,
+            media.BannerHash,
+            media.RowImageHash,
+            ownTextureBytes,
+            typeof(ServerConnectionPresentationProvider).Assembly.GetName().Version?.ToString(),
+            _areaBoundSyncshells.HasAvailableAreaSyncshells(),
+            _areaBoundSyncshells.IsInAreaSyncshellInCurrentLocation(),
+            _areaBoundSyncshells.HasAnyAreaSyncshellsInCurrentLocation());
+        return Serialize(state);
+    }
+}

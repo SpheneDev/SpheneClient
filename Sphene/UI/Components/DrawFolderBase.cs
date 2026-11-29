@@ -155,11 +155,14 @@ public abstract class DrawFolderBase : IDrawFolder
         var pillH = SpheneUI.Layout.BadgeHeight;
         var pillPos = ImGui.GetCursorScreenPos()
             + new Vector2(0f, MathF.Max(0f, (ImGui.GetFrameHeight() - pillH) * 0.5f));
+        var startX = ImGui.GetCursorPosX();
         ImGui.Dummy(new Vector2(pillW, pillH));
         ImGui.SetCursorScreenPos(pillPos);
         SpheneUI.Layout.Badge(countText, SpheneTheme.Current.CompactAccent);
         SpheneUI.AttachTooltip(OnlinePairs + " online" + Environment.NewLine + TotalPairs + " total");
-        return ImGui.GetCursorPosX() + ImGui.GetStyle().ItemSpacing.X;
+        // ItemSize inside Badge's Dummy resets the cursor to the line start,
+        // so the returned X must be computed, not read back from the cursor.
+        return startX + pillW + ImGui.GetStyle().ItemSpacing.X;
     }
 
     private bool _disposed;
@@ -198,7 +201,9 @@ public abstract class DrawFolderBase : IDrawFolder
         // element keeps the same content inset the pair rows use
         var containerWidth = SpheneUI.Controls.BoundedAvailX();
         var actualWindowEndX = ImGui.GetCursorPosX() + containerWidth;
-        var rightEdge = actualWindowEndX - SpheneTheme.Current.CompactPairRowContentPadding;
+        // mirror the caret's left inset (Spacing.X8) so the header band keeps
+        // the same distance on both sides
+        var rightEdge = actualWindowEndX - SpheneUI.Spacing.X8.Scaled;
         var spacingX = ImGui.GetStyle().ItemSpacing.X;
 
         var rightSideStart = rightEdge - (RenderMenu ? barButtonSize.X + spacingX : 0f);

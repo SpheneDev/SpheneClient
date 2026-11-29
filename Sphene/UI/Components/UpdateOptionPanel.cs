@@ -73,7 +73,9 @@ public static class UpdateOptionPanel
         ChatGifFavorites,
         ChatStickers,
         PublicProfilesFollow,
-        CommunityGathering
+        CommunityGathering,
+        CharacterInspector,
+        CharacterInspectorAppearanceSettings
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -132,6 +134,8 @@ public static class UpdateOptionPanel
         new("v.1.1.46", [Link.ChatEmoji, Link.ChatGifs, Link.ChatGifFavorites, Link.ChatStickers]),
         new("v.1.1.47", [Link.PublicProfilesFollow]),
         new("v.1.1.48", [Link.CommunityGathering]),
+        new("v.1.1.49", [Link.CharacterInspector]),
+        new("v.1.1.50", [Link.CharacterInspectorAppearanceSettings]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -196,7 +200,9 @@ public static class UpdateOptionPanel
         [Link.ChatGifFavorites] = "Social: GIF favorites + full-size preview before sending",
         [Link.ChatStickers] = "Social: KLIPY stickers + Discord-style media picker",
         [Link.PublicProfilesFollow] = "Community: Public profiles · Community-Hub search, Follow/Following feed & profile deep-links",
-        [Link.CommunityGathering] = "Community overview · your syncshells and Chronicle editor"
+        [Link.CommunityGathering] = "Community overview · your syncshells and Chronicle editor",
+        [Link.CharacterInspector] = "Character Data: read-only Character Inspector",
+        [Link.CharacterInspectorAppearanceSettings] = "Character Data: Appearance Settings and Diagnostics"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -527,6 +533,16 @@ public static class UpdateOptionPanel
         {
             SpheneUI.Text.Wrapped("Profiles can now go public in the Community Hub - strictly opt-in under My Profile > Edit > Privacy > 'Show profile in Community Hub'. A shared profile is searchable by display name under Community > People, opens as a public page (avatar, banner, bio, tags, public Chronicles) and gains a Follow button. Following is instant and unilateral - it grants no pair, chat or group rights - and the new Community > Following tab collects public Chronicles from everyone you follow.");
             SpheneUI.Controls.HelpText("Author names in feeds, Chronicles and comments deep-link into profiles. Turning sharing off pauses the profile, its follows and its Following-feed entries without deleting them - switching back on restores them, as long as nothing else blocks access.");
+        },
+        [Link.CharacterInspector] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("Character Data now includes a read-only Character Inspector for the local character: equipment layers, dyes, Glamourer state, material overrides, observed model identity and evidence-based Penumbra mod attribution.");
+            SpheneUI.Controls.HelpText("Open Character Data > Inspector in the Sphene Hub or the standalone Character Data window. Inspection never changes Glamourer, Penumbra, mods or the character.");
+        },
+        [Link.CharacterInspectorAppearanceSettings] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("The Inspector gains persistent Appearance Settings for automatic refresh, slot presentation, mod attribution visibility, advanced details and diagnostics. Full diagnostics move to the dedicated Diagnostics view; Appearance Restore defaults affects only these Inspector settings.");
+            SpheneUI.Controls.HelpText("Open Character Data > Appearance > Appearance Settings in the Sphene Hub or standalone Character Data window.");
         }
     };
 

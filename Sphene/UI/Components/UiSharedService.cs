@@ -134,6 +134,9 @@ public partial class UiSharedService : DisposableMediatorSubscriberBase
         IconFont = _pluginInterface.UiBuilder.IconFontFixedWidthHandle;
 
         SpheneUI.Initialize(logger, Mediator, IconFont, UidFont, DisplayFont, HeadingFont, GameFont);
+#if SPHENE_DEV_BRIDGE
+        Development.DevBridge.Presentation.DevBridgeCompactUiGeometry.GameFontHandle = GameFont;
+#endif
         SpheneUI.MarkdownFontResolver = MarkdownFontForSize;
         SpheneUI.Media.SetTextureProvider(textureProvider);
     }

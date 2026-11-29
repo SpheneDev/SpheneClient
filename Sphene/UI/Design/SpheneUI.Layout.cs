@@ -221,8 +221,8 @@ public static partial class SpheneUI
                     fxHovered, fxT, fxHover, fxIdle, rounding);
             }
 
-            ImGui.SetCursorScreenPos(cardMin + new Vector2(0, cardMax.Y - cardMin.Y));
-            ImGui.Dummy(Vector2.Zero);
+            ImGui.SetCursorScreenPos(cardMin);
+            ImGui.Dummy(new Vector2(cardMax.X - cardMin.X, cardMax.Y - cardMin.Y));
         }
 
         /// <summary>
@@ -339,8 +339,8 @@ public static partial class SpheneUI
                     seamCol, seamFade, seamFade, seamCol);
             }
 
-            ImGui.SetCursorScreenPos(cardMin + new Vector2(0, cardMax.Y - cardMin.Y));
-            ImGui.Dummy(Vector2.Zero);
+            ImGui.SetCursorScreenPos(cardMin);
+            ImGui.Dummy(new Vector2(cardMax.X - cardMin.X, cardMax.Y - cardMin.Y));
         }
 
         /// <summary>
@@ -591,9 +591,8 @@ public static partial class SpheneUI
                 new Vector2(cardRightX, bandBottom),
                 ColorUtils.ToU32(ColorUtils.WithAlpha(Colors.Border, 0.5f)));
 
-            ImGui.SetCursorScreenPos(cardMin + new Vector2(0,
-                cardMax.Y - cardMin.Y));
-            ImGui.Dummy(Vector2.Zero);
+            ImGui.SetCursorScreenPos(cardMin);
+            ImGui.Dummy(new Vector2(cardMax.X - cardMin.X, cardMax.Y - cardMin.Y));
         }
 
         /// <summary>
@@ -661,9 +660,8 @@ public static partial class SpheneUI
                 new Vector2(cardRightX, bandBottom),
                 ColorUtils.ToU32(ColorUtils.WithAlpha(Colors.Border, 0.5f)));
 
-            ImGui.SetCursorScreenPos(cardMin + new Vector2(0,
-                cardMax.Y - cardMin.Y));
-            ImGui.Dummy(Vector2.Zero);
+            ImGui.SetCursorScreenPos(cardMin);
+            ImGui.Dummy(new Vector2(cardMax.X - cardMin.X, cardMax.Y - cardMin.Y));
         }
 
         private sealed class ScrollAreaState
@@ -929,6 +927,21 @@ public static partial class SpheneUI
                 new Vector2(Spacing.CardGap.Scaled * 0.5f, 0f));
             return new CardColumnsScope(ImGui.BeginTable(id, columns,
                 flags | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.NoPadOuterX));
+        }
+
+        public static CardColumnsScope BeginWeightedCardColumns(string id, IReadOnlyList<float> weights,
+            ImGuiTableFlags flags = ImGuiTableFlags.SizingStretchProp)
+        {
+            ImGui.PushStyleVar(ImGuiStyleVar.CellPadding,
+                new Vector2(Spacing.CardGap.Scaled * 0.5f, 0f));
+            var begun = ImGui.BeginTable(id, weights.Count,
+                flags | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.NoPadOuterX);
+            if (begun)
+            {
+                for (var i = 0; i < weights.Count; i++)
+                    ImGui.TableSetupColumn("##column" + i, ImGuiTableColumnFlags.WidthStretch, weights[i]);
+            }
+            return new CardColumnsScope(begun);
         }
 
         /// <summary>
@@ -1836,7 +1849,8 @@ public static partial class SpheneUI
                 drawList.AddText(pos + new Vector2(padX, padY),
                     ColorUtils.ToU32(Colors.TextPrimary), text);
             }
-            ImGui.SetCursorScreenPos(pos + new Vector2(chipW, 0f));
+            ImGui.SetCursorScreenPos(pos);
+            ImGui.Dummy(new Vector2(chipW, chipH));
             return chipW;
         }
 

@@ -10,6 +10,8 @@ using Sphene.SpheneConfiguration;
 using Sphene.SpheneConfiguration.Models;
 using Sphene.PlayerData.Pairs;
 using Sphene.Services;
+using Sphene.Services.Appearance;
+using Sphene.Services.WorkbenchCapture;
 using Sphene.Services.CharaData;
 using Sphene.Services.CharaData.Models;
 using Sphene.Services.Mediator;
@@ -32,7 +34,9 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         ApplyData,
         McdOnline,
         McdfExport,
-        Settings
+        Settings,
+        Inspector,
+        AppearanceSettings
     }
 
     private const int maxPoses = 10;
@@ -43,6 +47,12 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
     private readonly FileDialogManager _fileDialogManager;
     private readonly PairManager _pairManager;
     private readonly CharaDataGposeTogetherManager _charaDataGposeTogetherManager;
+    private readonly CharacterInspectorService _characterInspectorService;
+    private readonly AppearanceEquipmentIconService _appearanceIconService;
+    private readonly WorkbenchCaptureService _workbenchCaptureService;
+    private bool _workbenchCaptureExportRunning;
+    private string? _workbenchCaptureResult;
+    private string? _workbenchCaptureError;
     private readonly ServerConfigurationManager _serverConfigurationManager;
     private readonly UiSharedService _uiSharedService;
     private CancellationTokenSource? _closalCts;
@@ -117,7 +127,9 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
                          CharaDataManager charaDataManager, CharaDataNearbyManager charaDataNearbyManager, CharaDataConfigService configService,
                          UiSharedService uiSharedService, ServerConfigurationManager serverConfigurationManager,
                          DalamudUtilService dalamudUtilService, FileDialogManager fileDialogManager, PairManager pairManager,
-                         CharaDataGposeTogetherManager charaDataGposeTogetherManager)
+                         CharaDataGposeTogetherManager charaDataGposeTogetherManager,
+                         CharacterInspectorService characterInspectorService,
+        AppearanceEquipmentIconService appearanceIconService, WorkbenchCaptureService workbenchCaptureService)
         : base(logger, mediator, "Sphene Character Data Hub###SpheneCharaDataUI", performanceCollectorService)
     {
         SetWindowSizeConstraints();
@@ -131,6 +143,9 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         _fileDialogManager = fileDialogManager;
         _pairManager = pairManager;
         _charaDataGposeTogetherManager = charaDataGposeTogetherManager;
+        _characterInspectorService = characterInspectorService;
+        _appearanceIconService = appearanceIconService;
+        _workbenchCaptureService = workbenchCaptureService;
         Mediator.Subscribe<GposeStartMessage>(this, (_) => IsOpen |= _configService.Current.OpenSpheneHubOnGposeStart);
         Mediator.Subscribe<OpenCharaDataHubWithFilterMessage>(this, (msg) =>
         {
@@ -181,6 +196,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         _nearbyHovered = null;
         _openComboHybridId = null;
         _openComboHybridEntries = null;
+        SetInspectorSurfaceActive(false, false);
     }
 
     public override void OnOpen()
@@ -248,6 +264,8 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         CharaDataPage.McdOnline => "MCD Online",
         CharaDataPage.McdfExport => "MCDF Export",
         CharaDataPage.Settings => "Settings",
+        CharaDataPage.Inspector => "Inspector",
+        CharaDataPage.AppearanceSettings => "Appearance Settings",
         _ => "GPose Together"
     };
 
@@ -296,6 +314,10 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         }
         SpheneUI.Layout.NavRailDivider(accentCreation, accentGeneral);
 
+        SpheneUI.Layout.NavRailCategoryLabel("Appearance", accentGeneral, pinnedCategories, pinnedCenterY);
+        SidebarButton("Inspector", FontAwesomeIcon.Search, CharaDataPage.Inspector, accentGeneral);
+        SidebarButton("Settings", FontAwesomeIcon.Cog, CharaDataPage.AppearanceSettings, accentGeneral);
+        SpheneUI.Layout.NavRailDivider(accentGeneral, accentGeneral);
         SpheneUI.Layout.NavRailCategoryLabel("General", accentGeneral, pinnedCategories, pinnedCenterY);
         SidebarButton("Settings", FontAwesomeIcon.Cog, CharaDataPage.Settings, accentGeneral);
     }
@@ -361,6 +383,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         _nearbyHovered = null;
         _openComboHybridId = null;
         _openComboHybridEntries = null;
+        SetInspectorSurfaceActive(true, false);
     }
 
     private static bool IsCompactPage(CharaDataPage page)
@@ -485,6 +508,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
             ImGui.SetScrollY(0f);
         }
         _charaDataNearbyManager.ComputeNearbyData = _activePage == CharaDataPage.PosesNearby;
+        if (_activePage != CharaDataPage.Inspector) SetInspectorSurfaceActive(_embeddedScope, false);
         switch (_activePage)
         {
             case CharaDataPage.GposeTogether:
@@ -520,10 +544,22 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
                     DrawMcdfExport();
                 }
                 break;
+            case CharaDataPage.Inspector:
+                using (ImRaii.PushId("characterInspector"))
+                {
+                    DrawCharacterInspector();
+                }
+                break;
             case CharaDataPage.Settings:
                 using (ImRaii.PushId("settings"))
                 {
                     DrawSettings();
+                }
+                break;
+            case CharaDataPage.AppearanceSettings:
+                using (ImRaii.PushId("appearanceSettings"))
+                {
+                    DrawAppearanceSettingsContent(_embeddedScope);
                 }
                 break;
         }
@@ -563,6 +599,8 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
             (FontAwesomeIcon.FileImport, "Apply Data"),
             (FontAwesomeIcon.Globe, "MCD Online"),
             (FontAwesomeIcon.FileExport, "MCDF Export"),
+            (FontAwesomeIcon.Search, "Inspector"),
+            (FontAwesomeIcon.Cog, "Appearance Settings"),
             (FontAwesomeIcon.Cog, "Settings")
         ]);
         SpheneUI.Layout.BeginNavRail("charadata", railWidth, backdropPattern: true);
