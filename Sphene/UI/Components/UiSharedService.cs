@@ -280,7 +280,7 @@ public partial class UiSharedService : DisposableMediatorSubscriberBase
                 var uid = splittedEntry[0];
                 var comment = splittedEntry[1].Trim('"');
                 if (_serverConfigurationManager.GetNoteForUid(uid) != null && !overwrite) continue;
-                _serverConfigurationManager.SetNoteForUid(uid, comment);
+                _serverConfigurationManager.SetNoteForUid(uid, comment, save: false);
             }
             catch
             {

@@ -59,6 +59,12 @@ internal static class DevBridgePresentationPolicy
         return SyntheticGroupName(gid, actualAlias);
     }
 
+    public static string? GroupNote(string? gid, string? actualNote)
+    {
+        if (string.IsNullOrWhiteSpace(actualNote)) return null;
+        return actualNote;
+    }
+
     public static bool AllowsMedia(string? uid, bool isOwner)
         => true;
 

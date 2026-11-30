@@ -536,6 +536,7 @@ public class ServerConfigurationManager
     internal void SaveNotes()
     {
         _notesConfig.Save();
+        _spheneMediator.Publish(new RefreshUiMessage());
     }
 
     internal void SetNoteForGid(string gid, string note, bool save = true)
@@ -543,8 +544,9 @@ public class ServerConfigurationManager
         if (string.IsNullOrEmpty(gid)) return;
 
         CurrentNotesStorage().GidServerComments[gid] = note;
-        if (save)
-            _notesConfig.Save();
+        if (!save) return;
+        _notesConfig.Save();
+        _spheneMediator.Publish(new RefreshUiMessage());
     }
 
     internal void SetNoteForUid(string uid, string note, bool save = true)
@@ -552,8 +554,9 @@ public class ServerConfigurationManager
         if (string.IsNullOrEmpty(uid)) return;
 
         CurrentNotesStorage().UidServerComments[uid] = note;
-        if (save)
-            _notesConfig.Save();
+        if (!save) return;
+        _notesConfig.Save();
+        _spheneMediator.Publish(new RefreshUiMessage());
     }
 
     internal void AutoPopulateNoteForUid(string uid, string note)

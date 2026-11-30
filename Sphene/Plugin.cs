@@ -355,7 +355,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<ApiController>(),
                 s.GetRequiredService<SpheneProfileManager>(),
                 s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
-                s.GetRequiredService<AreaBoundSyncshellService>()));
+                s.GetRequiredService<AreaBoundSyncshellService>(),
+                s.GetRequiredService<ServerConfigurationManager>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.NotificationsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.NotificationsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),

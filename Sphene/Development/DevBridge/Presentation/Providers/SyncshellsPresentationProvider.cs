@@ -5,6 +5,7 @@ using Sphene.DevBridge.Contracts;
 using Sphene.PlayerData.Pairs;
 using Sphene.Services;
 using Sphene.Services.Mediator;
+using Sphene.Services.ServerConfiguration;
 using Sphene.WebAPI;
 
 namespace Sphene.Development.DevBridge.Presentation.Providers;
@@ -33,6 +34,7 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
     private readonly SpheneProfileManager _profileManager;
     private readonly DevBridgePresentationMediaService _media;
     private readonly AreaBoundSyncshellService _areaBoundSyncshells;
+    private readonly ServerConfigurationManager _serverConfigurationManager;
 
     public SyncshellsPresentationProvider(
         ILogger<SyncshellsPresentationProvider> logger,
@@ -41,7 +43,8 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
         ApiController apiController,
         SpheneProfileManager profileManager,
         DevBridgePresentationMediaService media,
-        AreaBoundSyncshellService areaBoundSyncshells)
+        AreaBoundSyncshellService areaBoundSyncshells,
+        ServerConfigurationManager serverConfigurationManager)
         : base(logger, mediator)
     {
         _pairManager = pairManager;
@@ -49,6 +52,7 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
         _profileManager = profileManager;
         _media = media;
         _areaBoundSyncshells = areaBoundSyncshells;
+        _serverConfigurationManager = serverConfigurationManager;
         SubscribeDirty<ConnectedMessage>();
         SubscribeDirty<DisconnectedMessage>();
         SubscribeDirty<RefreshUiMessage>();
@@ -132,6 +136,7 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
             }
 
             var isOwnerShell = string.Equals(ownerUid, _apiController.UID, StringComparison.Ordinal);
+            var groupNote = _serverConfigurationManager.GetNoteForGid(group.Group.GID);
             bool? isAreaBound;
             bool? inviteAvailable;
             try
@@ -162,7 +167,9 @@ internal sealed class SyncshellsPresentationProvider : PresentationProviderBase
                 (int)group.GroupUserPermissions,
                 group.GroupUserInfo.HasFlag(GroupPairUserInfo.IsPinned),
                 group.GroupUserInfo.HasFlag(GroupPairUserInfo.IsStaff),
-                inviteAvailable));
+                inviteAvailable,
+                groupNote != null,
+                DevBridgePresentationPolicy.GroupNote(group.Group.GID, groupNote)));
         }
 
         return Serialize(new PresentationSyncshellsState(shells.ToArray(), IsUnloaded: false));
