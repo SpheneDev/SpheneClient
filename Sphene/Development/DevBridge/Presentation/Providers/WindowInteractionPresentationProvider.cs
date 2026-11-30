@@ -25,13 +25,17 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 [PresentationDependency("cui.window-state")]
 [PresentationDependency("window.open-state")]
 [PresentationDependency("window.unsaved-indicators")]
+[PresentationDependency("cui.add-pair-validation")]
+[PresentationDependency("cui.global-controls")]
+[PresentationDependency("cui.incognito-cooldown")]
+[PresentationDependency("window.extension-registry")]
 [PresentationTrigger(typeof(StructuralRefreshUiMessage))]
 [PresentationTrigger(typeof(CompactUiChange))]
 internal sealed class WindowInteractionPresentationProvider : PresentationProviderBase
 {
     /// <summary>Stable window id the workbench uses to locate the CompactUI
     /// record inside the generalized window-interaction snapshot.</summary>
-    internal const string CompactUiWindowId = "compact-ui";
+    internal const string CompactUiWindowId = PresentationWindowIds.CompactUi;
 
     public WindowInteractionPresentationProvider(ILogger<WindowInteractionPresentationProvider> logger, SpheneMediator mediator)
         : base(logger, mediator)
@@ -79,7 +83,7 @@ internal sealed class WindowInteractionPresentationProvider : PresentationProvid
         var geometryValid = DevBridgeCompactUiGeometry.Valid;
         var window = new PresentationWindowState(
             CompactUiWindowId,
-            "main",
+            PresentationWindowIds.MainInstance,
             DisplayName: snapshot.WindowName,
             Open: snapshot.WindowOpen,
             Focused: snapshot.WindowFocused,

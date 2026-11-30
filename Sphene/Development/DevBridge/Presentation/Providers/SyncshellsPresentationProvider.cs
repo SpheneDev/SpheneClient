@@ -23,6 +23,7 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 [PresentationDependency("shell.invite-link")]
 [PresentationDependency("shell.own-flags")]
 [PresentationDependency("shell.member-rows")]
+[PresentationDependency("avail.role-permission")]
 [PresentationTrigger(typeof(ConnectedMessage))]
 [PresentationTrigger(typeof(DisconnectedMessage))]
 [PresentationTrigger(typeof(RefreshUiMessage))]

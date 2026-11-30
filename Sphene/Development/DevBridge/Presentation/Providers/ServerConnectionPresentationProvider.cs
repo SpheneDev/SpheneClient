@@ -19,6 +19,8 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 [PresentationDependency("connection.connected-services")]
 [PresentationDependency("connection.own-media")]
 [PresentationDependency("connection.area-syncshell-flags")]
+[PresentationDependency("server.capabilities")]
+[PresentationDependency("avail.connection-gating")]
 [PresentationTrigger(typeof(ConnectedMessage))]
 [PresentationTrigger(typeof(DisconnectedMessage))]
 [PresentationTrigger(typeof(HubReconnectingMessage))]
@@ -63,6 +65,21 @@ internal sealed class ServerConnectionPresentationProvider : PresentationProvide
             ? null
             : _profileManager.GetCachedRenderableProfile(new Sphene.API.Data.UserData(_apiController.UID));
         var media = _media.RegisterProfileMedia(_apiController.UID, isOwner: true, ownProfile);
+        // Server-advertised capabilities only exist while the client holds an
+        // authorized ServerInfo DTO (non-empty UID). Without one the field
+        // stays null = unknown; consumers must never see a fabricated limit.
+        var serverInfo = string.IsNullOrWhiteSpace(_apiController.UID) ? null : _apiController.ServerInfo;
+        var capabilities = serverInfo == null ? null : new PresentationServerCapabilities(
+            serverInfo.MaxGroupUserCount,
+            serverInfo.MaxGroupsCreatedByUser,
+            serverInfo.MaxGroupsJoinedByUser,
+            serverInfo.MaxCharaData,
+            serverInfo.MaxCharaDataVanity,
+            serverInfo.PublicProfilesEnabled,
+            serverInfo.GifEnabled,
+            serverInfo.GifTestKeyLimit,
+            serverInfo.FileServerAddress != null,
+            serverInfo.FileServerFallbackAddress != null);
         var ownTextureBytes = 0L;
         foreach (var objectKindData in _characterAnalyzer.LastAnalysis.Values)
         {
@@ -105,7 +122,8 @@ internal sealed class ServerConnectionPresentationProvider : PresentationProvide
             typeof(ServerConnectionPresentationProvider).Assembly.GetName().Version?.ToString(),
             _areaBoundSyncshells.HasAvailableAreaSyncshells(),
             _areaBoundSyncshells.IsInAreaSyncshellInCurrentLocation(),
-            _areaBoundSyncshells.HasAnyAreaSyncshellsInCurrentLocation());
+            _areaBoundSyncshells.HasAnyAreaSyncshellsInCurrentLocation(),
+            capabilities);
         return Serialize(state);
     }
 }

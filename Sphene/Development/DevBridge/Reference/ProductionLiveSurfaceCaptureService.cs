@@ -81,6 +81,11 @@ internal sealed class ProductionLiveSurfaceCaptureService
             stopwatch.Stop();
             var now = DateTimeOffset.UtcNow;
             var clientVersion = typeof(ProductionLiveSurfaceCaptureService).Assembly.GetName().Version?.ToString() ?? "unknown";
+            // Measured comparison backdrop: the capture rect is the window
+            // rect, so the four extreme corner patches are the real scene
+            // behind the rounded window corners. Sampling the raw capture
+            // pixels (not the re-encoded PNG) keeps the tone exact.
+            var backdropSample = ProductionBackdropSampler.SampleCorners(pixels.Rgba, pixels.Width, pixels.Height);
             var metadata = new ProductionReferenceMetadata(
                 ProductionReferenceContract.Schema,
                 ProductionReferenceContract.SchemaVersion,
@@ -108,7 +113,9 @@ internal sealed class ProductionLiveSurfaceCaptureService
                 true,
                 new Dictionary<string, long>(result.Generations, StringComparer.Ordinal),
                 result.ThemeName,
-                result.ImGuiTimeSeconds);
+                result.ImGuiTimeSeconds,
+                PresentationWindowIds.MainInstance,
+                backdropSample);
 
             var hash = _mediaService.RegisterProductionReference(pngBytes, metadata)
                 ?? throw new InvalidOperationException("Live surface reference failed metadata validation or media bounds.");

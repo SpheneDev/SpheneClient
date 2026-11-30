@@ -14,6 +14,7 @@ namespace Sphene.Development.DevBridge.Presentation.Providers;
 [PresentationDependency("plugins.version-detail")]
 [PresentationDependency("plugins.missing-entries")]
 [PresentationDependency("plugins.triggers")]
+[PresentationDependency("avail.plugin-runtime")]
 [PresentationTrigger(typeof(PenumbraInitializedMessage))]
 [PresentationTrigger(typeof(PenumbraDisposedMessage))]
 [PresentationTrigger(typeof(GlamourerChangedMessage))]
