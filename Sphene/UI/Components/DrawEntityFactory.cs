@@ -24,6 +24,10 @@ public class DrawEntityFactory
     private readonly SpheneConfigService _configService;
     private readonly TagHandler _tagHandler;
     private readonly IdDisplayHandler _uidDisplayHandler;
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+    /// Presentation-state access to the shared name-display handler singleton.
+    internal IdDisplayHandler DevIdDisplayHandler => _uidDisplayHandler;
+#endif
     private readonly PairManager _pairManager;
     private readonly AreaBoundSyncshellService _areaBoundSyncshellService;
 #if SPHENE_EMOTE_SYNC

@@ -379,8 +379,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<SpheneMediator>(),
                 s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
                 _pluginInterface.UiBuilder.FontAtlas));
-            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.CompactUiStatePresentationProvider(
-                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.CompactUiStatePresentationProvider>>(),
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.WindowInteractionPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.WindowInteractionPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.DevBridgePresentationRegistry(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.DevBridgePresentationRegistry>>(),
@@ -395,7 +395,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.PluginsPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.EventsPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.FontsPresentationProvider>(),
-                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.CompactUiStatePresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.WindowInteractionPresentationProvider>(),
                 }));
             collection.AddSingleton(s => new Development.DevBridge.Reference.ProductionLiveSurfaceCaptureService(
                 s.GetRequiredService<ILogger<Development.DevBridge.Reference.ProductionLiveSurfaceCaptureService>>(),

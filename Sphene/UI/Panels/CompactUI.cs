@@ -667,6 +667,14 @@ public class CompactUi : WindowMediatorSubscriberBase
         Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.Report(
             [.. _tagHandler.GetOpenTags().OrderBy(t => t, StringComparer.Ordinal)],
             SpheneUI.Chrome.FoldCollapsed(ProfileFoldId));
+        Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.ReportWindowState(
+            IsOpen, ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows),
+            WindowName,
+            _popoutPair?.UserData.UID, _popoutPair == null ? (bool?)null : _popoutLeft,
+            _stickEnabled,
+            _showModalForUserAddition && _lastAddedUser != null, _lastAddedUser?.UserData.UID);
+        Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.ReportNameMode(
+            DevShowGidIds(), _drawEntityFactory.DevIdDisplayHandler.DevEditEntry);
         if ((_fontMetricsFrameCounter++ % 120) == 0)
         {
             var fb = ImGui.GetIO().DisplayFramebufferScale;
@@ -761,6 +769,56 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
 #endif
     }
+
+#if SPHENE_DEV_BRIDGE
+    /// Groups the owner toggled into gid display - only "on" entries carry
+    /// visual meaning, so the transport set is the true subset, sorted for
+    /// stable change detection.</summary>
+    private List<string> DevShowGidIds()
+    {
+        var ids = new List<string>();
+        foreach (var kv in _drawEntityFactory.DevIdDisplayHandler.DevShowGidForEntries)
+            if (kv.Value) ids.Add(kv.Key);
+        ids.Sort(StringComparer.Ordinal);
+        return ids;
+    }
+#endif
+
+#if SPHENE_UI_WORKBENCH
+    /// Workbench mirrors reach the renderer-local state through these narrow
+    /// accessors - the same fields owner input would touch.
+    internal Sphene.UI.Components.TopTabMenu DevTabMenu => _tabMenu;
+
+    internal void DevSetPopoutPair(Pair? pair, bool left)
+    {
+        _popoutPair = pair;
+        _popoutForceClose = pair == null;
+        _popoutLeft = left;
+        if (pair == null)
+        {
+            _popoutContentPair = null;
+            _popoutWarmPair = null;
+        }
+        else if (!ReferenceEquals(_popoutContentPair, pair))
+        {
+            _popoutContentPair = pair;
+            _popoutKey = "popout:" + pair.UserData.UID;
+        }
+    }
+
+    /// Mirrors the production add-pair note modal: OpenPopup must run inside
+    /// the window draw, so the mirror only primes the pending open flag and
+    /// the modal block picks it up next frame.</summary>
+    private bool _devMirrorOpenAddNoteModal;
+
+    internal void DevSetAddPairNoteModal(bool open, Pair? pair)
+    {
+        _showModalForUserAddition = open;
+        _lastAddedUser = open ? pair : null;
+        _lastAddedUserComment = string.Empty;
+        if (open) _devMirrorOpenAddNoteModal = true;
+    }
+#endif
 
     private void DrawInternalBody()
     {
@@ -1396,6 +1454,13 @@ public class CompactUi : WindowMediatorSubscriberBase
             _lastAddedUserComment = string.Empty;
         }
 
+#if SPHENE_UI_WORKBENCH
+        if (_devMirrorOpenAddNoteModal)
+        {
+            ImGui.OpenPopup("Set Notes for New User");
+            _devMirrorOpenAddNoteModal = false;
+        }
+#endif
         using (SpheneUI.Theme.ContextMenuScope())
         {
             if (ImGui.BeginPopupModal("Set Notes for New User", ref _showModalForUserAddition, SpheneUI.Popups.WindowFlags))

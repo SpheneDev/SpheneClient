@@ -28,11 +28,47 @@ public class IdDisplayHandler
         _SpheneConfigService = SpheneConfigService;
     }
 
+#if SPHENE_DEV_BRIDGE
+    /// DevBridge snapshot of the name-display toggles (group id -> show gid).
+    /// Only entries toggled on transport visual meaning; off entries equal
+    /// the absent default and are filtered by the provider.</summary>
+    internal IReadOnlyDictionary<string, bool> DevShowGidForEntries => _showIdForEntry;
+    internal string DevEditEntry => _editEntry;
+#endif
+
+#if SPHENE_UI_WORKBENCH
+    // Workbench mirror: streamed production state is authoritative when set;
+    // a null mirror falls back to local preview interactions.
+    private HashSet<string>? _devShowGidMirror;
+    private string? _devEditEntryMirror;
+
+    internal void DevApplyNameModeMirror(IReadOnlyCollection<string>? showGidIds, string? noteEditId)
+    {
+        if (showGidIds == null)
+        {
+            _devShowGidMirror = null;
+            _devEditEntryMirror = null;
+            return;
+        }
+        _devShowGidMirror = new HashSet<string>(showGidIds, StringComparer.Ordinal);
+        _devEditEntryMirror = noteEditId ?? string.Empty;
+        if (!string.IsNullOrEmpty(_devEditEntryMirror))
+            _editComment = _serverManager.GetNoteForGid(_devEditEntryMirror) ?? string.Empty;
+    }
+
+    private string EffectiveEditEntry => _devEditEntryMirror ?? _editEntry;
+#endif
+
     public void DrawGroupText(string id, GroupFullInfoDto group, float textPosX, Func<float> editBoxWidth)
     {
         ImGui.SameLine(textPosX);
         (bool textIsUid, string playerText) = GetGroupText(group);
-        if (!string.Equals(_editEntry, group.GID, StringComparison.Ordinal))
+#if SPHENE_UI_WORKBENCH
+        var editEntry = EffectiveEditEntry;
+#else
+        var editEntry = _editEntry;
+#endif
+        if (!string.Equals(editEntry, group.GID, StringComparison.Ordinal))
         {
             ImGui.AlignTextToFramePadding();
 
@@ -169,6 +205,9 @@ public class IdDisplayHandler
 
     private bool ShowGidInsteadOfName(GroupFullInfoDto group)
     {
+#if SPHENE_UI_WORKBENCH
+        if (_devShowGidMirror != null) return _devShowGidMirror.Contains(group.GID);
+#endif
         _showIdForEntry.TryGetValue(group.GID, out var showidInsteadOfName);
 
         return showidInsteadOfName;

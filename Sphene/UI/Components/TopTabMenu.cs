@@ -48,6 +48,61 @@ public class TopTabMenu
         UserConfig
     }
 
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+    /// Semantic id of the active top tab for presentation-state transport.
+    internal string DevTabSelectionId => _selectedTab switch
+    {
+        SelectedTab.Individual => "individual",
+        SelectedTab.Syncshell => "syncshell",
+        SelectedTab.Filter => "filter",
+        SelectedTab.UserConfig => "userconfig",
+        _ => "none",
+    };
+#endif
+
+#if SPHENE_UI_WORKBENCH
+    private static readonly (string Id, string Title)[] DevPopupTable =
+    [
+        ("individual-pause", "Individual Pause"),
+        ("individual-sounds", "Individual Sounds"),
+        ("individual-animations", "Individual Animations"),
+        ("individual-vfx", "Individual VFX"),
+        ("syncshell-pause", "Syncshell Pause"),
+        ("syncshell-sounds", "Syncshell Sounds"),
+        ("syncshell-animations", "Syncshell Animations"),
+        ("syncshell-vfx", "Syncshell VFX"),
+    ];
+    private string[]? _devPopupMirror;
+
+    /// Workbench mirror: the streamed top-tab selection is authoritative.
+    internal void DevSetTabSelection(string? id)
+    {
+        TabSelection = id switch
+        {
+            "individual" => SelectedTab.Individual,
+            "syncshell" => SelectedTab.Syncshell,
+            "filter" => SelectedTab.Filter,
+            "userconfig" => SelectedTab.UserConfig,
+            _ => SelectedTab.None,
+        };
+    }
+
+    /// Workbench mirror: apply the streamed filter text through the same
+    /// setter production input uses so the refresh notification matches.
+    internal void DevSetFilterText(string? value) => Filter = value ?? string.Empty;
+
+    /// Workbench mirror: only the draft presence travels; a fixed placeholder
+    /// keeps the add-pair input in its non-empty state.
+    internal void DevSetAddPairDraft(bool hasDraft) => _pairToAdd = hasDraft ? "xxxxxxxx" : string.Empty;
+
+    /// Workbench mirror: popup ids the production renderer currently has open.
+    internal void DevSetPopupMirror(string[]? popupIds) => _devPopupMirror = popupIds;
+
+    /// Workbench mirror: only the cooldown presence travels (not the seconds),
+    /// so a fixed remainder keeps the global buttons in their disabled state.
+    internal void DevSetGlobalControlsCooling(bool cooling) => _globalControlCountdown = cooling ? 5 : 0;
+#endif
+
     public string Filter
     {
         get => _filter;
@@ -94,6 +149,13 @@ public class TopTabMenu
 
     public void Draw(int pendingModSharingCount, bool drawSeparator = true)
     {
+#if SPHENE_UI_WORKBENCH
+        if (_devPopupMirror != null)
+        {
+            foreach (var (id, title) in DevPopupTable)
+                if (Array.IndexOf(_devPopupMirror, id) >= 0) ImGui.OpenPopup(title);
+        }
+#endif
         var pendingPairRequestCount = _presentation.UnseenInboundIndividualPairRequestCount;
         var availableWidth = ImGui.GetWindowContentRegionMax().X - ImGui.GetWindowContentRegionMin().X
             - HorizontalPad * 2f;
@@ -164,7 +226,40 @@ public class TopTabMenu
 
         if (TabSelection != SelectedTab.None) SpheneUI.Layout.Space(SpheneUI.Spacing.X4);
         if (drawSeparator) SpheneUI.Layout.Separator();
+#if SPHENE_DEV_BRIDGE
+        DevReportInteraction();
+#endif
     }
+
+#if SPHENE_DEV_BRIDGE
+    /// Reports renderer-local tab/filter/popup state to the interaction sink;
+    /// these fields live only inside this component and emit no mediator
+    /// messages, so draw-state observation is the authoritative source.
+    internal void DevReportInteraction()
+        => Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.ReportTabState(
+            DevTabSelectionId, _filter, _pairToAdd.Length > 0,
+            _globalControlCountdown > 0, DevOpenPopupIds());
+
+    private string[] DevOpenPopupIds()
+    {
+        string[]? ids = null;
+        void Add(string title, string id)
+        {
+            if (!ImGui.IsPopupOpen(title)) return;
+            ids ??= [];
+            ids = [.. ids, id];
+        }
+        Add("Individual Pause", "individual-pause");
+        Add("Individual Sounds", "individual-sounds");
+        Add("Individual Animations", "individual-animations");
+        Add("Individual VFX", "individual-vfx");
+        Add("Syncshell Pause", "syncshell-pause");
+        Add("Syncshell Sounds", "syncshell-sounds");
+        Add("Syncshell Animations", "syncshell-animations");
+        Add("Syncshell VFX", "syncshell-vfx");
+        return ids ?? [];
+    }
+#endif
 
     private TabCell DrawIndividualTabButton(Vector2 buttonSize, ImDrawListPtr drawList, int pendingPairRequestCount)
     {
