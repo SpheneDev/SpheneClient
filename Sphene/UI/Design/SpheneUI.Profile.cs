@@ -1976,6 +1976,10 @@ public static partial class SpheneUI
             var time = (float)ImGui.GetTime();
             idle &= ProfileRowFx.IdleMask;
             hover &= ProfileRowFx.HoverMask;
+            if ((idle & (ProfileRowFx.Wave | ProfileRowFx.Sparkle | ProfileRowFx.Pulse)) != ProfileRowFx.None)
+            {
+                Media.NoteAnimatedDraw();
+            }
             if (hover != ProfileRowFx.None && hoverT > 0.001f)
             {
                 drawList.AddRectFilled(min, max,

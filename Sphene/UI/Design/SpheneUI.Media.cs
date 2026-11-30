@@ -37,6 +37,30 @@ public static partial class SpheneUI
 
         private static readonly ConcurrentDictionary<string, TextureEntry> _textures = new(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, long> _pendingEvict = new(StringComparer.Ordinal);
+        private static long _animatedDrawCount;
+        /// <summary>Monotonic count of animated draws executed by
+        /// <see cref="AnimatedInRect"/>; hosts diff it per frame to detect
+        /// whether time-dependent image content was emitted.</summary>
+        internal static long AnimatedDrawCount => Interlocked.Read(ref _animatedDrawCount);
+        internal static void NoteAnimatedDraw() => Interlocked.Increment(ref _animatedDrawCount);
+        /// <summary>Number of texture decodes or uploads still in flight;
+        /// nonzero means a later frame will show new content.</summary>
+        internal static int PendingTextureCount
+        {
+            get
+            {
+                var pending = 0;
+                foreach (var kv in _textures)
+                {
+                    if (kv.Value.Task is { IsCompleted: false }) pending++;
+                }
+                foreach (var kv in _animated)
+                {
+                    if (!kv.Value.IsCompleted) pending++;
+                }
+                return pending;
+            }
+        }
         private const long EvictDelayMs = 100;
         /// <summary>Soft cap on cached textures · beyond it the least-recently
         /// used entries ride the same deferred eviction as explicit
@@ -409,6 +433,7 @@ public static partial class SpheneUI
             float rounding = 0f, double? time = null,
             ImDrawFlags corners = ImDrawFlags.RoundCornersAll)
         {
+            NoteAnimatedDraw();
             var idx = anim.FrameIndexAt(time ?? ImGui.GetTime());
             FitRect(min, max, new Vector2(anim.FrameWidth, anim.FrameHeight), fit,
                 out var rectMin, out var rectMax, out var uv0, out var uv1);
