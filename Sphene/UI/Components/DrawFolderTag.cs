@@ -41,6 +41,14 @@ public class DrawFolderTag : DrawFolderBase
 
     protected override bool ShowCountBadge => RenderCount;
 
+    protected override Vector4 SurfaceHeaderAccent => _id switch
+    {
+        TagHandler.CustomOfflineTag => SpheneTheme.Current.CompactOfflinePausedText,
+        TagHandler.CustomPausedTag => SpheneTheme.Current.CompactOfflinePausedText,
+        TagHandler.CustomOfflineSyncshellTag => SpheneTheme.Current.CompactOfflineSyncshellText,
+        _ => base.SurfaceHeaderAccent,
+    };
+
     private bool RenderPause => _id switch
     {
         TagHandler.CustomUnpairedTag => false,

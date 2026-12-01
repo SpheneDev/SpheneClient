@@ -45,7 +45,8 @@ public class ThemeConfiguration
     public float CompactPairListContentPadding { get; set; } = 8.0f;
     // Horizontal inset of pair-row content (avatar, buttons) inside the row.
     public float CompactPairRowContentPadding { get; set; } = 4.0f;
-    // Pair-row corner radius; -1 follows <see cref="CompactChildRounding"/>.
+    // Pair-row corner radius; -1 = subtle auto corners (child radius capped
+    // low so rows stay rounded rectangles instead of reading as capsules).
     public float CompactPairRowRounding { get; set; } = -1.0f;
     // Pair-row hover fill · kept independent from the global CompactHover so
     // list rows can stay subtle while buttons keep a stronger highlight.

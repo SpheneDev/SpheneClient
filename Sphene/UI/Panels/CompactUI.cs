@@ -97,8 +97,8 @@ public class CompactUi : WindowMediatorSubscriberBase
     /// </summary>
     private static float FoldedBarWidthUnscaled
         => (SpheneHubUi.ProfileCardWidth + 14f * SpheneUI.Scale + 64f) / SpheneUI.Scale;
-    // Unscaled height of the profile title bar (34 avatar + 2*6 padding)
-    private const float ProfileBarHeight = 46f;
+    // Unscaled height of the profile title bar (34 avatar + 2*7.5 padding)
+    private const float ProfileBarHeight = 49f;
     /// <summary>Horizontal inset for header content rows · the window runs
     /// edge to edge, so content keeps its own breathing room.</summary>
     private const float HeaderContentPadX = 14f;
@@ -1531,8 +1531,9 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Muted centered section label flanked by two hairlines matching the
-    /// separator color · the quiet divider look used above the pair list.
+    /// Muted centered section label flanked by two tiny wing dashes matching
+    /// the separator color · the quiet divider look used above the pair list.
+    /// The wings stay deliberately short — a decorative touch, never a rule.
     /// </summary>
     private static void DrawSectionDivider(string text)
     {
@@ -1540,17 +1541,18 @@ public class CompactUi : WindowMediatorSubscriberBase
         var textSize = ImGui.CalcTextSize(text);
         var avail = ImGui.GetContentRegionAvail().X;
         var gap = SpheneUI.Spacing.X8.Scaled;
-        var minWing = 20f * SpheneUI.Scale;
+        var wing = 22f * SpheneUI.Scale;
         var cursor = ImGui.GetCursorScreenPos();
         var lineY = cursor.Y + textSize.Y * 0.5f;
-        var wing = MathF.Max(0f, (avail - textSize.X - gap * 2f) * 0.5f);
-        if (wing > minWing)
+        if (textSize.X + (wing + gap) * 2f <= avail)
         {
             var sep = ImGui.GetColorU32(ImGuiCol.Separator);
-            drawList.AddLine(new Vector2(cursor.X, lineY),
-                new Vector2(cursor.X + wing, lineY), sep);
-            drawList.AddLine(new Vector2(cursor.X + avail - wing, lineY),
-                new Vector2(cursor.X + avail, lineY), sep);
+            var leftX = cursor.X + (avail - textSize.X) * 0.5f - gap - wing;
+            var rightX = cursor.X + (avail + textSize.X) * 0.5f + gap;
+            drawList.AddLine(new Vector2(leftX, lineY),
+                new Vector2(leftX + wing, lineY), sep);
+            drawList.AddLine(new Vector2(rightX, lineY),
+                new Vector2(rightX + wing, lineY), sep);
         }
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, (avail - textSize.X) * 0.5f));
         SpheneUI.Text.Muted(text);
@@ -1585,20 +1587,34 @@ public class CompactUi : WindowMediatorSubscriberBase
         var listPadX = SpheneTheme.Current.CompactPairListContentPadding;
         var xSize = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
         if (SpheneUI.Layout.BeginScrollArea("list", new Vector2(xSize, ySize),
-                noPadding: true, contentInset: listPadX))
+                noPadding: true, contentInset: listPadX + 1f))
         {
+            // Group surfaces keep symmetric outer margins: the scroll
+            // child's content inset applies on the left — mirror it on the
+            // right so rows and surfaces stop at the same distance.
+            var boundLeft = ImGui.GetCursorScreenPos().X;
+            var boundRight = ImGui.GetWindowPos().X + ImGui.GetWindowSize().X
+                - listPadX - 1f;
+            SpheneUI.ContentBounds.Push(new Vector2(boundLeft, boundRight));
+            try
+            {
 #if SPHENE_DEV_BRIDGE
-            Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.ReportScroll(ImGui.GetScrollY());
+                Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.ReportScroll(ImGui.GetScrollY());
 #elif SPHENE_UI_WORKBENCH
-            if (Sphene.UI.Workbench.ProductionHosting.WorkbenchUiInteraction.PendingListScrollY is { } pendingScroll)
-            {
-                ImGui.SetScrollY(pendingScroll);
-                Sphene.UI.Workbench.ProductionHosting.WorkbenchUiInteraction.PendingListScrollY = null;
-            }
+                if (Sphene.UI.Workbench.ProductionHosting.WorkbenchUiInteraction.PendingListScrollY is { } pendingScroll)
+                {
+                    ImGui.SetScrollY(pendingScroll);
+                    Sphene.UI.Workbench.ProductionHosting.WorkbenchUiInteraction.PendingListScrollY = null;
+                }
 #endif
-            foreach (var item in _drawFolders)
+                foreach (var item in _drawFolders)
+                {
+                    item.Draw();
+                }
+            }
+            finally
             {
-                item.Draw();
+                SpheneUI.ContentBounds.Pop();
             }
         }
         // The fade always spans the window's inner edge; only the separators
@@ -1612,6 +1628,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     private void DrawModeControls()
     {
         ImGui.BeginGroup();
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(SpheneTheme.Current.CompactTextSecondary, "Mode:");
         ImGui.SameLine();
         var currentTime = DateTime.UtcNow;
@@ -1674,8 +1691,14 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawTextureManagement()
     {
-        // docks to the same inset the card padding keeps on the left
-        var targetRightEdge = ImGui.GetWindowContentRegionMax().X - HeaderContentPadX;
+        // docks to the same inset the card padding keeps on the left · inside
+        // a pushed bound (header card) dock to the card's inner edge instead
+        var rightBound = SpheneUI.Layout.ContentRightBound;
+        // ContentBounds are screen-space; SameLine takes a window-local
+        // offset — convert so the group doesn't overshoot by WindowPos.X.
+        var targetRightEdge = (rightBound > 0f
+            ? rightBound - ImGui.GetWindowPos().X
+            : ImGui.GetWindowContentRegionMax().X) - HeaderContentPadX;
 
         var conversionButtonSize = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.ArrowsToEye);
         var buttonWidth = conversionButtonSize.X;
@@ -2310,9 +2333,17 @@ public class CompactUi : WindowMediatorSubscriberBase
         var iconSize = ImGui.GetTextLineHeight();
         var iconPadX = 8f * scale;
         var trailingReserve = iconSize + iconPadX;
-        SpheneUI.Profile.IdentityCard(drawList, cardMin, cardMax, padX, content, cardHovered,
-            cardRadius, ImDrawFlags.RoundCornersAll, " · click to open the Sphene Hub",
-            trailingReserve);
+        // avatar + name + status draw straight on the header surface — the bar
+        // is the container; only a quiet hover sheen marks the hit area
+        if (cardHovered)
+        {
+            drawList.AddRectFilled(cardMin, cardMax,
+                SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(Vector4.One, 0.05f)),
+                cardRadius);
+        }
+        SpheneUI.Profile.Identity(drawList, cardMin, cardMax.Y - cardMin.Y,
+            cardMax.X - cardMin.X, padX, content, cardHovered,
+            " · click to open the Sphene Hub", trailingReserve);
 
         var iconMin = new Vector2(cardMax.X - iconPadX - iconSize,
             cardMin.Y + (cardMax.Y - cardMin.Y - iconSize) * 0.5f);
@@ -2544,12 +2575,17 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         if (showHubHint && !SpheneUI.Chrome.FoldCollapsed(ProfileFoldId))
         {
-            var chipMin = new Vector2(idRect.Min.X, barMax.Y + 6f * scale);
+            // align with the content cards — same symmetric inset the header
+            // card uses (8·scale from the content edges), not the window edge
+            var chipInset = 8f * scale;
+            var contentMinX = windowPos.X + ImGui.GetWindowContentRegionMin().X + chipInset;
+            var contentMaxX = windowPos.X + ImGui.GetWindowContentRegionMax().X - chipInset;
+            var chipMin = new Vector2(contentMinX, barMax.Y + 6f * scale);
             ImGui.SetCursorScreenPos(chipMin);
             var chipH = ImGui.GetFrameHeight() + 4f * scale;
-            var chipW = ImGui.GetContentRegionAvail().X;
+            var chipW = contentMaxX - contentMinX;
             var chipMax = new Vector2(chipMin.X + chipW, chipMin.Y + chipH);
-            var chipRound = chipH * 0.5f;
+            var chipRound = MathF.Min(chipH * 0.5f, 6f * scale);
             var chipPulse = 0.7f + 0.3f * MathF.Sin(hintT * 4f);
             drawList.AddRectFilled(chipMin, chipMax,
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.16f + 0.10f * chipPulse)),
@@ -2574,11 +2610,24 @@ public class CompactUi : WindowMediatorSubscriberBase
                 chipMin.Y + (chipH - ImGui.GetTextLineHeight()) * 0.5f));
             SpheneUI.Text.Colored("Tap your card to open the Sphene Hub", SpheneUI.Colors.TextPrimary);
 
-            var closeW = 22f;
-            ImGui.SetCursorScreenPos(new Vector2(chipMax.X - closeW - 4f * scale, chipMin.Y));
-            if (SpheneUI.Icons.Button(FontAwesomeIcon.Times, null, null, null, null, ButtonStyleKeys.Compact_Close))
+            // backgroundless close button — invisible button + manually
+            // centered icon, muted until hovered
+            var closeSize = ImGui.GetFrameHeight();
+            var closePos = new Vector2(chipMax.X - closeSize - 6f * scale,
+                chipMin.Y + (chipH - closeSize) * 0.5f);
+            ImGui.SetCursorScreenPos(closePos);
+            if (ImGui.InvisibleButton("##hubhintclose", new Vector2(closeSize, closeSize)))
             {
                 MarkHubHintSeen();
+            }
+            var closeHovered = ImGui.IsItemHovered();
+            using (SpheneUI.Icons.PushFont())
+            {
+                var closeIcon = FontAwesomeIcon.Times.ToIconString();
+                var closeIconSize = ImGui.CalcTextSize(closeIcon);
+                drawList.AddText(closePos + (new Vector2(closeSize, closeSize) - closeIconSize) * 0.5f,
+                    SpheneUI.ColorUtils.ToU32(closeHovered ? SpheneUI.Colors.TextPrimary : SpheneUI.Colors.TextMuted),
+                    closeIcon);
             }
             SpheneUI.AttachTooltip("Got it");
 
@@ -2816,45 +2865,57 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawHeaderCard(ImGuiStylePtr style, bool withProfile)
     {
-        // Calculate sizes first to determine layout
-        var availableWidth = ImGui.GetContentRegionAvail().X;
+        // The card keeps symmetric outer margins instead of running edge to
+        // edge: the right inset mirrors the left inset.
+        var cardInsetX = 8f * SpheneUI.Scale;
+        var cardRightMargin = cardInsetX;
+        var availableWidth = ImGui.GetContentRegionAvail().X - cardInsetX - cardRightMargin;
 
         // Auto-Height Layout using Groups and Channels
         // This ensures the card height perfectly matches the content
         var drawList = ImGui.GetWindowDrawList();
         var startPos = ImGui.GetCursorPos();
-        var startScreenPos = ImGui.GetCursorScreenPos();
-        var padding = new Vector2(HeaderContentPadX, 10);
+        var startScreenPos = ImGui.GetCursorScreenPos() + new Vector2(cardInsetX, 0f);
+        ImGui.SetCursorScreenPos(startScreenPos);
+        var padding = new Vector2(HeaderContentPadX, 6);
 
         drawList.ChannelsSplit(2);
         drawList.ChannelsSetCurrent(1); // Draw content on top
 
-        ImGui.BeginGroup();
-
-        // Ensure the group spans the full width
-        // We use a dummy to force the width, but we MUST reset the cursor so content draws ON TOP of it (layout-wise)
-        var groupStartPos = ImGui.GetCursorPos();
-        ImGui.Dummy(new Vector2(availableWidth, 0));
-        ImGui.SetCursorPos(groupStartPos);
-
-        // 1. Profile card flush with the card edges (opens the Sphene Hub on click)
-        if (withProfile)
+        SpheneUI.ContentBounds.Push(new Vector2(startScreenPos.X, startScreenPos.X + availableWidth));
+        try
         {
-            DrawProfileHeader(availableWidth);
+            ImGui.BeginGroup();
+
+            // Ensure the group spans the full width
+            // We use a dummy to force the width, but we MUST reset the cursor so content draws ON TOP of it (layout-wise)
+            var groupStartPos = ImGui.GetCursorPos();
+            ImGui.Dummy(new Vector2(availableWidth, 0));
+            ImGui.SetCursorPos(groupStartPos);
+
+            // 1. Profile card flush with the card edges (opens the Sphene Hub on click)
+            if (withProfile)
+            {
+                DrawProfileHeader(availableWidth);
+            }
+
+            // Controls sit inside the card padding below the profile strip
+            ImGui.SetCursorScreenPos(new Vector2(startScreenPos.X + padding.X,
+                ImGui.GetCursorScreenPos().Y + padding.Y));
+            DrawAprilFoolsButton();
+
+            // Mode Controls (Left)
+            DrawModeControls();
+
+            // Texture Management (Right)
+            DrawTextureManagement();
+
+            ImGui.EndGroup();
         }
-
-        // Controls sit inside the card padding below the profile strip
-        ImGui.SetCursorScreenPos(new Vector2(startScreenPos.X + padding.X,
-            ImGui.GetCursorScreenPos().Y + padding.Y));
-        DrawAprilFoolsButton();
-
-        // Mode Controls (Left)
-        DrawModeControls();
-
-        // Texture Management (Right)
-        DrawTextureManagement();
-
-        ImGui.EndGroup();
+        finally
+        {
+            SpheneUI.ContentBounds.Pop();
+        }
 
         // Determine bounds of the content
         var groupMax = ImGui.GetItemRectMax();
@@ -2870,8 +2931,8 @@ public class CompactUi : WindowMediatorSubscriberBase
         // Force the width to match the calculated available width exactly
         var bgMax = new Vector2(bgMin.X + availableWidth, groupMax.Y + padding.Y);
 
-        var cardRounding = MathF.Min(SpheneTheme.Current.CompactChildRounding,
-            (bgMax.Y - bgMin.Y) * 0.5f);
+        var cardRounding = MathF.Min(MathF.Min(SpheneTheme.Current.CompactChildRounding,
+            6f * SpheneUI.Scale), (bgMax.Y - bgMin.Y) * 0.5f);
         drawList.AddRectFilled(bgMin, bgMax, ImGui.GetColorU32(SpheneTheme.Current.CompactControlPanelBg), cardRounding);
         drawList.AddRect(bgMin, bgMax,
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(

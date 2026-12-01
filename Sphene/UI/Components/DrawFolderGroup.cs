@@ -115,17 +115,12 @@ public class DrawFolderGroup : DrawFolderBase
         }
     }
 
-    protected override void DrawEmptyFolderMessage()
+    protected override string EmptyFolderMessage()
     {
         // more informative empty state for syncshells
-        if (TotalPairs > 0)
-        {
-            SpheneUI.Text.Muted($"No visible users ({OnlinePairs} online, {TotalPairs} total)");
-        }
-        else
-        {
-            SpheneUI.Text.Muted("No users in syncshell");
-        }
+        return TotalPairs > 0
+            ? $"No visible users ({OnlinePairs} online, {TotalPairs} total)"
+            : "No users in syncshell";
     }
 
     protected override float DrawIcon()

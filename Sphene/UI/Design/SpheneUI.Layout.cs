@@ -1826,7 +1826,7 @@ public static partial class SpheneUI
             var chipW = BadgeWidth(text);
             var chipH = BadgeHeight;
             var padX = 7f * scale;
-            var padY = 2f * scale;
+            var padY = MathF.Max(0f, (chipH - ImGui.GetTextLineHeight()) * 0.5f);
             var chipMax = pos + new Vector2(chipW, chipH);
             if (solid)
             {

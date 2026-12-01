@@ -42,41 +42,165 @@ public abstract class DrawFolderBase : IDrawFolder
     /// <summary>Whether the header shows the online/total count pill.</summary>
     protected virtual bool ShowCountBadge => true;
 
+    /// <summary>Accent tinting the header zone inside the shared surface —
+    /// per-folder semantics (offline reads warm, the rest stays accent).</summary>
+    protected virtual Vector4 SurfaceHeaderAccent => SpheneTheme.Current.CompactAccent;
+
+    /// <summary>Whether the folder is currently expanded.</summary>
+    internal bool IsOpen => _tagHandler.IsTagOpen(_id);
+
+    /// <summary>Whether the folder has visible rows to show when expanded.</summary>
+    internal bool HasVisiblePairs => DrawPairs.Any();
+
+    /// <summary>Body indent shared by the folder body — the consistent inner
+    /// group margin the rows keep from their parent surface.</summary>
+    internal static float BodyIndent => 10f * SpheneUI.Scale;
+
+    /// <summary>Right inset folder bodies keep from their parent surface —
+    /// mirrors <see cref="BodyIndent"/> so rows sit symmetric inside it.</summary>
+    private static float RowBodyRightInset => 10f * SpheneUI.Scale;
+
     public virtual void Draw()
     {
         if (!RenderIfEmpty && !DrawPairs.Any()) return;
 
         using var id = ImRaii.PushId("folder_" + _id);
-        DrawFolderHeader();
-
-        SpheneUI.Layout.ScrollAreaSeparator(
-            SpheneTheme.Current.CompactPairListSeparatorPadding);
-
-        // if opened draw content
-        if (_tagHandler.IsTagOpen(_id))
+        var open = _tagHandler.IsTagOpen(_id);
+        if (!open)
         {
-            using var indent = ImRaii.PushIndent(SpheneUI.Icons.Size(FontAwesomeIcon.EllipsisV).X + ImGui.GetStyle().ItemSpacing.X, false);
-            if (DrawPairs.Any())
+            // collapsed: the shared surface contracts to just the header band
+            DrawFolderHeader();
+            return;
+        }
+
+        // Expanded: the header is the top edge of ONE containing surface that
+        // also wraps the body — pairs or the empty-state message, never a
+        // detached band or a strip floating outside the surface.
+        var theme = SpheneTheme.Current;
+        var dl = ImGui.GetWindowDrawList();
+        var width = MathF.Max(1f, SpheneUI.Controls.BoundedAvailX());
+        var surfMin = ImGui.GetCursorScreenPos();
+        var headerH = ImGui.GetFrameHeight() + 6f * SpheneUI.Scale;
+
+        dl.ChannelsSplit(2);
+        dl.ChannelsSetCurrent(1);
+        DrawFolderHeader(inSurface: true);
+        DrawSharedBody();
+        ImGui.Dummy(new Vector2(1f, SpheneUI.Spacing.X4.Scaled));
+
+        var surfMax = new Vector2(surfMin.X + width,
+            ImGui.GetCursorScreenPos().Y - ImGui.GetStyle().ItemSpacing.Y);
+        dl.ChannelsSetCurrent(0);
+        var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * SpheneUI.Scale),
+            (surfMax.Y - surfMin.Y) * 0.5f);
+        dl.AddRectFilled(surfMin, surfMax,
+            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.30f)), rounding);
+        dl.AddRect(surfMin, surfMax,
+            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder, 0.20f)), rounding);
+        dl.AddRectFilled(surfMin, new Vector2(surfMax.X, surfMin.Y + headerH),
+            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(SurfaceHeaderAccent, 0.10f)), rounding,
+            ImDrawFlags.RoundCornersTop);
+        dl.ChannelsMerge();
+
+        // resume the layout flow just below the surface
+        ImGui.SetCursorScreenPos(new Vector2(surfMin.X,
+            surfMax.Y + ImGui.GetStyle().ItemSpacing.Y));
+    }
+
+    /// <summary>The expanded body inside the shared surface: indented rows or
+    /// the empty message, with no separating rules between them. Rows keep the
+    /// body margin on both sides — the right bound is pulled in from the
+    /// active content bound so the row edge does not glue to the surface edge.
+    /// <paramref name="applyIndent"/> is false inside nested containers where
+    /// the caller already positioned the body; <paramref name="insetFromBound"/>
+    /// is false when the caller already pushed the exact row bound.</summary>
+    internal void DrawSharedBody(bool applyIndent = true, bool insetFromBound = true)
+    {
+        var bound = SpheneUI.Layout.ContentRightBound;
+        var boundPushed = bound > 0f && insetFromBound;
+        if (boundPushed)
+        {
+            SpheneUI.ContentBounds.Push(new Vector2(
+                SpheneUI.Layout.ContentLeftBound > 0f
+                    ? SpheneUI.Layout.ContentLeftBound
+                    : ImGui.GetCursorScreenPos().X,
+                bound - RowBodyRightInset));
+        }
+        try
+        {
+            if (applyIndent)
             {
-                foreach (var item in DrawPairs)
-                {
-                    item.DrawPairedClient();
-                }
+                using var indent = ImRaii.PushIndent(BodyIndent, false);
+                DrawBodyContent();
             }
             else
             {
-                DrawEmptyFolderMessage();
+                DrawBodyContent();
             }
-
-            SpheneUI.Layout.ScrollAreaSeparator(
-                SpheneTheme.Current.CompactPairListSeparatorPadding);
+        }
+        finally
+        {
+            if (boundPushed)
+            {
+                SpheneUI.ContentBounds.Pop();
+            }
         }
     }
+
+    private void DrawBodyContent()
+    {
+        if (DrawPairs.Any())
+        {
+            foreach (var item in DrawPairs)
+            {
+                item.DrawPairedClient();
+            }
+        }
+        else
+        {
+            DrawEmptyFolderMessage();
+        }
+    }
+
+    /// <summary>The collapse header merged into a host container's top edge —
+    /// the nested syncshell container shows the same header-zone treatment as
+    /// the parent group surface, not an inset band.</summary>
+    internal void DrawMergedHeader() => DrawFolderHeader(inSurface: true);
+
+    /// <summary>Header-zone accent tone for the hosting surface.</summary>
+    internal Vector4 HeaderAccent => SurfaceHeaderAccent;
+
+    /// <summary>
+    /// A compact informational strip for an expanded folder with nothing to
+    /// show — drawn INSIDE the owning container's surface (the nested group
+    /// container or the shared folder surface), never floating on the
+    /// backdrop. The border stays subtle but must be a visible stroke.
+    /// </summary>
+    internal void DrawStandaloneEmptyState()
+    {
+        var text = EmptyFolderMessage();
+        if (string.IsNullOrEmpty(text)) return;
+
+        // Just the muted line centered inside the container's body — no own
+        // background or frame, the container surface carries it.
+        var width = MathF.Max(1f, SpheneUI.Controls.BoundedAvailX());
+        var min = ImGui.GetCursorScreenPos();
+        var h = ImGui.GetTextLineHeight() + 6f * SpheneUI.Scale;
+        var textSize = ImGui.CalcTextSize(text);
+        ImGui.SetCursorScreenPos(new Vector2(
+            min.X + MathF.Max(0f, (width - textSize.X) * 0.5f),
+            min.Y + (h - textSize.Y) * 0.5f));
+        SpheneUI.Text.Muted(text);
+        ImGui.SetCursorScreenPos(new Vector2(min.X, min.Y + h));
+    }
+
+    /// <summary>Text of the expanded-but-empty message.</summary>
+    protected virtual string EmptyFolderMessage() => "No users (online)";
 
     /// <summary>Text rendered inside an expanded but empty folder.</summary>
     protected virtual void DrawEmptyFolderMessage()
     {
-        SpheneUI.Text.Muted("No users (online)");
+        SpheneUI.Text.Muted(EmptyFolderMessage());
     }
 
     /// <summary>
@@ -84,13 +208,16 @@ public abstract class DrawFolderBase : IDrawFolder
     /// surface spanning the padded content bound with the caret, folder
     /// icons, count pill, name and right-side buttons. Free areas of the
     /// band toggle the folder; real items keep their own interactions.
+    /// With <paramref name="inSurface"/>, the band is the top edge of the
+    /// caller's shared parent+body surface: its own chrome is skipped so it
+    /// merges into the container instead of reading as a separate band.
     /// </summary>
-    protected void DrawFolderHeader()
+    protected void DrawFolderHeader(bool inSurface = false)
     {
         var theme = SpheneTheme.Current;
         var scale = SpheneUI.Scale;
         var width = MathF.Max(1f, SpheneUI.Controls.BoundedAvailX());
-        var headerH = ImGui.GetFrameHeight() + 4f * scale;
+        var headerH = ImGui.GetFrameHeight() + 6f * scale;
 
         using (ImRaii.Child("folder__" + _id, new Vector2(width, headerH), false, ImGuiWindowFlags.NoScrollbar))
         {
@@ -100,16 +227,25 @@ public abstract class DrawFolderBase : IDrawFolder
             var rowHovered = ImGui.IsWindowHovered();
             var open = _tagHandler.IsTagOpen(_id);
 
-            var rounding = MathF.Min(theme.CompactChildRounding, headerH * 0.5f);
-            dl.AddRectFilled(min, max,
-                SpheneUI.ColorUtils.ToU32(rowHovered
-                    ? SpheneUI.ColorUtils.WithAlpha(theme.CompactHover, 0.30f)
-                    : open
-                        ? SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.08f)
-                        : SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.45f)), rounding);
-            dl.AddRect(min, max,
-                SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder,
-                    open ? 0.35f : 0.14f)), rounding);
+            var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * scale), headerH * 0.5f);
+            if (!inSurface)
+            {
+                dl.AddRectFilled(min, max,
+                    SpheneUI.ColorUtils.ToU32(rowHovered
+                        ? SpheneUI.ColorUtils.WithAlpha(theme.CompactHover, 0.30f)
+                        : open
+                            ? SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.08f)
+                            : SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.45f)), rounding);
+                dl.AddRect(min, max,
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder,
+                        open ? 0.35f : 0.14f)), rounding);
+            }
+            else if (rowHovered)
+            {
+                dl.AddRectFilled(min, max,
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactHover, 0.20f)),
+                    rounding, ImDrawFlags.RoundCornersTop);
+            }
 
             var lineTop = min.Y + MathF.Max(0f, (headerH - ImGui.GetFrameHeight()) * 0.5f);
             ImGui.SetCursorScreenPos(new Vector2(min.X + SpheneUI.Spacing.X8.Scaled, lineTop));
@@ -117,18 +253,14 @@ public abstract class DrawFolderBase : IDrawFolder
                 open ? theme.CompactAccent : theme.CompactTextSecondary);
 
             ImGui.SameLine();
-            var leftSideEnd = DrawIcon();
-
-            if (ShowCountBadge)
-            {
-                leftSideEnd = DrawCountBadge();
-            }
+            var leftSideEnd = DrawIcon() + ImGui.GetStyle().ItemSpacing.X;
 
             ImGui.SameLine();
             var rightSideStart = DrawRightSideInternal();
 
             // draw name
             ImGui.SameLine(leftSideEnd);
+            ImGui.AlignTextToFramePadding();
             DrawName(rightSideStart - leftSideEnd);
             var nameMin = ImGui.GetItemRectMin();
             var nameMax = ImGui.GetItemRectMax();
@@ -147,22 +279,26 @@ public abstract class DrawFolderBase : IDrawFolder
         }
     }
 
-    /// <summary>Count pill drawn after the folder icon; returns the new name start X.</summary>
-    private float DrawCountBadge()
+    /// <summary>Count pill drawn immediately left of <paramref name="edgeX"/>
+    /// (window-local), vertically centered on the header line; returns the
+    /// pill's left edge for the name bound.</summary>
+    private float DrawCountPillBefore(float edgeX)
     {
         var countText = $"{OnlinePairs}/{TotalPairs}";
         var pillW = SpheneUI.Layout.BadgeWidth(countText);
         var pillH = SpheneUI.Layout.BadgeHeight;
-        var pillPos = ImGui.GetCursorScreenPos()
-            + new Vector2(0f, MathF.Max(0f, (ImGui.GetFrameHeight() - pillH) * 0.5f));
-        var startX = ImGui.GetCursorPosX();
-        ImGui.Dummy(new Vector2(pillW, pillH));
+        var padY = MathF.Max(0f, (ImGui.GetFrameHeight() - pillH) * 0.5f);
+        var pillLeft = edgeX - pillW;
+        ImGui.SameLine(pillLeft);
+        var pillPos = ImGui.GetCursorScreenPos() + new Vector2(0f, padY);
         ImGui.SetCursorScreenPos(pillPos);
         SpheneUI.Layout.Badge(countText, SpheneTheme.Current.CompactAccent);
         SpheneUI.AttachTooltip(OnlinePairs + " online" + Environment.NewLine + TotalPairs + " total");
-        // ItemSize inside Badge's Dummy resets the cursor to the line start,
-        // so the returned X must be computed, not read back from the cursor.
-        return startX + pillW + ImGui.GetStyle().ItemSpacing.X;
+        // the badge's repositioned item leaves CursorPosPrevLine anchored at
+        // the pill's centered offset — re-anchor the line start to the row top
+        ImGui.SetCursorScreenPos(new Vector2(pillPos.X + pillW, pillPos.Y - padY));
+        ImGui.Dummy(Vector2.Zero);
+        return pillLeft;
     }
 
     private bool _disposed;
@@ -230,7 +366,10 @@ public abstract class DrawFolderBase : IDrawFolder
             }
         }
 
-        return DrawRightSide(rightSideStart);
+        var leftmost = DrawRightSide(rightSideStart);
+        if (!ShowCountBadge) return leftmost;
+        // count pill sits directly left of the action cluster
+        return DrawCountPillBefore(leftmost - spacingX);
     }
 
     public void RefreshIcons()

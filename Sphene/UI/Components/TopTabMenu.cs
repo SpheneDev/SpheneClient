@@ -132,7 +132,11 @@ public class TopTabMenu
     }
     /// <summary>Horizontal inset so the row breathes inside the edge-to-edge
     /// CompactUI window instead of touching the window border.</summary>
-    private const float HorizontalPad = 12f;
+    private const float HorizontalPad = 9f;
+
+    /// <summary>Right margin mirrors <see cref="HorizontalPad"/> so the rail
+    /// sits centered between the window edges.</summary>
+    private const float RailRightInset = HorizontalPad;
 
     /// <summary>Bounds + interaction state of one rail cell, captured while the
     /// button widget runs so the chrome channel can paint beneath it.</summary>
@@ -158,11 +162,12 @@ public class TopTabMenu
 #endif
         var pendingPairRequestCount = _presentation.UnseenInboundIndividualPairRequestCount;
         var availableWidth = ImGui.GetWindowContentRegionMax().X - ImGui.GetWindowContentRegionMin().X
-            - HorizontalPad * 2f;
+            - HorizontalPad - RailRightInset;
         using var indent = ImRaii.PushIndent(HorizontalPad);
         var spacing = ImGui.GetStyle().ItemSpacing;
-        var buttonX = (availableWidth - (spacing.X * 4)) / 5f;
-        var buttonY = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Pause).Y;
+        var pillGap = 5f * SpheneUI.Scale;
+        var buttonX = (availableWidth - (pillGap * 4)) / 5f;
+        var buttonY = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Pause).Y + 3f * SpheneUI.Scale;
         var buttonSize = new Vector2(buttonX, buttonY);
         var drawList = ImGui.GetWindowDrawList();
         // The rail owns the visuals · keep every button state transparent.
@@ -172,59 +177,230 @@ public class TopTabMenu
 
         ImGuiHelpers.ScaledDummy(spacing.Y / 2f);
 
-        var rowStart = ImGui.GetCursorScreenPos();
         drawList.ChannelsSplit(2);
         drawList.ChannelsSetCurrent(1);
 
         var cells = new TabCell[TabCellCount];
-        using (ImRaii.PushFont(UiBuilder.IconFont))
-            cells[0] = DrawIndividualTabButton(buttonSize, drawList, pendingPairRequestCount);
-        SpheneUI.AttachTooltip("Individual Pair Menu");
+        using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(pillGap, spacing.Y)))
+        {
+            using (ImRaii.PushFont(UiBuilder.IconFont))
+                cells[0] = DrawIndividualTabButton(buttonSize, drawList, pendingPairRequestCount);
+            SpheneUI.AttachTooltip("Individual Pair Menu");
 
-        cells[1] = DrawTabButton(FontAwesomeIcon.Users, SelectedTab.Syncshell, ButtonStyleKeys.TopTab_Users, buttonSize);
-        SpheneUI.AttachTooltip("Syncshell Menu");
+            cells[1] = DrawTabButton(FontAwesomeIcon.Users, SelectedTab.Syncshell, ButtonStyleKeys.TopTab_Users, buttonSize);
+            SpheneUI.AttachTooltip("Syncshell Menu");
 
-        ImGui.SameLine();
-        cells[2] = DrawModSharingButton(buttonSize, pendingModSharingCount, drawList);
-        SpheneUI.AttachTooltip("Open Mod Sharing");
+            ImGui.SameLine();
+            cells[2] = DrawModSharingButton(buttonSize, pendingModSharingCount, drawList);
+            SpheneUI.AttachTooltip("Open Mod Sharing");
 
-        ImGui.SameLine();
-        cells[3] = DrawTabButton(FontAwesomeIcon.Filter, SelectedTab.Filter, ButtonStyleKeys.TopTab_Filter, buttonSize);
-        SpheneUI.AttachTooltip("Filter");
+            ImGui.SameLine();
+            cells[3] = DrawTabButton(FontAwesomeIcon.Filter, SelectedTab.Filter, ButtonStyleKeys.TopTab_Filter, buttonSize);
+            SpheneUI.AttachTooltip("Filter");
 
-        ImGui.SameLine();
-        cells[4] = DrawTabButton(FontAwesomeIcon.UserCog, SelectedTab.UserConfig, ButtonStyleKeys.TopTab_Settings, buttonSize);
-        SpheneUI.AttachTooltip("Your User Menu");
+            ImGui.SameLine();
+            cells[4] = DrawTabButton(FontAwesomeIcon.UserCog, SelectedTab.UserConfig, ButtonStyleKeys.TopTab_Settings, buttonSize);
+            SpheneUI.AttachTooltip("Your User Menu");
 
-        ImGui.NewLine();
+            ImGui.NewLine();
+        }
         btncolor.Dispose();
 
+        var panelOpen = TabSelection != SelectedTab.None;
         drawList.ChannelsSetCurrent(0);
-        DrawTabRail(drawList, rowStart, availableWidth, buttonSize.Y, cells);
+        DrawTabRail(drawList, cells, panelOpen);
         drawList.ChannelsMerge();
 
-
-        if (TabSelection == SelectedTab.Individual)
+        if (!panelOpen)
         {
-            DrawAddPair(availableWidth, spacing.X);
-            DrawPairRequestsButton(availableWidth, drawList);
-            DrawGlobalIndividualButtons(availableWidth, spacing.X);
-        }
-        else if (TabSelection == SelectedTab.Syncshell)
-        {
-            DrawSyncshellMenu(availableWidth, spacing.X);
-            DrawGlobalSyncshellButtons(availableWidth, spacing.X);
-        }
-        else if (TabSelection == SelectedTab.Filter)
-        {
-            DrawFilter(availableWidth, spacing.X);
-        }
-        else if (TabSelection == SelectedTab.UserConfig)
-        {
-            DrawUserConfig(availableWidth, spacing.X);
+            if (drawSeparator) SpheneUI.Layout.Separator();
+#if SPHENE_DEV_BRIDGE
+            DevReportInteraction();
+#endif
+            return;
         }
 
-        if (TabSelection != SelectedTab.None) SpheneUI.Layout.Space(SpheneUI.Spacing.X4);
+        // Expanded panel — a container grown out of the selected pill, like
+        // the collapse containers below the group headers. The panel floats
+        // below the rail with a small air gap; the selected pill loses its
+        // rounded corners and dissolves into the panel through a vertical
+        // gradient fade. Content on channel 1, chrome on 0.
+        var theme = SpheneTheme.Current;
+        var scale = SpheneUI.Scale;
+        var padX = 8f * scale;
+        var padY = 6f * scale;
+        var railGap = 5f * scale;
+        var panelLeft = cells[0].Min.X;
+        var panelRight = cells[TabCellCount - 1].Max.X;
+        TabCell selectedCell = default;
+        foreach (var cell in cells)
+        {
+            if (cell.Selected) selectedCell = cell;
+        }
+
+        // deterministic panel top — newline/item-spacing contributions vary
+        // with density, so the visual gap is pinned to railGap directly
+        var panelTop = selectedCell.Max.Y + railGap;
+        ImGui.SetCursorScreenPos(new Vector2(ImGui.GetCursorScreenPos().X, panelTop));
+        ImGuiHelpers.ScaledDummy(padY);
+
+        drawList.ChannelsSplit(2);
+        drawList.ChannelsSetCurrent(1);
+
+        var contentWidth = availableWidth - padX * 2f;
+        using (ImRaii.PushIndent(padX))
+        using (SpheneUI.Metrics.PushControlRounding(4f * scale))
+        {
+            if (TabSelection == SelectedTab.Individual)
+            {
+                DrawAddPair(contentWidth, spacing.X);
+                DrawPairRequestsButton(contentWidth, drawList);
+                DrawGlobalIndividualButtons(contentWidth, spacing.X);
+            }
+            else if (TabSelection == SelectedTab.Syncshell)
+            {
+                DrawSyncshellMenu(contentWidth, spacing.X);
+                DrawGlobalSyncshellButtons(contentWidth, spacing.X);
+            }
+            else if (TabSelection == SelectedTab.Filter)
+            {
+                DrawFilter(contentWidth, spacing.X);
+            }
+            else if (TabSelection == SelectedTab.UserConfig)
+            {
+                DrawUserConfig(contentWidth, spacing.X);
+            }
+        }
+        ImGuiHelpers.ScaledDummy(padY);
+        var panelBottom = ImGui.GetCursorScreenPos().Y;
+
+        drawList.ChannelsSetCurrent(0);
+        var panelMin = new Vector2(panelLeft, panelTop);
+        var panelMax = new Vector2(panelRight, panelBottom);
+        var panelFill = SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.30f);
+        var panelRounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * scale),
+            (panelMax.Y - panelMin.Y) * 0.5f);
+
+        var capMin = selectedCell.Min;
+        var capMax = selectedCell.Max;
+        var capFill = SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.22f);
+        var capRounding = MathF.Min(6f * scale, (capMax.Y - capMin.Y) * 0.5f);
+        var accentBorderCol = SpheneUI.ColorUtils.ToU32(
+            SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.45f));
+        var panelBorderCol = SpheneUI.ColorUtils.ToU32(
+            SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder, 0.20f));
+
+        // connector geometry — edge cells (cap edge == panel edge) weld into
+        // a continuous straight vertical with a square panel corner; inner
+        // sides get a vertical leg that turns through a rounded flare arc
+        // into the panel's horizontal top border
+        var turn = MathF.Min(4f * scale, panelTop - capMax.Y);
+        var edgeL = capMin.X - panelMin.X < 1f;
+        var edgeR = panelMax.X - capMax.X < 1f;
+        var reachL = edgeL ? 0f : MathF.Max(0f, MathF.Min(turn, capMin.X - panelMin.X - panelRounding));
+        var reachR = edgeR ? 0f : MathF.Max(0f, MathF.Min(turn, panelMax.X - capMax.X - panelRounding));
+        var tlR = edgeL ? 0f : panelRounding;
+        var trR = edgeR ? 0f : panelRounding;
+
+        // panel fill — convex path so edge-consumed corners can be square
+        drawList.PathClear();
+        drawList.PathLineTo(new Vector2(panelMin.X + tlR, panelTop));
+        drawList.PathLineTo(new Vector2(panelMax.X - trR, panelTop));
+        if (trR > 0.5f) PathArcSegs(drawList, new Vector2(panelMax.X - trR, panelTop + trR), trR, -MathF.PI / 2f, 0f);
+        drawList.PathLineTo(new Vector2(panelMax.X, panelMax.Y - panelRounding));
+        PathArcSegs(drawList, new Vector2(panelMax.X - panelRounding, panelMax.Y - panelRounding), panelRounding, 0f, MathF.PI / 2f);
+        drawList.PathLineTo(new Vector2(panelMin.X + panelRounding, panelMax.Y));
+        PathArcSegs(drawList, new Vector2(panelMin.X + panelRounding, panelMax.Y - panelRounding), panelRounding, MathF.PI / 2f, MathF.PI);
+        drawList.PathLineTo(new Vector2(panelMin.X, panelTop + tlR));
+        if (tlR > 0.5f) PathArcSegs(drawList, new Vector2(panelMin.X + tlR, panelTop + tlR), tlR, MathF.PI, MathF.PI * 1.5f);
+        drawList.PathFillConvex(SpheneUI.ColorUtils.ToU32(panelFill));
+
+        // cap fill — top rounding intact, bottom square
+        drawList.AddRectFilled(capMin, capMax, SpheneUI.ColorUtils.ToU32(capFill),
+            capRounding, ImDrawFlags.RoundCornersTop);
+
+        // connector fill — per-pixel-row opaque gradient that widens into the
+        // flare arcs following the exact circle geometry, so the transition
+        // zone is fully filled with no hollow wedges and no seam
+        var fadeTopVec = SpheneUI.ColorUtils.WithAlpha(
+            SpheneUI.ColorUtils.LerpColor(theme.CompactWindowBg, theme.CompactAccent, 0.22f), 1f);
+        var fadeBottomVec = SpheneUI.ColorUtils.WithAlpha(
+            SpheneUI.ColorUtils.LerpColor(theme.CompactWindowBg, theme.CompactFrameBg, 0.30f), 1f);
+        var fadeY0 = capMax.Y - 0.5f;
+        var fadeY1 = panelTop + 1f;
+        for (var ry = fadeY0; ry < fadeY1; ry += 1f)
+        {
+            var rowMid = ry + 0.5f;
+            var t = Math.Clamp((rowMid - fadeY0) / MathF.Max(1f, panelTop - fadeY0), 0f, 1f);
+            var rowCol = SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.LerpColor(fadeTopVec, fadeBottomVec, t));
+            var extL = 0f;
+            var extR = 0f;
+            if (reachL > 0.5f && rowMid > panelTop - reachL)
+            {
+                var dy = Math.Clamp(rowMid - (panelTop - reachL), 0f, reachL);
+                extL = reachL - MathF.Sqrt(reachL * reachL - dy * dy);
+            }
+            if (reachR > 0.5f && rowMid > panelTop - reachR)
+            {
+                var dy = Math.Clamp(rowMid - (panelTop - reachR), 0f, reachR);
+                extR = reachR - MathF.Sqrt(reachR * reachR - dy * dy);
+            }
+            drawList.AddRectFilled(
+                new Vector2(capMin.X - extL, ry),
+                new Vector2(capMax.X + extR, ry + 1f), rowCol);
+        }
+
+        // unified border — one continuous stroke for cap outline, legs, flare
+        // arcs and horizontal top segments, so no overlapping strokes create
+        // doubled thickness; panel sides/bottom keep the subtle panel tone
+        var halfPi = MathF.PI / 2f;
+        drawList.PathClear();
+        drawList.PathLineTo(new Vector2(capMin.X + capRounding, capMin.Y));
+        drawList.PathLineTo(new Vector2(capMax.X - capRounding, capMin.Y));
+        PathArcSegs(drawList, new Vector2(capMax.X - capRounding, capMin.Y + capRounding), capRounding, -halfPi, 0f);
+        if (edgeR)
+        {
+            drawList.PathLineTo(new Vector2(panelMax.X, panelTop));
+        }
+        else
+        {
+            drawList.PathLineTo(new Vector2(capMax.X, panelTop - reachR));
+            if (reachR > 0.5f) PathArcSegs(drawList, new Vector2(capMax.X + reachR, panelTop - reachR), reachR, MathF.PI, halfPi);
+            drawList.PathLineTo(new Vector2(panelMax.X - trR, panelTop));
+        }
+        drawList.PathStroke(accentBorderCol, ImDrawFlags.None, 1f);
+
+        drawList.PathClear();
+        drawList.PathLineTo(new Vector2(capMin.X + capRounding, capMin.Y));
+        PathArcSegs(drawList, new Vector2(capMin.X + capRounding, capMin.Y + capRounding), capRounding, MathF.PI * 1.5f, MathF.PI);
+        if (edgeL)
+        {
+            drawList.PathLineTo(new Vector2(panelMin.X, panelTop));
+        }
+        else
+        {
+            drawList.PathLineTo(new Vector2(capMin.X, panelTop - reachL));
+            if (reachL > 0.5f) PathArcSegs(drawList, new Vector2(capMin.X - reachL, panelTop - reachL), reachL, 0f, halfPi);
+            drawList.PathLineTo(new Vector2(panelMin.X + tlR, panelTop));
+        }
+        drawList.PathStroke(accentBorderCol, ImDrawFlags.None, 1f);
+
+        // panel shell border — subtle tone, continuous with the accent ends
+        drawList.PathClear();
+        drawList.PathLineTo(new Vector2(panelMax.X - trR, panelTop));
+        if (trR > 0.5f) PathArcSegs(drawList, new Vector2(panelMax.X - trR, panelTop + trR), trR, -halfPi, 0f);
+        drawList.PathLineTo(new Vector2(panelMax.X, panelMax.Y - panelRounding));
+        PathArcSegs(drawList, new Vector2(panelMax.X - panelRounding, panelMax.Y - panelRounding), panelRounding, 0f, halfPi);
+        drawList.PathLineTo(new Vector2(panelMin.X + panelRounding, panelMax.Y));
+        PathArcSegs(drawList, new Vector2(panelMin.X + panelRounding, panelMax.Y - panelRounding), panelRounding, halfPi, MathF.PI);
+        drawList.PathLineTo(new Vector2(panelMin.X, panelTop + tlR));
+        if (tlR > 0.5f) PathArcSegs(drawList, new Vector2(panelMin.X + tlR, panelTop + tlR), tlR, MathF.PI, MathF.PI * 1.5f);
+        drawList.PathLineTo(new Vector2(panelMin.X + tlR, panelTop));
+        drawList.PathStroke(panelBorderCol, ImDrawFlags.None, 1f);
+
+        drawList.ChannelsMerge();
+
+        SpheneUI.Layout.Space(SpheneUI.Spacing.X4);
         if (drawSeparator) SpheneUI.Layout.Separator();
 #if SPHENE_DEV_BRIDGE
         DevReportInteraction();
@@ -346,30 +522,22 @@ public class TopTabMenu
     }
 
     /// <summary>
-    /// Chrome painted beneath the tab row: one rounded rail spanning the row
-    /// plus a per-cell pill for the active tab and a quiet hover fill.
+    /// Chrome painted beneath the tab row: five separate rounded pills — no
+    /// common enclosing rail. Each cell carries its own subtle surface; the
+    /// active tab reads as a filled, accent-outlined pill. When the expanded
+    /// panel follows (<paramref name="panelWillOpen"/>), the selected pill is
+    /// skipped here — the panel pass repaints it as an open-bottomed tab cap.
     /// </summary>
-    private static void DrawTabRail(ImDrawListPtr drawList, Vector2 rowStart,
-        float rowWidth, float rowHeight, TabCell[] cells)
+    private static void DrawTabRail(ImDrawListPtr drawList, TabCell[] cells, bool panelWillOpen)
     {
         var theme = SpheneTheme.Current;
-        var pad = 3f * SpheneUI.Scale;
-        var railMin = rowStart - new Vector2(pad, pad);
-        var railMax = rowStart + new Vector2(rowWidth + pad, rowHeight + pad);
-        var railRounding = MathF.Min(theme.CompactChildRounding, (railMax.Y - railMin.Y) * 0.5f);
-
-        drawList.AddRectFilled(railMin, railMax,
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.30f)), railRounding);
-        drawList.AddRect(railMin, railMax,
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder, 0.16f)), railRounding);
-
-        var cellInset = 2f * SpheneUI.Scale;
         foreach (var cell in cells)
         {
-            var pillMin = cell.Min + new Vector2(cellInset, cellInset);
-            var pillMax = cell.Max - new Vector2(cellInset, cellInset);
+            var pillMin = cell.Min;
+            var pillMax = cell.Max;
             if (pillMax.X <= pillMin.X || pillMax.Y <= pillMin.Y) continue;
-            var pillRounding = MathF.Min(theme.CompactTabRounding, (pillMax.Y - pillMin.Y) * 0.5f);
+            if (panelWillOpen && cell.Selected) continue;
+            var pillRounding = MathF.Min(6f * SpheneUI.Scale, (pillMax.Y - pillMin.Y) * 0.5f);
             if (cell.Selected)
             {
                 drawList.AddRectFilled(pillMin, pillMax,
@@ -377,11 +545,33 @@ public class TopTabMenu
                 drawList.AddRect(pillMin, pillMax,
                     SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.45f)), pillRounding);
             }
-            else if (cell.Hovered)
+            else
             {
                 drawList.AddRectFilled(pillMin, pillMax,
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactHover, 0.16f)), pillRounding);
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
+                        cell.Hovered ? theme.CompactHover : theme.CompactFrameBg,
+                        cell.Hovered ? 0.20f : 0.45f)), pillRounding);
+                drawList.AddRect(pillMin, pillMax,
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder,
+                        cell.Hovered ? 0.50f : 0.42f)), pillRounding);
             }
+        }
+    }
+
+    // Appends a circular arc as line segments in either sweep direction —
+    // ImGui's PathArcTo only sweeps one way, but connector flares turn both
+    // left and right. Angles in radians, 0 = +x, positive = visually
+    // clockwise (y-down screen space).
+    private static void PathArcSegs(ImDrawListPtr drawList, Vector2 center, float radius, float a0, float a1)
+    {
+        var sweep = a1 - a0;
+        var segs = Math.Clamp((int)MathF.Ceiling(MathF.Abs(sweep) / (MathF.PI / 10f)), 2, 16);
+        for (var i = 1; i <= segs; i++)
+        {
+            var a = a0 + sweep * i / segs;
+            drawList.PathLineTo(new Vector2(
+                center.X + radius * MathF.Cos(a),
+                center.Y + radius * MathF.Sin(a)));
         }
     }
 

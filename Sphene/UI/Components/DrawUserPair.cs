@@ -163,7 +163,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         var baseFolderWidth = SpheneUI.Controls.BoundedAvailX();
         var rowHeight = ImGui.GetFrameHeight() + 6f * SpheneUI.Scale;
         var rowRounding = rowTheme.CompactPairRowRounding < 0f
-            ? rowTheme.CompactChildRounding
+            ? MathF.Min(rowTheme.CompactChildRounding, 5f * SpheneUI.Scale)
             : rowTheme.CompactPairRowRounding;
         using var roundingScope = ImRaii.PushStyle(ImGuiStyleVar.ChildRounding, rowRounding);
         using (ImRaii.Child(GetType() + _id, new System.Numerics.Vector2(baseFolderWidth, rowHeight), false, ImGuiWindowFlags.NoScrollbar))
@@ -175,17 +175,21 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             // share that radius or their corner arcs drift from the edge
             var rowRadius = MathF.Min(rowRounding, rowHeight * 0.5f);
 
-            // the pair's own list-row styling: theme effects plus the
-            // supporter row image strip, identical to the hub friends list
+            // the pair's own list-row styling: theme effects plus the supporter
+            // row image strip — chrome paints only while hovered, rows stay
+            // bare on the group surface at rest
             var profile = _spheneProfileManager.GetSpheneProfile(_pair.UserData);
             var profileTheme = profile.ProfileTheme.Value;
             var accent = profileTheme.AccentColor(SpheneUI.Palette.SpheneGold);
             var hoverT = SpheneUI.Fx.HoverT(ImGui.GetID("##pairrowfx"), _wasHovered);
-            var rowImage = _pair.UserData.IsSupporter && profile.RowImageData.Value.Length > 0
-                ? PairRowImage(profile)
-                : null;
-            SpheneUI.Profile.RowBackdrop(drawList, rowMin, rowMax, accent, _wasHovered, hoverT,
-                profileTheme.RowHover, profileTheme.RowIdle, rowImage, rowRadius);
+            if (hoverT > 0.001f)
+            {
+                var rowImage = _pair.UserData.IsSupporter && profile.RowImageData.Value.Length > 0
+                    ? PairRowImage(profile)
+                    : null;
+                SpheneUI.Profile.RowBackdrop(drawList, rowMin, rowMax, accent, _wasHovered, hoverT,
+                    profileTheme.RowHover, profileTheme.RowIdle, rowImage, rowRadius);
+            }
 
 #if SPHENE_EMOTE_SYNC
             if (hasTimingSyncTarget)

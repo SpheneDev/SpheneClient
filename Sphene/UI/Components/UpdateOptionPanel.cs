@@ -324,7 +324,7 @@ public static class UpdateOptionPanel
             {
                 theme.NotifyThemeChanged();
             }
-            SpheneUI.Controls.HelpText("Pair rows get their own styling: content padding insets avatar and buttons from the row edges, rounding shapes the row (use -1 to follow Child Surface Rounding), and the hover color is independent from the global Hover Highlight.");
+            SpheneUI.Controls.HelpText("Pair rows get their own styling: content padding insets avatar and buttons from the row edges, rounding shapes the row (use -1 for subtle auto corners following the child radius capped low), and the hover color is independent from the global Hover Highlight.");
         },
         [Link.ProfilePopoutRightClick] = (configService, uiShared, mediator) =>
         {

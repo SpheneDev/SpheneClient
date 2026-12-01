@@ -408,16 +408,37 @@ public static partial class SpheneUI
         } * SpheneUI.Scale;
 
         /// <summary>Corner radius of framed value controls.</summary>
-        public static float ControlRadius => ImGui.GetFrameHeight() * ControlRadiusFactor;
+        public static float ControlRadius => _controlRoundingOverride
+            ?? ImGui.GetFrameHeight() * ControlRadiusFactor;
 
         /// <summary>
         /// Corner radius of push buttons · the theme's frame rounding, so
         /// every button (menus, pages, settings) matches the title-bar
         /// buttons. Resolves to the compact token inside CompactUI scopes.
         /// </summary>
-        public static float ButtonRadius => SpheneUI.ThemeScopeTracker.InCompactScope
-            ? Theme.Current.CompactFrameRounding
-            : Theme.Current.FrameRounding;
+        public static float ButtonRadius => _controlRoundingOverride
+            ?? (SpheneUI.ThemeScopeTracker.InCompactScope
+                ? Theme.Current.CompactFrameRounding
+                : Theme.Current.FrameRounding);
+
+        /// <summary>Scoped override for <see cref="ControlRadius"/> and
+        /// <see cref="ButtonRadius"/> — container hosts use it to give
+        /// grouped controls rounded corners instead of pill silhouettes.</summary>
+        private static float? _controlRoundingOverride;
+
+        /// <summary>Overrides control/button corner radius inside the
+        /// returned scope; restores the previous value on dispose.</summary>
+        public static IDisposable PushControlRounding(float radius)
+        {
+            var previous = _controlRoundingOverride;
+            _controlRoundingOverride = radius;
+            return new RoundingScope(previous);
+        }
+
+        private sealed class RoundingScope(float? previous) : IDisposable
+        {
+            public void Dispose() => _controlRoundingOverride = previous;
+        }
 
         /// <summary>
         /// Frame border thickness of push buttons · the theme's frame border,
