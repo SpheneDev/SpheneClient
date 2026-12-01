@@ -115,15 +115,50 @@ public class IdDisplayHandler
         }
     }
 
-    public void DrawPairText(string id, Pair pair, float textPosX)
+    public void DrawPairText(string id, Pair pair, float textPosX, System.Numerics.Vector4? hoverAccent = null)
     {
         ImGui.SameLine(textPosX);
         ImGui.AlignTextToFramePadding();
 
-        using (ImRaii.PushColor(ImGuiCol.Text, SpheneTheme.Current.CompactPairsText))
+        // names render slightly larger — the rows have the headroom — and on
+        // hover they light up with a quiet glyph-centric glow in the pair's
+        // own accent color. The invisible layout item keeps metrics, hover
+        // and middle-click while the visible glyphs draw manually.
+        const float nameScale = 1.1f;
+        var text = GetPlayerText(pair);
+        var dl = ImGui.GetWindowDrawList();
+        var pos = ImGui.GetCursorScreenPos();
+        ImGui.SetWindowFontScale(nameScale);
+        // vertical alignment — AlignTextToFramePadding centers the font line
+        // box, but the visible glyph mass of cap/lowercase text sits in the
+        // upper part of that box; at 1.1x scale the bias is noticeable.
+        // Empirically calibrated against frame-centered row buttons: shift
+        // the draw origin down so the visible glyph center lands on the row
+        // center. Proportional to the scaled line height so it tracks scale.
+        var scaledSize = ImGui.CalcTextSize(text);
+        pos += new System.Numerics.Vector2(0f, scaledSize.Y * 0.15f);
+        using (ImRaii.PushColor(ImGuiCol.Text, new System.Numerics.Vector4(0f, 0f, 0f, 0f)))
         {
-            SpheneUI.Text.Plain(GetPlayerText(pair));
+            SpheneUI.Text.Plain(text);
         }
+        var hovered = ImGui.IsItemHovered() && hoverAccent.HasValue;
+        var nameColor = SpheneTheme.Current.CompactPairsText;
+        if (hovered)
+        {
+            var accent = hoverAccent!.Value;
+            // quiet glow — deliberately weaker than the button glow: a single
+            // ring of offset copies at low alpha in the pair's accent color
+            var glowU32 = SpheneUI.ColorUtils.ToU32(
+                SpheneUI.ColorUtils.WithAlpha(accent, 0.22f));
+            for (var d = 0; d < 8; d++)
+            {
+                var a = d * MathF.PI / 4f;
+                dl.AddText(pos + new System.Numerics.Vector2(MathF.Cos(a), MathF.Sin(a)) * SpheneUI.Scale, glowU32, text);
+            }
+            nameColor = SpheneUI.ColorUtils.LerpColor(accent, System.Numerics.Vector4.One, 0.25f);
+        }
+        dl.AddText(pos, SpheneUI.ColorUtils.ToU32(nameColor), text);
+        ImGui.SetWindowFontScale(1f);
 
         if (ImGui.IsItemHovered())
         {

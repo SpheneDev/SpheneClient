@@ -1760,7 +1760,8 @@ public static partial class SpheneUI
             Vector4 accent, bool hovered, float hoverT,
             ProfileRowFx hover, ProfileRowFx idle,
             Media.AnimatedImage? rowImage, float radius,
-            ImDrawFlags corners = ImDrawFlags.RoundCornersAll)
+            ImDrawFlags corners = ImDrawFlags.RoundCornersAll,
+            float whiteWashScale = 1f, float edgeScale = 1f)
         {
             if (rowImage != null)
             {
@@ -1770,7 +1771,7 @@ public static partial class SpheneUI
             }
             RowFx(drawList, min, max, accent, hovered, hoverT,
                 hover | SpheneProfileTheme.RequiredRowFx,
-                idle | SpheneProfileTheme.RequiredRowFx, radius, corners);
+                idle | SpheneProfileTheme.RequiredRowFx, radius, corners, whiteWashScale, edgeScale);
         }
 
         /// <summary>The data a friends-list row displays · avatar, name,
@@ -1970,7 +1971,8 @@ public static partial class SpheneUI
         /// </summary>
         public static void RowFx(ImDrawListPtr drawList, Vector2 min, Vector2 max, Vector4 accent,
             bool hovered, float hoverT, ProfileRowFx hover, ProfileRowFx idle, float radius,
-            ImDrawFlags corners = ImDrawFlags.RoundCornersAll)
+            ImDrawFlags corners = ImDrawFlags.RoundCornersAll, float whiteWashScale = 1f,
+            float edgeScale = 1f)
         {
             var scale = Scale;
             var time = (float)ImGui.GetTime();
@@ -1983,7 +1985,7 @@ public static partial class SpheneUI
             if (hover != ProfileRowFx.None && hoverT > 0.001f)
             {
                 drawList.AddRectFilled(min, max,
-                    ColorUtils.ToU32(ColorUtils.WithAlpha(Vector4.One, 0.02f + 0.04f * hoverT)),
+                    ColorUtils.ToU32(ColorUtils.WithAlpha(Vector4.One, (0.02f + 0.04f * hoverT) * whiteWashScale)),
                     radius, corners);
             }
 
@@ -2032,7 +2034,21 @@ public static partial class SpheneUI
             }
             if (hover.HasFlag(ProfileRowFx.Glow))
             {
-                Fx.HoverRow(drawList, min, max, accent, hoverT, radius, corners);
+                // the glow treatment draws its own white baseline film — when a
+                // caller dampens the wash the accent edge keeps full strength
+                // so the user's configured glow color stays dominant
+                if (whiteWashScale >= 0.999f)
+                {
+                    Fx.HoverRow(drawList, min, max, accent, hoverT, radius, corners);
+                }
+                else
+                {
+                    drawList.AddRectFilled(min, max,
+                        ColorUtils.ToU32(ColorUtils.WithAlpha(Vector4.One, (0.025f + 0.045f * hoverT) * whiteWashScale)),
+                        radius, corners);
+                    drawList.AddRect(min, max,
+                        ColorUtils.ToU32(ColorUtils.WithAlpha(accent, (0.05f + 0.24f * hoverT) * edgeScale)), radius, corners);
+                }
             }
             if (hover.HasFlag(ProfileRowFx.Sweep) && hoverT > 0.001f)
             {
@@ -2051,7 +2067,7 @@ public static partial class SpheneUI
             {
                 var breathe = 0.5f + 0.5f * MathF.Sin(time * 4.5f);
                 drawList.AddRect(min, max,
-                    ColorUtils.ToU32(ColorUtils.WithAlpha(accent, (0.08f + 0.30f * breathe) * hoverT)),
+                    ColorUtils.ToU32(ColorUtils.WithAlpha(accent, (0.08f + 0.30f * breathe) * hoverT * edgeScale)),
                     radius, corners);
             }
         }

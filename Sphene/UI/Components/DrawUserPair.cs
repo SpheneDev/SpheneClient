@@ -158,8 +158,13 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         var hasTimingLeader = _localPairEmoteForceSyncService.IsLeader(_pair.UserData.UID);
 #endif
         var rowTheme = SpheneTheme.Current;
+        // the flat hover wash is deliberately weakened — the pair's own
+        // RowHover gradient keeps ownership of the hover interior; the theme
+        // token still controls hue, only its strength is dampened
+        var hoverWash = rowTheme.CompactPairRowHover;
+        hoverWash.W *= 0.3f;
         var color = ImRaii.PushColor(ImGuiCol.ChildBg,
-            ImGui.ColorConvertFloat4ToU32(rowTheme.CompactPairRowHover), _wasHovered);
+            ImGui.ColorConvertFloat4ToU32(hoverWash), _wasHovered);
         var baseFolderWidth = SpheneUI.Controls.BoundedAvailX();
         var rowHeight = ImGui.GetFrameHeight() + 6f * SpheneUI.Scale;
         var rowRounding = rowTheme.CompactPairRowRounding < 0f
@@ -189,7 +194,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                     ? PairRowImage(profile)
                     : null;
                 SpheneUI.Profile.RowBackdrop(drawList, rowMin, rowMax, accent, _wasHovered, hoverT,
-                    profileTheme.RowHover, profileTheme.RowIdle, rowImage, rowRadius);
+                    profileTheme.RowHover, profileTheme.RowIdle, rowImage, rowRadius,
+                    whiteWashScale: 0.1f, edgeScale: 0.45f);
                 // glass contour on top of the runtime backdrop — translucent,
                 // so the user's own gradient keeps ownership of the interior
                 var rowDepth = SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.25f);
@@ -198,9 +204,9 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                     SpheneUI.ColorUtils.WithAlpha(rowDepth, 0.08f * hoverT));
                 drawList.AddRect(rowMin, rowMax,
                     SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
-                        SpheneUI.CompactGlass.Brighten(accent, 0.25f), 0.22f * hoverT)), rowRadius);
+                        SpheneUI.CompactGlass.Brighten(accent, 0.25f), 0.13f * hoverT)), rowRadius);
                 SpheneUI.CompactGlass.InnerTopHighlight(drawList, rowMin, rowMax, rowRadius,
-                    SpheneUI.CompactGlass.Brighten(accent, 0.5f), 0.2f * hoverT);
+                    SpheneUI.CompactGlass.Brighten(accent, 0.5f), 0.12f * hoverT);
             }
 
 #if SPHENE_EMOTE_SYNC
@@ -1268,7 +1274,9 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
 
     private void DrawName(float leftSide)
     {
-        _displayHandler.DrawPairText(_id, _pair, leftSide);
+        var accent = _spheneProfileManager.GetSpheneProfile(_pair.UserData)
+            .ProfileTheme.Value.AccentColor(SpheneUI.Palette.SpheneGold);
+        _displayHandler.DrawPairText(_id, _pair, leftSide, accent);
     }
 
     private void DrawPairedClientMenu()
