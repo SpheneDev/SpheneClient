@@ -51,7 +51,7 @@ public class DrawGroupedGroupFolder : IDrawFolder
         // below their own header/body content.
         dl.ChannelsSplit(3);
         dl.ChannelsSetCurrent(2);
-        DrawParentHeader(id, inSurface: true);
+        DrawParentHeader(id, inSurface: false);
         foreach (var entry in _groups)
         {
             if (entry is DrawFolderBase group)
@@ -70,13 +70,19 @@ public class DrawGroupedGroupFolder : IDrawFolder
         dl.ChannelsSetCurrent(0);
         var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * SpheneUI.Scale),
             (surfMax.Y - surfMin.Y) * 0.5f);
-        dl.AddRectFilled(surfMin, surfMax,
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.30f)), rounding);
-        dl.AddRect(surfMin, surfMax,
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder, 0.20f)), rounding);
-        dl.AddRectFilled(surfMin, new Vector2(surfMax.X, surfMin.Y + headerH),
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.08f)), rounding,
-            ImDrawFlags.RoundCornersTop);
+        // open parent shell — the border-only outline grows out from
+        // underneath the opaque parent pill, uniform color like every group
+        var shellAccent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.55f);
+        var borderTone = SpheneUI.CompactGlass.UniformGroupBorder(theme.CompactAccent);
+        var bodyMin = new Vector2(surfMin.X, surfMin.Y + headerH * 0.5f);
+        SpheneUI.CompactGlass.GlowBorder(dl, bodyMin, surfMax, rounding, borderTone, 0.12f);
+        SpheneUI.CompactGlass.VerticalGradientBorder(dl, bodyMin, surfMax, rounding,
+            SpheneUI.ColorUtils.LerpColor(borderTone, SpheneUI.CompactGlass.Brighten(borderTone, 0.3f), 0.35f),
+            0.55f, 0.55f * 0.30f);
+        // small arcane corner flourishes on the upper outer corners
+        SpheneUI.CompactGlass.OrnamentStar4(dl,
+            new Vector2(surfMin.X + rounding + 5f * SpheneUI.Scale, surfMin.Y + headerH + 4f * SpheneUI.Scale),
+            3f * SpheneUI.Scale, shellAccent, 0.4f);
         dl.ChannelsMerge();
 
         // resume the layout flow just below the surface
@@ -139,22 +145,25 @@ public class DrawGroupedGroupFolder : IDrawFolder
                 SpheneUI.ContentBounds.Pop();
             }
         }
-        else
-        {
-            contentBottom += 4f * scale;
-        }
+        // collapsed: the container contracts to exactly the header band —
+        // matching top-level collapsed folders. Any padding here reads as a
+        // leftover body strip because the luminous border outlines it and the
+        // header gradient ends in a tonal step right at the band edge.
 
         var contMax = new Vector2(contMaxX, contentBottom);
         dl.ChannelsSetCurrent(1);
         var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * scale),
             (contMax.Y - contMin.Y) * 0.5f);
-        dl.AddRectFilled(contMin, contMax,
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.30f)), rounding);
-        dl.AddRect(contMin, contMax,
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder, 0.20f)), rounding);
-        dl.AddRectFilled(contMin, new Vector2(contMax.X, contMin.Y + headerH),
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(group.HeaderAccent, 0.10f)), rounding,
-            ImDrawFlags.RoundCornersTop);
+        // nested child — glass inset slightly brighter than the outer body,
+        // so the hierarchy reads as layered depth
+        // the nested child speaks electric blue against the parent's violet —
+        // same glass language, clearly different voice in the hierarchy
+        var childBorder = SpheneUI.CompactGlass.UniformGroupBorder(theme.CompactAccent);
+        var childBodyMin = new Vector2(contMin.X, contMin.Y + headerH * 0.5f);
+        SpheneUI.CompactGlass.GlowBorder(dl, childBodyMin, contMax, rounding, childBorder, 0.08f);
+        SpheneUI.CompactGlass.VerticalGradientBorder(dl, childBodyMin, contMax, rounding,
+            SpheneUI.ColorUtils.LerpColor(childBorder, SpheneUI.CompactGlass.Brighten(childBorder, 0.3f), 0.35f),
+            0.45f, 0.45f * 0.30f);
         dl.ChannelsSetCurrent(2);
 
         ImGui.SetCursorScreenPos(new Vector2(outerLeft,
@@ -184,15 +193,13 @@ public class DrawGroupedGroupFolder : IDrawFolder
             var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * scale), headerH * 0.5f);
             if (!inSurface)
             {
-                dl.AddRectFilled(min, min + new Vector2(width, headerH),
-                    SpheneUI.ColorUtils.ToU32(rowHovered
-                        ? SpheneUI.ColorUtils.WithAlpha(theme.CompactHover, 0.30f)
-                        : open
-                            ? SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.08f)
-                            : SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.45f)), rounding);
-                dl.AddRect(min, min + new Vector2(width, headerH),
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder,
-                        open ? 0.35f : 0.14f)), rounding);
+                // collapsed parent band — violet shell glass matching the
+                // expanded outer surface
+                var shellAccent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.5f);
+                SpheneUI.CompactGlass.GlassSurface(dl, min, min + new Vector2(width, headerH), rounding,
+                    theme.CompactFrameBg, shellAccent,
+                    glowStrength: rowHovered ? 0.28f : 0.12f,
+                    borderAlpha: rowHovered ? 0.7f : 0.5f);
             }
             else if (rowHovered)
             {
@@ -202,9 +209,29 @@ public class DrawGroupedGroupFolder : IDrawFolder
             }
 
             var lineTop = min.Y + MathF.Max(0f, (headerH - ImGui.GetFrameHeight()) * 0.5f);
+            var caretGlyph = open ? FontAwesomeIcon.CaretDown : FontAwesomeIcon.CaretRight;
+            Vector2 caretSize;
+            using (SpheneUI.Icons.PushFont())
+            {
+                caretSize = ImGui.CalcTextSize(caretGlyph.ToIconString());
+            }
+            // optical nudge: the caret glyph's visual mass sits high inside
+            // its line box — shift it down by a quarter line height so it
+            // centers on the text/icons beside it, not on the em box
+            // caret-right sits lower inside its em box than caret-down —
+            // it needs a slightly stronger upward correction to read centered
+            var caretNudge = open ? 0.0f : -0.06f;
+            var caretTop = min.Y + MathF.Max(0f, (headerH - caretSize.Y) * 0.5f)
+                + caretSize.Y * caretNudge;
+            // layout item stays on the normal line top — SameLine must align
+            // the rest of the row there, not at the nudged caret position
             ImGui.SetCursorScreenPos(new Vector2(min.X + SpheneUI.Spacing.X8.Scaled, lineTop));
-            SpheneUI.Icons.Icon(open ? FontAwesomeIcon.CaretDown : FontAwesomeIcon.CaretRight,
-                open ? theme.CompactAccent : theme.CompactTextSecondary);
+            ImGui.Dummy(new Vector2(caretSize.X, ImGui.GetFrameHeight()));
+            // glyph drawn purely visually, optically centered in the band
+            dl.AddText(UiBuilder.IconFont, ImGui.GetFontSize(),
+                new Vector2(min.X + SpheneUI.Spacing.X8.Scaled, caretTop),
+                SpheneUI.ColorUtils.ToU32(open ? theme.CompactAccent : theme.CompactTextSecondary),
+                caretGlyph.ToIconString());
 
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();

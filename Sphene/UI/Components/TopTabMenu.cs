@@ -314,19 +314,44 @@ public class TopTabMenu
         drawList.PathLineTo(new Vector2(panelMin.X, panelTop + tlR));
         if (tlR > 0.5f) PathArcSegs(drawList, new Vector2(panelMin.X + tlR, panelTop + tlR), tlR, MathF.PI, MathF.PI * 1.5f);
         drawList.PathFillConvex(SpheneUI.ColorUtils.ToU32(panelFill));
+        // arcane glass depth — the panel's upper rows continue the weld with
+        // the EXACT same opaque color the connector fade ends in, so no
+        // horizontal seam can exist at the panel's top edge; the luminance
+        // then dissolves downward into the deep body tone
+        var panelCapAccent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.45f);
+        var weldEndVec = SpheneUI.ColorUtils.LerpColor(
+            SpheneUI.ColorUtils.LerpColor(theme.CompactWindowBg, theme.CompactFrameBg, 0.30f),
+            panelCapAccent, 0.08f);
+        SpheneUI.CompactGlass.FillRoundedVerticalGradient(drawList, panelMin, panelMax, panelRounding,
+            SpheneUI.ColorUtils.WithAlpha(weldEndVec, 1f),
+            SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(theme.CompactWindowBg, 0.3f), 0.22f),
+            topLeftRounding: tlR, topRightRounding: trR);
 
-        // cap fill — top rounding intact, bottom square
+        // cap fill — top rounding intact, bottom square; arcane glass
+        // enrichment: luminous violet gradient + soft glow so the open tab
+        // reads as the illuminated control the panel grows out of
         drawList.AddRectFilled(capMin, capMax, SpheneUI.ColorUtils.ToU32(capFill),
             capRounding, ImDrawFlags.RoundCornersTop);
+        var capAccent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.45f);
+        SpheneUI.CompactGlass.FillRoundedVerticalGradient(drawList, capMin, capMax, capRounding,
+            SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Brighten(capAccent, 0.15f), 0.45f),
+            SpheneUI.ColorUtils.WithAlpha(capAccent, 0.32f),
+            bottomLeftRounding: 0f, bottomRightRounding: 0f);
+
+        SpheneUI.CompactGlass.InnerTopHighlight(drawList, capMin, capMax, capRounding,
+            SpheneUI.CompactGlass.Brighten(capAccent, 0.5f), 0.6f);
 
         // connector fill — per-pixel-row opaque gradient that widens into the
         // flare arcs following the exact circle geometry, so the transition
-        // zone is fully filled with no hollow wedges and no seam
-        var fadeTopVec = SpheneUI.ColorUtils.WithAlpha(
-            SpheneUI.ColorUtils.LerpColor(theme.CompactWindowBg, theme.CompactAccent, 0.22f), 1f);
-        var fadeBottomVec = SpheneUI.ColorUtils.WithAlpha(
-            SpheneUI.ColorUtils.LerpColor(theme.CompactWindowBg, theme.CompactFrameBg, 0.30f), 1f);
-        var fadeY0 = capMax.Y - 0.5f;
+        // zone is fully filled with no hollow wedges and no seam. The weld is
+        // luminous: the rows continue the cap's violet energy and only ease
+        // into the panel tone at the bottom — never a dead dark band
+        var capBottomComposite = SpheneUI.ColorUtils.LerpColor(
+            SpheneUI.ColorUtils.LerpColor(theme.CompactWindowBg, theme.CompactAccent, 0.22f),
+            capAccent, 0.32f);
+        var fadeTopVec = SpheneUI.ColorUtils.WithAlpha(capBottomComposite, 1f);
+        var fadeBottomVec = SpheneUI.ColorUtils.WithAlpha(weldEndVec, 1f);
+        var fadeY0 = capMax.Y - 2f;
         var fadeY1 = panelTop + 1f;
         for (var ry = fadeY0; ry < fadeY1; ry += 1f)
         {
@@ -540,20 +565,25 @@ public class TopTabMenu
             var pillRounding = MathF.Min(6f * SpheneUI.Scale, (pillMax.Y - pillMin.Y) * 0.5f);
             if (cell.Selected)
             {
-                drawList.AddRectFilled(pillMin, pillMax,
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.22f)), pillRounding);
-                drawList.AddRect(pillMin, pillMax,
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.45f)), pillRounding);
+                // illuminated glass control — rich accent body, luminous
+                // border, visible outer glow
+                var accent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.45f);
+                SpheneUI.CompactGlass.GlassSurface(drawList, pillMin, pillMax, pillRounding,
+                    SpheneUI.CompactGlass.Deepen(theme.CompactAccent, 0.45f), accent,
+                    glowStrength: 0.35f, borderAlpha: 0.75f);
             }
             else
             {
-                drawList.AddRectFilled(pillMin, pillMax,
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
-                        cell.Hovered ? theme.CompactHover : theme.CompactFrameBg,
-                        cell.Hovered ? 0.20f : 0.45f)), pillRounding);
-                drawList.AddRect(pillMin, pillMax,
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder,
-                        cell.Hovered ? 0.50f : 0.42f)), pillRounding);
+                // tactile dark glass — visible depth at rest, brighter when
+                // hovered
+                var lift = cell.Hovered ? 0.10f : 0f;
+                var inactiveAccent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.30f);
+                var baseTone = SpheneUI.CompactGlass.Brighten(
+                    SpheneUI.CompactGlass.BlueShift(theme.CompactFrameBg, 0.25f), 0.08f + lift);
+                SpheneUI.CompactGlass.GlassSurface(drawList, pillMin, pillMax, pillRounding,
+                    baseTone, inactiveAccent,
+                    glowStrength: cell.Hovered ? 0.22f : 0.04f,
+                    borderAlpha: cell.Hovered ? 0.65f : 0.45f);
             }
         }
     }

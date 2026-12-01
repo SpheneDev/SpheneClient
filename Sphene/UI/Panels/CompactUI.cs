@@ -466,7 +466,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawTestServerToggleButton()
     {
-        if (SpheneUI.Icons.Button(FontAwesomeIcon.Bug, null, null, null, null, ButtonStyleKeys.Compact_TestServer))
+        if (TitleBarGhostButton(FontAwesomeIcon.Bug, ButtonStyleKeys.Compact_TestServer))
         {
             ToggleTestServerConnection();
         }
@@ -662,6 +662,38 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         var wpos = ImGui.GetWindowPos();
         var wsize = ImGui.GetWindowSize();
+
+        // Arcane Glass Overdrive — deep-space window backdrop: layered
+        // violet-noir gradient with a dim aurora luminance pooling at the
+        // top, replacing the flat theme fill. Content draws above it.
+        // The fill alphas scale with the theme's CompactWindowBg alpha — the
+        // token stays authoritative, so the window blur shows through in
+        // proportion to the user's translucency setting. Dev-bridge builds
+        // force the token opaque, which keeps their captures deterministic
+        // without any build-conditional code here.
+        {
+            var bgDraw = ImGui.GetWindowDrawList();
+            var bgRounding = MathF.Min(SpheneTheme.Current.CompactWindowRounding, 12f * SpheneUI.Scale);
+            var bgMax = wpos + wsize;
+            var bgAlpha = SpheneTheme.Current.CompactWindowBg.W;
+            var topGlow = SpheneUI.CompactGlass.VioletShift(SpheneTheme.Current.CompactAccent, 0.5f);
+            SpheneUI.CompactGlass.FillRoundedVerticalGradient(bgDraw, wpos, bgMax, bgRounding,
+                SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(topGlow, 0.72f), 0.85f * bgAlpha),
+                SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.35f), 0.95f * bgAlpha));
+            // aurora pool — a wide soft luminance band across the upper window
+            var auroraH = wsize.Y * 0.22f;
+            SpheneUI.CompactGlass.FillRoundedVerticalGradient(bgDraw, wpos,
+                new Vector2(bgMax.X, wpos.Y + auroraH), bgRounding,
+                SpheneUI.ColorUtils.WithAlpha(topGlow, 0.17f),
+                SpheneUI.ColorUtils.WithAlpha(topGlow, 0.0f));
+            // deep pool — faint violet luminescence rising from the bottom
+            var poolH = wsize.Y * 0.18f;
+            var poolTop = bgMax.Y - poolH;
+            SpheneUI.CompactGlass.FillRoundedVerticalGradient(bgDraw,
+                new Vector2(wpos.X, poolTop), bgMax, bgRounding,
+                SpheneUI.ColorUtils.WithAlpha(topGlow, 0.0f),
+                SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(topGlow, 0.25f), 0.12f));
+        }
 #if SPHENE_DEV_BRIDGE
         Development.DevBridge.Presentation.DevBridgeCompactUiGeometry.Report(wsize, wpos, ImGui.GetIO().FontGlobalScale);
         Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.Report(
@@ -1553,6 +1585,12 @@ public class CompactUi : WindowMediatorSubscriberBase
                 new Vector2(leftX + wing, lineY), sep);
             drawList.AddLine(new Vector2(rightX, lineY),
                 new Vector2(rightX + wing, lineY), sep);
+            // arcane accent — small four-point stars capping the divider wings
+            var gold = SpheneUI.Palette.SpheneGold;
+            SpheneUI.CompactGlass.OrnamentStar4(drawList, new Vector2(leftX - 5f * SpheneUI.Scale, lineY),
+                5f * SpheneUI.Scale, gold, 0.9f);
+            SpheneUI.CompactGlass.OrnamentStar4(drawList, new Vector2(rightX + wing + 5f * SpheneUI.Scale, lineY),
+                5f * SpheneUI.Scale, gold, 0.9f);
         }
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, (avail - textSize.X) * 0.5f));
         SpheneUI.Text.Muted(text);
@@ -1698,7 +1736,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         // offset — convert so the group doesn't overshoot by WindowPos.X.
         var targetRightEdge = (rightBound > 0f
             ? rightBound - ImGui.GetWindowPos().X
-            : ImGui.GetWindowContentRegionMax().X) - HeaderContentPadX;
+            : ImGui.GetWindowContentRegionMax().X) - HeaderContentPadX - (7f * SpheneUI.Scale);
 
         var conversionButtonSize = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.ArrowsToEye);
         var buttonWidth = conversionButtonSize.X;
@@ -2489,6 +2527,26 @@ public class CompactUi : WindowMediatorSubscriberBase
         // Buttons first · the item-hover check below must already see them.
         var buttonsLeftX = DrawTitleBarButtons(barMin, barMax);
 
+        // quiet vertical divider between the identity/status area and the
+        // button cluster — a soft accent thread fading out at both ends
+        if (!folded)
+        {
+            var sepX = buttonsLeftX - 5f * scale;
+            var sepTop = barMin.Y + barH * 0.22f;
+            var sepBot = barMax.Y - barH * 0.22f;
+            var sepTone = SpheneUI.CompactGlass.Brighten(SpheneTheme.Current.CompactAccent, 0.15f);
+            for (var y = sepTop; y < sepBot; y += 1f)
+            {
+                var t = (y - sepTop) / (sepBot - sepTop);
+                var falloff = MathF.Sin(t * MathF.PI);
+                var alpha = 0.34f * falloff;
+                if (alpha < 0.02f) continue;
+                drawList.AddRectFilled(new Vector2(sepX, y), new Vector2(sepX + 1f, y + 1f),
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(sepTone, alpha)));
+            }
+
+        }
+
         // same row backdrop viewers see in their friends list: animated
         // row image fading right plus the owner's accent + effect layers
         var profile = CompactProfile();
@@ -2636,6 +2694,55 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
     }
 
+    /// <summary>
+    /// Title-bar icon button without any background — the glyph rests bare on
+    /// the bar; hover wraps it in a soft accent glow instead of a filled frame.
+    /// Slot metrics match the 22px layout math of the bar buttons.
+    /// </summary>
+    private static bool TitleBarGhostButton(FontAwesomeIcon icon, string? styleKey = null, bool enabled = true)
+    {
+        using var disabledScope = ImRaii.Disabled(!enabled);
+        var theme = SpheneTheme.Current;
+        var dl = ImGui.GetWindowDrawList();
+        var pos = ImGui.GetCursorScreenPos();
+        var size = new Vector2(22.0f, ImGui.GetFrameHeight());
+        var glyph = icon.ToIconString();
+        ImGui.PushID(glyph);
+        var clicked = ImGui.InvisibleButton("##tbghost", size);
+        var hovered = enabled && ImGui.IsItemHovered();
+        var held = enabled && ImGui.IsItemActive();
+        ImGui.PopID();
+
+        Vector2 glyphSize;
+        using (SpheneUI.Icons.PushFont())
+        {
+            glyphSize = ImGui.CalcTextSize(glyph);
+        }
+
+        ButtonStyleOverride? overrideStyle = null;
+        if (!string.IsNullOrEmpty(styleKey))
+        {
+            theme.ButtonStyles.TryGetValue(styleKey, out overrideStyle);
+        }
+
+        var glowTone = overrideStyle?.Icon ?? theme.CompactAccent;
+
+        var glyphCol = overrideStyle?.Icon
+            ?? (hovered ? SpheneUI.ColorUtils.LerpColor(theme.CompactAccent, Vector4.One, 0.35f)
+                        : theme.CompactTextSecondary);
+        if (!enabled) glyphCol = SpheneUI.ColorUtils.WithAlpha(glyphCol, glyphCol.W * 0.45f);
+        var glyphPos = pos + (size - glyphSize) * 0.5f + new Vector2(0f, held ? SpheneUI.Scale : 0f);
+        using (SpheneUI.Icons.PushFont())
+        {
+            if (hovered)
+            {
+                SpheneUI.Icons.AddGlyphGlow(dl, glyphPos, glyph, glowTone, held ? 0.55f : 0.38f);
+            }
+            dl.AddText(glyphPos, SpheneUI.ColorUtils.ToU32(glyphCol), glyph);
+        }
+        return clicked && enabled;
+    }
+
     /// <summary>Right-aligned title-bar buttons; returns the leftmost occupied X.</summary>
     private float DrawTitleBarButtons(Vector2 barMin, Vector2 barMax)
     {
@@ -2646,7 +2753,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         var currentX = barMax.X - 12.0f - buttonWidth;
 
         ImGui.SetCursorScreenPos(new Vector2(currentX, buttonY));
-        if (SpheneUI.Icons.Button(FontAwesomeIcon.Times, null, null, null, null, ButtonStyleKeys.Compact_Close))
+        if (TitleBarGhostButton(FontAwesomeIcon.Times, ButtonStyleKeys.Compact_Close))
         {
             _logger.LogDebug("Close button clicked, closing CompactUI");
             IsOpen = false;
@@ -2658,7 +2765,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         // Collapse/expand · folds the window down to just this bar
         var folded = SpheneUI.Chrome.FoldCollapsed(ProfileFoldId);
         ImGui.SetCursorScreenPos(new Vector2(currentX, buttonY));
-        if (SpheneUI.Icons.Button(folded ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronUp))
+        if (TitleBarGhostButton(folded ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronUp))
         {
             SpheneUI.Chrome.ToggleFold(ProfileFoldId);
         }
@@ -2690,7 +2797,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         currentX -= (buttonWidth + buttonSpacing);
         ImGui.SetCursorScreenPos(new Vector2(currentX, buttonY));
-        if (SpheneUI.Icons.Button(FontAwesomeIcon.Cog, null, null, null, null, ButtonStyleKeys.Compact_Settings))
+        if (TitleBarGhostButton(FontAwesomeIcon.Cog, ButtonStyleKeys.Compact_Settings))
         {
             Mediator.Publish(new UiToggleMessage(typeof(SettingsUi)));
         }
@@ -2705,7 +2812,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         ImGui.SetCursorScreenPos(new Vector2(currentX, buttonY));
         using (ImRaii.Disabled(isReconnectButtonDisabled))
         {
-            if (SpheneUI.Icons.Button(FontAwesomeIcon.Redo, null, null, null, null, ButtonStyleKeys.Compact_Reconnect))
+            if (TitleBarGhostButton(FontAwesomeIcon.Redo, ButtonStyleKeys.Compact_Reconnect, enabled: !isReconnectButtonDisabled))
             {
                 _lastReconnectButtonClick = reconnectCurrentTime;
                 _ = Task.Run(() => _apiController.CreateConnectionsAsync(forceCharacterDataReload: true));
@@ -2726,7 +2833,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         ImGui.SetCursorScreenPos(new Vector2(currentX, buttonY));
         if (_presentation.IsConnected)
         {
-            if (SpheneUI.Icons.Button(FontAwesomeIcon.Unlink, null, null, null, null, ButtonStyleKeys.Compact_Disconnect) && _serverManager.CurrentServer != null)
+            if (TitleBarGhostButton(FontAwesomeIcon.Unlink, ButtonStyleKeys.Compact_Disconnect) && _serverManager.CurrentServer != null)
             {
                 _serverManager.CurrentServer.FullPause = true;
                 _serverManager.Save();
@@ -2736,7 +2843,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
         else
         {
-            if (SpheneUI.Icons.Button(FontAwesomeIcon.Link, null, null, null, null, ButtonStyleKeys.Compact_Connect) && _serverManager.CurrentServer != null)
+            if (TitleBarGhostButton(FontAwesomeIcon.Link, ButtonStyleKeys.Compact_Connect) && _serverManager.CurrentServer != null)
             {
                 _serverManager.CurrentServer.FullPause = false;
                 _serverManager.Save();
@@ -2902,6 +3009,31 @@ public class CompactUi : WindowMediatorSubscriberBase
             // Controls sit inside the card padding below the profile strip
             ImGui.SetCursorScreenPos(new Vector2(startScreenPos.X + padding.X,
                 ImGui.GetCursorScreenPos().Y + padding.Y));
+
+            // inlaid crystal strip behind the mode/VRAM row — visibly inset,
+            // polished, with luminous upper edge and darker lower shading
+            {
+                var stripInset = 5f * SpheneUI.Scale;
+                var stripPadY = 4f * SpheneUI.Scale;
+                var stripMin = new Vector2(startScreenPos.X + stripInset,
+                    ImGui.GetCursorScreenPos().Y - stripPadY);
+                var stripMax = new Vector2(startScreenPos.X + availableWidth - stripInset,
+                    stripMin.Y + ImGui.GetFrameHeight() + stripPadY * 2f);
+                var stripRounding = MathF.Min(6f * SpheneUI.Scale, (stripMax.Y - stripMin.Y) * 0.5f);
+                var stripAccent = SpheneUI.CompactGlass.VioletShift(SpheneTheme.Current.CompactAccent, 0.30f);
+                // inset depth — darker sunken base, then the polished glass
+                drawList.AddRectFilled(stripMin, stripMax,
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
+                        SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.55f), 0.85f)), stripRounding);
+                SpheneUI.CompactGlass.FillRoundedVerticalGradient(drawList, stripMin, stripMax, stripRounding,
+                    SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Brighten(stripAccent, 0.10f), 0.22f),
+                    SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(stripAccent, 0.45f), 0.30f));
+                drawList.AddRect(stripMin, stripMax,
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(stripAccent, 0.45f)), stripRounding);
+                SpheneUI.CompactGlass.InnerTopHighlight(drawList, stripMin, stripMax, stripRounding,
+                    SpheneUI.CompactGlass.Brighten(stripAccent, 0.5f), 0.55f);
+            }
+
             DrawAprilFoolsButton();
 
             // Mode Controls (Left)
@@ -2933,11 +3065,23 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         var cardRounding = MathF.Min(MathF.Min(SpheneTheme.Current.CompactChildRounding,
             6f * SpheneUI.Scale), (bgMax.Y - bgMin.Y) * 0.5f);
-        drawList.AddRectFilled(bgMin, bgMax, ImGui.GetColorU32(SpheneTheme.Current.CompactControlPanelBg), cardRounding);
-        drawList.AddRect(bgMin, bgMax,
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
-                SpheneTheme.Current.CompactBorder, 0.22f)), cardRounding);
-        
+        // arcane glass header — layered luminous surface; runtime profile
+        // colors keep ownership of the identity strip drawn above it
+        var glassAccent = SpheneUI.CompactGlass.VioletShift(SpheneTheme.Current.CompactAccent, 0.35f);
+        SpheneUI.CompactGlass.GlassSurface(drawList, bgMin, bgMax, cardRounding,
+            SpheneTheme.Current.CompactControlPanelBg, glassAccent,
+            glowStrength: 0.30f, borderAlpha: 0.50f);
+        // quiet arcane flourish in the header's lower right breathing space
+        SpheneUI.CompactGlass.OrnamentStar4(drawList,
+            new Vector2(bgMax.X - 26f * SpheneUI.Scale, bgMax.Y - 13f * SpheneUI.Scale),
+            7f * SpheneUI.Scale, glassAccent, 0.7f);
+        SpheneUI.CompactGlass.OrnamentStar4(drawList,
+            new Vector2(bgMax.X - 44f * SpheneUI.Scale, bgMax.Y - 9f * SpheneUI.Scale),
+            3.5f * SpheneUI.Scale, glassAccent, 0.5f);
+        SpheneUI.CompactGlass.OrnamentArcPair(drawList,
+            new Vector2(bgMax.X - 26f * SpheneUI.Scale, bgMax.Y - 13f * SpheneUI.Scale),
+            12f * SpheneUI.Scale, glassAccent, 0.28f);
+
         drawList.ChannelsMerge();
         
         // Advance cursor past the card

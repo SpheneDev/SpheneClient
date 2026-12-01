@@ -69,6 +69,29 @@ public static partial class SpheneUI
             }
         }
 
+        /// <summary>
+        /// Glyph-centric glow — light emanating from the icon shape itself:
+        /// offset copies of the glyph at growing radius and fading alpha,
+        /// drawn beneath where the crisp original will follow. Must be called
+        /// inside a pushed icon font.
+        /// </summary>
+        public static void AddGlyphGlow(ImDrawListPtr drawList, Vector2 glyphPos, string glyph,
+            Vector4 tone, float intensity)
+        {
+            var near = ColorUtils.ToU32(ColorUtils.WithAlpha(tone, intensity));
+            var far = ColorUtils.ToU32(ColorUtils.WithAlpha(tone, intensity * 0.45f));
+            for (var d = 0; d < 8; d++)
+            {
+                var a = d * MathF.PI / 4f;
+                drawList.AddText(glyphPos + new Vector2(MathF.Cos(a), MathF.Sin(a)) * SpheneUI.Scale, near, glyph);
+            }
+            for (var d = 0; d < 8; d++)
+            {
+                var a = d * MathF.PI / 4f + MathF.PI / 8f;
+                drawList.AddText(glyphPos + new Vector2(MathF.Cos(a), MathF.Sin(a)) * 2f * SpheneUI.Scale, far, glyph);
+            }
+        }
+
         /// <summary>Checkmark/cross icon colored by the boolean state.</summary>
         public static void BoolIcon(bool value, bool inline = true)
         {
@@ -152,7 +175,24 @@ public static partial class SpheneUI
                 buttonWidth += overrideStyle.WidthDelta;
                 buttonHeight += overrideStyle.HeightDelta;
             }
-            result = DrawButtonFrame(buttonWidth, buttonHeight, overrideStyle, theme);
+            // Compact scope renders ghost buttons: no background at rest — the
+            // glyph sits bare on the surface and hover wraps it in light that
+            // emanates from the icon shape itself. The style picker keeps the
+            // classic frame so edited Button/Hover/Active colors stay visible
+            // while they are being configured.
+            var ghost = !ButtonStyleManagerUI.IsPickerEnabled;
+            bool hovered = false;
+            bool held = false;
+            if (ghost)
+            {
+                result = ImGui.InvisibleButton("##ghostframe", new Vector2(buttonWidth, buttonHeight));
+                hovered = enabled && ImGui.IsItemHovered();
+                held = enabled && ImGui.IsItemActive();
+            }
+            else
+            {
+                result = DrawButtonFrame(buttonWidth, buttonHeight, overrideStyle, theme);
+            }
 
             var glyphPos = new Vector2(buttonPos.X + (buttonWidth / 2f) - (glyphSize.X / 2f),
                 buttonPos.Y + buttonHeight / 2f - (glyphSize.Y / 2f));
@@ -160,15 +200,36 @@ public static partial class SpheneUI
             {
                 glyphPos += overrideStyle.IconOffset;
             }
+            if (ghost && held)
+            {
+                glyphPos += new Vector2(0f, SpheneUI.Scale);
+            }
             using (PushIconFont())
             {
                 if (MathF.Abs(fontScale - 1f) > 0.0001f)
                 {
                     ImGui.SetWindowFontScale(fontScale);
                 }
-                var iconColorU32 = overrideStyle?.Icon.HasValue == true
-                    ? ImGui.GetColorU32(overrideStyle.Icon.Value)
-                    : ImGui.GetColorU32(ImGuiCol.Text);
+                var glowTone = overrideStyle?.Icon ?? theme.CompactAccent;
+                if (ghost && hovered)
+                {
+                    AddGlyphGlow(drawList, glyphPos, glyph, glowTone, held ? 0.55f : 0.38f);
+                }
+                uint iconColorU32;
+                if (overrideStyle?.Icon.HasValue == true)
+                {
+                    iconColorU32 = ImGui.GetColorU32(overrideStyle.Icon.Value);
+                }
+                else if (ghost)
+                {
+                    iconColorU32 = ColorUtils.ToU32(hovered
+                        ? ColorUtils.LerpColor(theme.CompactAccent, Vector4.One, 0.35f)
+                        : theme.CompactTextSecondary);
+                }
+                else
+                {
+                    iconColorU32 = ImGui.GetColorU32(ImGuiCol.Text);
+                }
                 drawList.AddText(glyphPos, iconColorU32, glyph);
                 if (MathF.Abs(fontScale - 1f) > 0.0001f)
                 {

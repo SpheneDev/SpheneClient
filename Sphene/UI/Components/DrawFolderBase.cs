@@ -73,9 +73,13 @@ public abstract class DrawFolderBase : IDrawFolder
             return;
         }
 
-        // Expanded: the header is the top edge of ONE containing surface that
-        // also wraps the body — pairs or the empty-state message, never a
-        // detached band or a strip floating outside the surface.
+        // Expanded: the header stays the exact same standalone glass pill as
+        // in the collapsed state — full border all around, nothing about it
+        // changes. The group body grows out from underneath it: a border-only
+        // outline in the uniform group color whose top edge hides behind the
+        // opaque pill, so the sides read as continuous edges emerging from
+        // the header. The body interior stays transparent — rows rest on the
+        // window backdrop.
         var theme = SpheneTheme.Current;
         var dl = ImGui.GetWindowDrawList();
         var width = MathF.Max(1f, SpheneUI.Controls.BoundedAvailX());
@@ -84,7 +88,7 @@ public abstract class DrawFolderBase : IDrawFolder
 
         dl.ChannelsSplit(2);
         dl.ChannelsSetCurrent(1);
-        DrawFolderHeader(inSurface: true);
+        DrawFolderHeader();
         DrawSharedBody();
         ImGui.Dummy(new Vector2(1f, SpheneUI.Spacing.X4.Scaled));
 
@@ -93,13 +97,12 @@ public abstract class DrawFolderBase : IDrawFolder
         dl.ChannelsSetCurrent(0);
         var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * SpheneUI.Scale),
             (surfMax.Y - surfMin.Y) * 0.5f);
-        dl.AddRectFilled(surfMin, surfMax,
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.30f)), rounding);
-        dl.AddRect(surfMin, surfMax,
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder, 0.20f)), rounding);
-        dl.AddRectFilled(surfMin, new Vector2(surfMax.X, surfMin.Y + headerH),
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(SurfaceHeaderAccent, 0.10f)), rounding,
-            ImDrawFlags.RoundCornersTop);
+        var borderTone = SpheneUI.CompactGlass.UniformGroupBorder(theme.CompactAccent);
+        var bodyMin = new Vector2(surfMin.X, surfMin.Y + headerH * 0.5f);
+        SpheneUI.CompactGlass.GlowBorder(dl, bodyMin, surfMax, rounding, borderTone, 0.14f);
+        SpheneUI.CompactGlass.VerticalGradientBorder(dl, bodyMin, surfMax, rounding,
+            SpheneUI.ColorUtils.LerpColor(borderTone, SpheneUI.CompactGlass.Brighten(borderTone, 0.3f), 0.35f),
+            0.55f, 0.55f * 0.30f);
         dl.ChannelsMerge();
 
         // resume the layout flow just below the surface
@@ -165,7 +168,7 @@ public abstract class DrawFolderBase : IDrawFolder
     /// <summary>The collapse header merged into a host container's top edge —
     /// the nested syncshell container shows the same header-zone treatment as
     /// the parent group surface, not an inset band.</summary>
-    internal void DrawMergedHeader() => DrawFolderHeader(inSurface: true);
+    internal void DrawMergedHeader() => DrawFolderHeader();
 
     /// <summary>Header-zone accent tone for the hosting surface.</summary>
     internal Vector4 HeaderAccent => SurfaceHeaderAccent;
@@ -230,15 +233,13 @@ public abstract class DrawFolderBase : IDrawFolder
             var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * scale), headerH * 0.5f);
             if (!inSurface)
             {
-                dl.AddRectFilled(min, max,
-                    SpheneUI.ColorUtils.ToU32(rowHovered
-                        ? SpheneUI.ColorUtils.WithAlpha(theme.CompactHover, 0.30f)
-                        : open
-                            ? SpheneUI.ColorUtils.WithAlpha(theme.CompactAccent, 0.08f)
-                            : SpheneUI.ColorUtils.WithAlpha(theme.CompactFrameBg, 0.45f)), rounding);
-                dl.AddRect(min, max,
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder,
-                        open ? 0.35f : 0.14f)), rounding);
+                // collapsed band — same arcane glass family as the expanded
+                // surface, so the contracted state doesn't fall back to the
+                // old flat look
+                SpheneUI.CompactGlass.GlassSurface(dl, min, max, rounding,
+                    theme.CompactFrameBg, SurfaceHeaderAccent,
+                    glowStrength: rowHovered ? 0.28f : 0.12f,
+                    borderAlpha: rowHovered ? 0.7f : (open ? 0.55f : 0.42f));
             }
             else if (rowHovered)
             {
@@ -248,9 +249,32 @@ public abstract class DrawFolderBase : IDrawFolder
             }
 
             var lineTop = min.Y + MathF.Max(0f, (headerH - ImGui.GetFrameHeight()) * 0.5f);
+            // caret glyph optically centered in the band — the caret shape
+            // sits high inside its line box, so it is positioned by its real
+            // glyph size instead of the frame metrics
+            var caretGlyph = open ? FontAwesomeIcon.CaretDown : FontAwesomeIcon.CaretRight;
+            Vector2 caretSize;
+            using (SpheneUI.Icons.PushFont())
+            {
+                caretSize = ImGui.CalcTextSize(caretGlyph.ToIconString());
+            }
+            // optical nudge: the caret glyph's visual mass sits high inside
+            // its line box — shift it down by a quarter line height so it
+            // centers on the text/icons beside it, not on the em box
+            // caret-right sits lower inside its em box than caret-down —
+            // it needs a slightly stronger upward correction to read centered
+            var caretNudge = open ? 0.0f : -0.06f;
+            var caretTop = min.Y + MathF.Max(0f, (headerH - caretSize.Y) * 0.5f)
+                + caretSize.Y * caretNudge;
+            // layout item stays on the normal line top — SameLine must align
+            // the rest of the row there, not at the nudged caret position
             ImGui.SetCursorScreenPos(new Vector2(min.X + SpheneUI.Spacing.X8.Scaled, lineTop));
-            SpheneUI.Icons.Icon(open ? FontAwesomeIcon.CaretDown : FontAwesomeIcon.CaretRight,
-                open ? theme.CompactAccent : theme.CompactTextSecondary);
+            ImGui.Dummy(new Vector2(caretSize.X, ImGui.GetFrameHeight()));
+            // glyph drawn purely visually, optically centered in the band
+            dl.AddText(UiBuilder.IconFont, ImGui.GetFontSize(),
+                new Vector2(min.X + SpheneUI.Spacing.X8.Scaled, caretTop),
+                SpheneUI.ColorUtils.ToU32(open ? theme.CompactAccent : theme.CompactTextSecondary),
+                caretGlyph.ToIconString());
 
             ImGui.SameLine();
             var leftSideEnd = DrawIcon() + ImGui.GetStyle().ItemSpacing.X;

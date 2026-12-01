@@ -177,7 +177,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
 
             // the pair's own list-row styling: theme effects plus the supporter
             // row image strip — chrome paints only while hovered, rows stay
-            // bare on the group surface at rest
+            // bare on the group surface at rest; hover adds the dimensional
+            // glass contour on top of the runtime backdrop
             var profile = _spheneProfileManager.GetSpheneProfile(_pair.UserData);
             var profileTheme = profile.ProfileTheme.Value;
             var accent = profileTheme.AccentColor(SpheneUI.Palette.SpheneGold);
@@ -189,6 +190,17 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                     : null;
                 SpheneUI.Profile.RowBackdrop(drawList, rowMin, rowMax, accent, _wasHovered, hoverT,
                     profileTheme.RowHover, profileTheme.RowIdle, rowImage, rowRadius);
+                // glass contour on top of the runtime backdrop — translucent,
+                // so the user's own gradient keeps ownership of the interior
+                var rowDepth = SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.25f);
+                SpheneUI.CompactGlass.FillRoundedVerticalGradient(drawList, rowMin, rowMax, rowRadius,
+                    SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Brighten(rowDepth, 0.30f), 0.04f * hoverT),
+                    SpheneUI.ColorUtils.WithAlpha(rowDepth, 0.08f * hoverT));
+                drawList.AddRect(rowMin, rowMax,
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
+                        SpheneUI.CompactGlass.Brighten(accent, 0.25f), 0.22f * hoverT)), rowRadius);
+                SpheneUI.CompactGlass.InnerTopHighlight(drawList, rowMin, rowMax, rowRadius,
+                    SpheneUI.CompactGlass.Brighten(accent, 0.5f), 0.2f * hoverT);
             }
 
 #if SPHENE_EMOTE_SYNC
