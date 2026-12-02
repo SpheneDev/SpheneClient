@@ -20,6 +20,9 @@ public class IdDisplayHandler
     private readonly Dictionary<string, bool> _showIdForEntry = new(StringComparer.Ordinal);
     private string _editComment = string.Empty;
     private string _editEntry = string.Empty;
+    private readonly Dictionary<string, bool> _hideNicknameForEntry = new(StringComparer.Ordinal);
+    private string _editPairUid = string.Empty;
+    private string _editPairNickname = string.Empty;
 
     public IdDisplayHandler(SpheneMediator mediator, ServerConfigurationManager serverManager, SpheneConfigService SpheneConfigService)
     {
@@ -125,7 +128,33 @@ public class IdDisplayHandler
         // own accent color. The invisible layout item keeps metrics, hover
         // and middle-click while the visible glyphs draw manually.
         const float nameScale = 1.1f;
-        var text = GetPlayerText(pair);
+        var uid = pair.UserData.UID;
+        if (string.Equals(_editPairUid, uid, StringComparison.Ordinal))
+        {
+            // inline nickname editing — enter saves, escape/right-click cancels
+            ImGui.SetNextItemWidth(SpheneUI.Controls.BoundedAvailX() - 4f * SpheneUI.Scale);
+            using (ImRaii.PushColor(ImGuiCol.Text, SpheneTheme.Current.CompactPairsText))
+            {
+                if (SpheneUI.Controls.InputTextWithHint("##pairnick", "Nickname", ref _editPairNickname, 255,
+                        ImGuiInputTextFlags.EnterReturnsTrue))
+                {
+                    _serverManager.SetNoteForUid(uid, _editPairNickname, save: true);
+                    _editPairUid = string.Empty;
+                }
+            }
+            if (ImGui.IsItemClicked(ImGuiMouseButton.Right)
+                || (ImGui.IsItemFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape)))
+            {
+                _editPairUid = string.Empty;
+            }
+            SpheneUI.AttachTooltip("Hit ENTER to save\nRight click to cancel");
+            return;
+        }
+
+        var nickname = pair.GetNote();
+        var hasNickname = !string.IsNullOrEmpty(nickname);
+        var hidden = _hideNicknameForEntry.TryGetValue(uid, out var h) && h;
+        var text = hasNickname && !hidden ? nickname! : GetPlayerText(pair);
         var dl = ImGui.GetWindowDrawList();
         var pos = ImGui.GetCursorScreenPos();
         ImGui.SetWindowFontScale(nameScale);
@@ -167,7 +196,22 @@ public class IdDisplayHandler
                 ? string.Empty
                 : $"Note: {note}{Environment.NewLine}";
             SpheneUI.AttachTooltip(noteLine
+                + "Left click to switch nickname/name\n"
+                + "Double click to edit nickname\n"
                 + "Middle Mouse Button to open their profile in the hub");
+        }
+
+        if (hasNickname && ImGui.IsItemClicked(ImGuiMouseButton.Left))
+        {
+            // single clicks flip the display — the second click of a double
+            // click flips back, so editing never leaves the toggle inverted
+            _hideNicknameForEntry[uid] = !hidden;
+        }
+
+        if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+        {
+            _editPairNickname = _serverManager.GetNoteForUid(uid) ?? string.Empty;
+            _editPairUid = uid;
         }
 
         if (ImGui.IsItemClicked(ImGuiMouseButton.Middle))
