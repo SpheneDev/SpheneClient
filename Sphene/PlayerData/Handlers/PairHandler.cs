@@ -415,7 +415,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
 
-        var minionAddress = _dalamudUtil.GetMinionOrMountPtr(PlayerCharacter);
+        var minionAddress = await _dalamudUtil.RunOnFrameworkThread(() => _dalamudUtil.GetMinionOrMountPtr(PlayerCharacter)).ConfigureAwait(false);
         if (minionAddress == nint.Zero)
         {
             return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
