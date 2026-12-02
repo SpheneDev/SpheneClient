@@ -671,29 +671,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         // proportion to the user's translucency setting. Dev-bridge builds
         // force the token opaque, which keeps their captures deterministic
         // without any build-conditional code here.
-        {
-            var bgDraw = ImGui.GetWindowDrawList();
-            var bgRounding = MathF.Min(SpheneTheme.Current.CompactWindowRounding, 12f * SpheneUI.Scale);
-            var bgMax = wpos + wsize;
-            var bgAlpha = SpheneTheme.Current.CompactWindowBg.W;
-            var topGlow = SpheneUI.CompactGlass.VioletShift(SpheneTheme.Current.CompactAccent, 0.5f);
-            SpheneUI.CompactGlass.FillRoundedVerticalGradient(bgDraw, wpos, bgMax, bgRounding,
-                SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(topGlow, 0.72f), 0.85f * bgAlpha),
-                SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.35f), 0.95f * bgAlpha));
-            // aurora pool — a wide soft luminance band across the upper window
-            var auroraH = wsize.Y * 0.22f;
-            SpheneUI.CompactGlass.FillRoundedVerticalGradient(bgDraw, wpos,
-                new Vector2(bgMax.X, wpos.Y + auroraH), bgRounding,
-                SpheneUI.ColorUtils.WithAlpha(topGlow, 0.17f),
-                SpheneUI.ColorUtils.WithAlpha(topGlow, 0.0f));
-            // deep pool — faint violet luminescence rising from the bottom
-            var poolH = wsize.Y * 0.18f;
-            var poolTop = bgMax.Y - poolH;
-            SpheneUI.CompactGlass.FillRoundedVerticalGradient(bgDraw,
-                new Vector2(wpos.X, poolTop), bgMax, bgRounding,
-                SpheneUI.ColorUtils.WithAlpha(topGlow, 0.0f),
-                SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(topGlow, 0.25f), 0.12f));
-        }
+        DrawArcaneWindowBackdrop(wpos, wsize);
 #if SPHENE_DEV_BRIDGE
         Development.DevBridge.Presentation.DevBridgeCompactUiGeometry.Report(wsize, wpos, ImGui.GetIO().FontGlobalScale);
         Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.Report(
@@ -2699,6 +2677,51 @@ public class CompactUi : WindowMediatorSubscriberBase
     /// the bar; hover wraps it in a soft accent glow instead of a filled frame.
     /// Slot metrics match the 22px layout math of the bar buttons.
     /// </summary>
+    private static void DrawArcaneWindowBackdrop(Vector2 wpos, Vector2 wsize)
+    {
+        var bgDraw = ImGui.GetWindowDrawList();
+        var bgRounding = MathF.Min(SpheneTheme.Current.CompactWindowRounding, 12f * SpheneUI.Scale);
+        var bgMax = wpos + wsize;
+        var bgAlpha = SpheneTheme.Current.CompactWindowBg.W;
+        var topGlow = SpheneUI.CompactGlass.VioletShift(SpheneTheme.Current.CompactAccent, 0.5f);
+        SpheneUI.CompactGlass.FillRoundedVerticalGradient(bgDraw, wpos, bgMax, bgRounding,
+            SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(topGlow, 0.72f), 0.85f * bgAlpha),
+            SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.35f), 0.95f * bgAlpha));
+        var auroraH = wsize.Y * 0.22f;
+        SpheneUI.CompactGlass.FillRoundedVerticalGradient(bgDraw, wpos,
+            new Vector2(bgMax.X, wpos.Y + auroraH), bgRounding,
+            SpheneUI.ColorUtils.WithAlpha(topGlow, 0.17f),
+            SpheneUI.ColorUtils.WithAlpha(topGlow, 0.0f));
+        var poolH = wsize.Y * 0.18f;
+        var poolTop = bgMax.Y - poolH;
+        SpheneUI.CompactGlass.FillRoundedVerticalGradient(bgDraw,
+            new Vector2(wpos.X, poolTop), bgMax, bgRounding,
+            SpheneUI.ColorUtils.WithAlpha(topGlow, 0.0f),
+            SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(topGlow, 0.25f), 0.12f));
+    }
+
+    private static void DrawInlaidCrystalStrip(ImDrawListPtr drawList, Vector2 startScreenPos, float availableWidth)
+    {
+        var stripInset = 5f * SpheneUI.Scale;
+        var stripPadY = 4f * SpheneUI.Scale;
+        var stripMin = new Vector2(startScreenPos.X + stripInset,
+            ImGui.GetCursorScreenPos().Y - stripPadY);
+        var stripMax = new Vector2(startScreenPos.X + availableWidth - stripInset,
+            stripMin.Y + ImGui.GetFrameHeight() + stripPadY * 2f);
+        var stripRounding = MathF.Min(6f * SpheneUI.Scale, (stripMax.Y - stripMin.Y) * 0.5f);
+        var stripAccent = SpheneUI.CompactGlass.VioletShift(SpheneTheme.Current.CompactAccent, 0.30f);
+        drawList.AddRectFilled(stripMin, stripMax,
+            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
+                SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.55f), 0.85f)), stripRounding);
+        SpheneUI.CompactGlass.FillRoundedVerticalGradient(drawList, stripMin, stripMax, stripRounding,
+            SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Brighten(stripAccent, 0.10f), 0.22f),
+            SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(stripAccent, 0.45f), 0.30f));
+        drawList.AddRect(stripMin, stripMax,
+            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(stripAccent, 0.45f)), stripRounding);
+        SpheneUI.CompactGlass.InnerTopHighlight(drawList, stripMin, stripMax, stripRounding,
+            SpheneUI.CompactGlass.Brighten(stripAccent, 0.5f), 0.55f);
+    }
+
     private static bool TitleBarGhostButton(FontAwesomeIcon icon, string? styleKey = null, bool enabled = true)
     {
         using var disabledScope = ImRaii.Disabled(!enabled);
@@ -3012,27 +3035,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
             // inlaid crystal strip behind the mode/VRAM row — visibly inset,
             // polished, with luminous upper edge and darker lower shading
-            {
-                var stripInset = 5f * SpheneUI.Scale;
-                var stripPadY = 4f * SpheneUI.Scale;
-                var stripMin = new Vector2(startScreenPos.X + stripInset,
-                    ImGui.GetCursorScreenPos().Y - stripPadY);
-                var stripMax = new Vector2(startScreenPos.X + availableWidth - stripInset,
-                    stripMin.Y + ImGui.GetFrameHeight() + stripPadY * 2f);
-                var stripRounding = MathF.Min(6f * SpheneUI.Scale, (stripMax.Y - stripMin.Y) * 0.5f);
-                var stripAccent = SpheneUI.CompactGlass.VioletShift(SpheneTheme.Current.CompactAccent, 0.30f);
-                // inset depth — darker sunken base, then the polished glass
-                drawList.AddRectFilled(stripMin, stripMax,
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
-                        SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.55f), 0.85f)), stripRounding);
-                SpheneUI.CompactGlass.FillRoundedVerticalGradient(drawList, stripMin, stripMax, stripRounding,
-                    SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Brighten(stripAccent, 0.10f), 0.22f),
-                    SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(stripAccent, 0.45f), 0.30f));
-                drawList.AddRect(stripMin, stripMax,
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(stripAccent, 0.45f)), stripRounding);
-                SpheneUI.CompactGlass.InnerTopHighlight(drawList, stripMin, stripMax, stripRounding,
-                    SpheneUI.CompactGlass.Brighten(stripAccent, 0.5f), 0.55f);
-            }
+            DrawInlaidCrystalStrip(drawList, startScreenPos, availableWidth);
 
             DrawAprilFoolsButton();
 

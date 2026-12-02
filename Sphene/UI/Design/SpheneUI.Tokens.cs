@@ -437,7 +437,9 @@ public static partial class SpheneUI
 
         private sealed class RoundingScope(float? previous) : IDisposable
         {
-            public void Dispose() => _controlRoundingOverride = previous;
+            public void Dispose() => Restore(previous);
+
+            private static void Restore(float? value) => _controlRoundingOverride = value;
         }
 
         /// <summary>
