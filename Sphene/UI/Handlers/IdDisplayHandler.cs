@@ -75,8 +75,7 @@ public class IdDisplayHandler
         {
             ImGui.AlignTextToFramePadding();
 
-            using (ImRaii.PushFont(UiBuilder.MonoFont, textIsUid))
-                SpheneUI.Text.Plain(playerText);
+            SpheneUI.Text.Plain(playerText);
 
             if (ImGui.IsItemClicked(ImGuiMouseButton.Left))
             {
@@ -241,7 +240,6 @@ public class IdDisplayHandler
 
     public (bool isGid, string text) GetGroupText(GroupFullInfoDto group)
     {
-        var textIsGid = true;
         bool showUidInsteadOfName = ShowGidInsteadOfName(group);
         string? groupText = _serverManager.GetNoteForGid(group.GID);
         if (!showUidInsteadOfName && groupText != null)
@@ -250,17 +248,18 @@ public class IdDisplayHandler
             {
                 groupText = group.GroupAliasOrGID;
             }
-            else
-            {
-                textIsGid = false;
-            }
+
         }
         else
         {
             groupText = group.GroupAliasOrGID;
         }
 
-        return (textIsGid, groupText!);
+        // mono is reserved for the raw identifier — aliases and notes are
+        // human names and render in the default font like every other
+        // group header; the mono font also has a taller line box, which
+        // inflated syncshell header bands beyond the standard height
+        return (string.Equals(groupText, group.GID, StringComparison.Ordinal), groupText!);
     }
 
     public static string GetPlayerText(Pair pair)

@@ -119,6 +119,7 @@ public class DrawGroupedGroupFolder : IDrawFolder
         }
         var headerH = ImGui.GetItemRectMax().Y - contMin.Y;
 
+
         var contentBottom = ImGui.GetItemRectMax().Y;
         if (group.IsOpen)
         {
@@ -159,11 +160,18 @@ public class DrawGroupedGroupFolder : IDrawFolder
         // the nested child speaks electric blue against the parent's violet —
         // same glass language, clearly different voice in the hierarchy
         var childBorder = SpheneUI.CompactGlass.UniformGroupBorder(theme.CompactAccent);
-        var childBodyMin = new Vector2(contMin.X, contMin.Y + headerH * 0.5f);
-        SpheneUI.CompactGlass.GlowBorder(dl, childBodyMin, contMax, rounding, childBorder, 0.08f);
-        SpheneUI.CompactGlass.VerticalGradientBorder(dl, childBodyMin, contMax, rounding,
-            SpheneUI.ColorUtils.LerpColor(childBorder, SpheneUI.CompactGlass.Brighten(childBorder, 0.3f), 0.35f),
-            0.45f, 0.45f * 0.30f);
+        // collapsed: the header pill already carries complete chrome — the
+        // container frame exists only for the expanded state, where it grows
+        // out from underneath the pill. Painting it collapsed doubled the
+        // border and the glow overshoot read as extra height.
+        if (group.IsOpen)
+        {
+            var childBodyMin = new Vector2(contMin.X, contMin.Y + headerH * 0.5f);
+            SpheneUI.CompactGlass.GlowBorder(dl, childBodyMin, contMax, rounding, childBorder, 0.08f);
+            SpheneUI.CompactGlass.VerticalGradientBorder(dl, childBodyMin, contMax, rounding,
+                SpheneUI.ColorUtils.LerpColor(childBorder, SpheneUI.CompactGlass.Brighten(childBorder, 0.3f), 0.35f),
+                0.45f, 0.45f * 0.30f);
+        }
         dl.ChannelsSetCurrent(2);
 
         ImGui.SetCursorScreenPos(new Vector2(outerLeft,

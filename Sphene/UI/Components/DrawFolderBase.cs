@@ -84,7 +84,7 @@ public abstract class DrawFolderBase : IDrawFolder
         var dl = ImGui.GetWindowDrawList();
         var width = MathF.Max(1f, SpheneUI.Controls.BoundedAvailX());
         var surfMin = ImGui.GetCursorScreenPos();
-        var headerH = ImGui.GetFrameHeight() + 6f * SpheneUI.Scale;
+        var headerH = ImGui.GetFrameHeight() + 3f * SpheneUI.Scale;
 
         dl.ChannelsSplit(2);
         dl.ChannelsSetCurrent(1);
@@ -220,7 +220,8 @@ public abstract class DrawFolderBase : IDrawFolder
         var theme = SpheneTheme.Current;
         var scale = SpheneUI.Scale;
         var width = MathF.Max(1f, SpheneUI.Controls.BoundedAvailX());
-        var headerH = ImGui.GetFrameHeight() + 6f * scale;
+        var headerH = ImGui.GetFrameHeight() + 3f * scale;
+
 
         using (ImRaii.Child("folder__" + _id, new Vector2(width, headerH), false, ImGuiWindowFlags.NoScrollbar))
         {
