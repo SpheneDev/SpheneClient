@@ -567,6 +567,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     public override void OnOpen()
     {
         base.OnOpen();
+        EnsureNewsChangelogRequested();
         // Any way of reaching the hub must land it usable - reopening a
         // folded window expands it instead of leaving a dead strip.
         SpheneUI.Chrome.ResetFold(this, WindowName);
@@ -4520,17 +4521,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     {
         var scale = SpheneUI.Scale;
         var isStaff = _apiController.IsAdmin || _apiController.IsModerator;
-        if (_newsChangelog == null)
-        {
-            _newsChangelog = [];
-            _ = LoadChangelogAsync();
-        }
+        EnsureNewsChangelogRequested();
 
         SpheneUI.Layout.RegisterPageHelp("news", NewsHelpContent);
 
         // hero banner · newest release art with the page identity overlaid,
         // like the release-notes banner (mockup's branded page header).
-        var heroUrl = _newsChangelog.FirstOrDefault(
+        var heroUrl = _newsChangelog?.FirstOrDefault(
             e => !string.IsNullOrWhiteSpace(e.Banner))?.Banner;
         var heroBytes = heroUrl != null
             ? _changelogService.GetCachedImage(heroUrl) : null;
@@ -4729,7 +4726,22 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
+    private const int NewsChangelogRetrySeconds = 30;
     private List<ReleaseChangelogViewEntry>? _newsChangelog;
+    private bool _newsChangelogLoading;
+    private DateTime _newsChangelogRetryAfterUtc;
+
+    private void EnsureNewsChangelogRequested()
+    {
+        if (_newsChangelog != null
+            || _newsChangelogLoading
+            || DateTime.UtcNow < _newsChangelogRetryAfterUtc)
+        {
+            return;
+        }
+        _newsChangelogLoading = true;
+        _ = LoadChangelogAsync();
+    }
 
     private async Task LoadChangelogAsync()
     {
@@ -4741,7 +4753,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "News page changelog fetch failed");
-            _newsChangelog = [];
+            _newsChangelog = null;
+            _newsChangelogRetryAfterUtc = DateTime.UtcNow.AddSeconds(NewsChangelogRetrySeconds);
+        }
+        finally
+        {
+            _newsChangelogLoading = false;
         }
     }
 

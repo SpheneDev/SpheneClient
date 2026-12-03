@@ -92,17 +92,13 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             try
             {
                 var list = await _changelogService.GetChangelogEntriesAsync().ConfigureAwait(false);
-                var currentVersion = ParseVersionSafe(_version);
-                var filtered = list.Where(e => ParseVersionSafe(e.Version) <= currentVersion);
-                if (!_showTestBuildReleases)
-                {
-                    filtered = filtered.Where(e => !e.IsPrerelease);
-                }
                 _entriesFetchedUtc = DateTime.UtcNow;
-                _entries = filtered
+                _entries = list
                     .OrderByDescending(e => ParseVersionSafe(e.Version))
                     .ToList();
-                _pendingExpandVersion = _entries.FirstOrDefault()?.Version ?? string.Empty;
+                _pendingExpandVersion = !string.IsNullOrEmpty(_selectedVersion)
+                    ? _selectedVersion
+                    : _entries.FirstOrDefault()?.Version ?? string.Empty;
             }
             catch (Exception ex)
             {
@@ -154,7 +150,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
                 var childWindowPos = ImGui.GetWindowPos();
                 var childWindowSize = ImGui.GetWindowSize();
                 DrawSpheneWatermark(ImGui.GetWindowDrawList(), childWindowPos, childWindowPos + childWindowSize, 0.09f, -0.06f);
-                DrawReleaseList();
+                DrawReleaseList(includeFutureReleases: false);
             }
             SpheneUI.Layout.EndScrollArea();
         }
@@ -185,7 +181,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
                     | ImGuiWindowFlags.NoScrollbar
                     | ImGuiWindowFlags.NoScrollWithMouse))
         {
-            DrawReleaseList();
+            DrawReleaseList(includeFutureReleases: true);
             SpheneUI.Layout.EndScrollArea();
         }
     }
@@ -241,22 +237,37 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     private float _colScrollWinH;
     private readonly HashSet<string> _expandedGroups = new(StringComparer.Ordinal);
 
-    private void DrawReleaseList()
+    private void DrawReleaseList(bool includeFutureReleases)
     {
-        ApplyPendingExpansion();
         if (_loading)
         {
             SpheneUI.Text.Muted("Loading release notes...");
             return;
         }
-        if (_entries == null || _entries.Count == 0)
+
+        var currentVersion = ParseVersionSafe(_version);
+        var list = new List<ReleaseChangelogViewEntry>(_entries.Count);
+        foreach (var entry in _entries)
+        {
+            if (!_showTestBuildReleases && entry.IsPrerelease)
+            {
+                continue;
+            }
+            if (!includeFutureReleases && ParseVersionSafe(entry.Version) > currentVersion)
+            {
+                continue;
+            }
+            list.Add(entry);
+        }
+
+        ApplyPendingExpansion(list);
+        if (list.Count == 0)
         {
             SpheneUI.Layout.EmptyState(FontAwesomeIcon.Newspaper, "No release notes",
                 "Changelog entries appear here once a release ships.");
             return;
         }
 
-        var list = _entries.ToList();
         var sel = list.FirstOrDefault(e =>
             string.Equals(e.Version, _selectedVersion, StringComparison.Ordinal));
         sel ??= list[0];
@@ -794,13 +805,19 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             _ => FontAwesomeIcon.Gem,
         };
 
-    private void ApplyPendingExpansion()
+    private void ApplyPendingExpansion(List<ReleaseChangelogViewEntry> visibleEntries)
     {
         if (string.IsNullOrEmpty(_pendingExpandVersion))
         {
             return;
         }
-        SpheneUI.Layout.SetExpanderOpen($"changelog_rel_{_pendingExpandVersion}", true);
+        var version = _pendingExpandVersion;
+        if (!visibleEntries.Any(e => string.Equals(e.Version, version, StringComparison.Ordinal))
+            && visibleEntries.Count > 0)
+        {
+            version = visibleEntries[0].Version;
+        }
+        SpheneUI.Layout.SetExpanderOpen($"changelog_rel_{version}", true);
         _pendingExpandVersion = string.Empty;
     }
 

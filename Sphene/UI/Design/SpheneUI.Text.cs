@@ -329,8 +329,6 @@ public static partial class SpheneUI
             {
                 ImGui.SetCursorPos(original);
                 ImGui.TextUnformatted(text);
-                ImGui.SetCursorPos(original);
-                ImGui.TextUnformatted(text);
             }
         }
 
@@ -351,7 +349,6 @@ public static partial class SpheneUI
             drawList.AddText(new Vector2(textPos.X + thickness, textPos.Y + thickness), outlineColor, text);
             drawList.AddText(new Vector2(textPos.X - thickness, textPos.Y + thickness), outlineColor, text);
             drawList.AddText(new Vector2(textPos.X + thickness, textPos.Y - thickness), outlineColor, text);
-            drawList.AddText(textPos, fontColor, text);
             drawList.AddText(textPos, fontColor, text);
         }
 

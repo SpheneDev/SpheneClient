@@ -649,7 +649,7 @@ public static partial class SpheneUI
             var pillH = 26f * scale;
             var padX = 12f * scale;
             var sepGap = 7f * scale;
-            const string sep = "›";
+            const string sep = ">";
 
             var sepW = ImGui.CalcTextSize(sep).X + sepGap * 2f;
             var maxTextW = MathF.Max(0f, maxWidth - padX * 2f);
