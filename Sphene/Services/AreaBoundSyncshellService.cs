@@ -43,6 +43,7 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     private volatile bool _hasRefreshedAreaSyncshells = false;
     private string _lastConnectedShard = string.Empty;
     private int _locationCheckInProgress = 0;
+    private int _selectionTriggerInProgress = 0;
     private volatile bool _uiServiceInitialized = false;
 
     public AreaBoundSyncshellService(ILogger<AreaBoundSyncshellService> logger, 
@@ -204,53 +205,9 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         }
 
         // First, automatically join syncshells where user already has consent
-        var syncshellsWithConsent = new List<AreaBoundSyncshellDto>();
-        var syncshellsWithoutConsent = new List<AreaBoundSyncshellDto>();
-        
-        foreach (var syncshell in syncshellsToJoin)
-        {
-            try
-            {
-                if (syncshell.IsLocked)
-                {
-                    syncshellsWithoutConsent.Add(syncshell);
-                    continue;
-                }
-
-                var hasValidConsent = await _apiController.GroupCheckAreaBoundConsent(syncshell.GID).ConfigureAwait(false);
-                if (hasValidConsent)
-                {
-                    syncshellsWithConsent.Add(syncshell);
-                }
-                else
-                {
-                    syncshellsWithoutConsent.Add(syncshell);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error checking consent for syncshell {SyncshellId}, treating as no consent", syncshell.GID);
-                syncshellsWithoutConsent.Add(syncshell);
-            }
-        }
-        
-        // Auto-join syncshells with existing consent
-        foreach (var syncshell in syncshellsWithConsent)
-        {
-            try
-            {
-                if (syncshell.IsLocked)
-                {
-                    continue;
-                }
-                _logger.LogDebug("User has valid consent for syncshell {SyncshellId}, auto-joining", syncshell.GID);
-                await JoinAreaBoundSyncshell(syncshell.GID, true, syncshell.Settings.RulesVersion).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error auto-joining syncshell {SyncshellId}", syncshell.GID);
-            }
-        }
+        var (syncshellsWithConsent, syncshellsWithoutConsent) =
+            await PartitionSyncshellsByConsentAsync(syncshellsToJoin).ConfigureAwait(false);
+        await AutoJoinConsentedSyncshellsAsync(syncshellsWithConsent).ConfigureAwait(false);
         
         // Handle remaining syncshells without consent
         if (syncshellsWithoutConsent.Count == 0)
@@ -280,9 +237,8 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         {
             // Show selection UI for multiple syncshells (only those without consent)
             _logger.LogDebug("Multiple area syncshells without consent available ({count}), showing selection UI", syncshellsWithoutConsent.Count);
-            var selectionMessage = new AreaBoundSyncshellSelectionRequestMessage(syncshellsWithoutConsent);
-            await _dalamudUtilService.RunOnFrameworkThread(() => _mediator.Publish(selectionMessage)).ConfigureAwait(false);
-            
+            await PublishAreaSyncshellPromptAsync(syncshellsWithoutConsent).ConfigureAwait(false);
+
             // Notify about available area-bound syncshells if not already notified
             foreach (var syncshell in syncshellsWithoutConsent)
             {
@@ -297,21 +253,88 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
 
         // Single syncshell without consent - handle as before
         var singleSyncshell = syncshellsWithoutConsent[0];
-        
-        // Check if user consent is required for new users
-        bool requiresRulesAcceptance = singleSyncshell.Settings.RequireRulesAcceptance && 
-                                     !string.IsNullOrEmpty(singleSyncshell.Settings.JoinRules);
-        
-        // Send consent request for new consent
-        var consentMessage = new AreaBoundSyncshellConsentRequestMessage(singleSyncshell, requiresRulesAcceptance);
-        await _dalamudUtilService.RunOnFrameworkThread(() => _mediator.Publish(consentMessage)).ConfigureAwait(false);
-        
+        await PublishAreaSyncshellPromptAsync(syncshellsWithoutConsent).ConfigureAwait(false);
+
         // Notify about available area-bound syncshell if not already notified
         if (!_notifiedSyncshells.Contains(singleSyncshell.GID))
         {
             _notifiedSyncshells.Add(singleSyncshell.GID);
             SendAreaBoundNotification(singleSyncshell);
         }
+    }
+
+    private async Task<(List<AreaBoundSyncshellDto> WithConsent, List<AreaBoundSyncshellDto> WithoutConsent)> PartitionSyncshellsByConsentAsync(
+        IEnumerable<AreaBoundSyncshellDto> syncshells)
+    {
+        var withConsent = new List<AreaBoundSyncshellDto>();
+        var withoutConsent = new List<AreaBoundSyncshellDto>();
+
+        foreach (var syncshell in syncshells)
+        {
+            try
+            {
+                if (syncshell.IsLocked)
+                {
+                    withoutConsent.Add(syncshell);
+                    continue;
+                }
+
+                var hasValidConsent = await _apiController.GroupCheckAreaBoundConsent(syncshell.GID).ConfigureAwait(false);
+                if (hasValidConsent)
+                {
+                    withConsent.Add(syncshell);
+                }
+                else
+                {
+                    withoutConsent.Add(syncshell);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error checking consent for syncshell {SyncshellId}, treating as no consent", syncshell.GID);
+                withoutConsent.Add(syncshell);
+            }
+        }
+
+        return (withConsent, withoutConsent);
+    }
+
+    private async Task AutoJoinConsentedSyncshellsAsync(List<AreaBoundSyncshellDto> syncshells)
+    {
+        foreach (var syncshell in syncshells)
+        {
+            try
+            {
+                if (syncshell.IsLocked)
+                {
+                    continue;
+                }
+                _logger.LogDebug("User has valid consent for syncshell {SyncshellId}, auto-joining", syncshell.GID);
+                await JoinAreaBoundSyncshell(syncshell.GID, true, syncshell.Settings.RulesVersion).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error auto-joining syncshell {SyncshellId}", syncshell.GID);
+            }
+        }
+    }
+
+    private async Task PublishAreaSyncshellPromptAsync(List<AreaBoundSyncshellDto> syncshells)
+    {
+        if (syncshells.Count == 0) return;
+
+        if (syncshells.Count > 1)
+        {
+            var selectionMessage = new AreaBoundSyncshellSelectionRequestMessage(syncshells);
+            await _dalamudUtilService.RunOnFrameworkThread(() => _mediator.Publish(selectionMessage)).ConfigureAwait(false);
+            return;
+        }
+
+        var syncshell = syncshells[0];
+        var requiresRulesAcceptance = syncshell.Settings.RequireRulesAcceptance &&
+                                     !string.IsNullOrEmpty(syncshell.Settings.JoinRules);
+        var consentMessage = new AreaBoundSyncshellConsentRequestMessage(syncshell, requiresRulesAcceptance);
+        await _dalamudUtilService.RunOnFrameworkThread(() => _mediator.Publish(consentMessage)).ConfigureAwait(false);
     }
 
     private enum AreaLeaveDecision
@@ -1167,14 +1190,36 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     public void TriggerAreaSyncshellSelection()
     {
         _logger.LogDebug("TriggerAreaSyncshellSelection called");
-        
-        // Check basic connection and location requirements
+        if (Interlocked.Exchange(ref _selectionTriggerInProgress, 1) == 1)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await TriggerAreaSyncshellSelectionAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error triggering area syncshell selection");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _selectionTriggerInProgress, 0);
+            }
+        });
+    }
+
+    private async Task TriggerAreaSyncshellSelectionAsync()
+    {
         if (!_apiController.IsConnected)
         {
             _logger.LogDebug("Not connected to server, cannot trigger area syncshell selection");
             return;
         }
-        
+
         if (_lastLocation == null)
         {
             _logger.LogDebug("Cannot trigger area syncshell selection - no location available");
@@ -1186,9 +1231,19 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
             return;
         }
 
-        // Get all available syncshells in current location that are not already joined
+        HashSet<string> joined;
+        _joinedSyncshellsLock.Enter();
+        try
+        {
+            joined = new HashSet<string>(_currentlyJoinedAreaSyncshells, StringComparer.Ordinal);
+        }
+        finally
+        {
+            _joinedSyncshellsLock.Exit();
+        }
+
         var availableSyncshells = _areaBoundSyncshells.Values
-            .Where(syncshell => !_currentlyJoinedAreaSyncshells.Contains(syncshell.GID) && 
+            .Where(syncshell => !joined.Contains(syncshell.GID) &&
                                IsLocationInBounds(syncshell, _lastLocation.Value))
             .ToList();
 
@@ -1198,23 +1253,16 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
             return;
         }
 
-        if (availableSyncshells.Count == 1)
-        {
-            var syncshell = availableSyncshells[0];
+        var (syncshellsWithConsent, syncshellsWithoutConsent) =
+            await PartitionSyncshellsByConsentAsync(availableSyncshells).ConfigureAwait(false);
+        await AutoJoinConsentedSyncshellsAsync(syncshellsWithConsent).ConfigureAwait(false);
 
-            bool requiresRulesAcceptance = syncshell.Settings.RequireRulesAcceptance && 
-                                         !string.IsNullOrEmpty(syncshell.Settings.JoinRules);
-            
-            // Show consent UI
-            var consentMessage = new AreaBoundSyncshellConsentRequestMessage(syncshell, requiresRulesAcceptance);
-            _mediator.Publish(consentMessage);
-        }
-        else
+        if (syncshellsWithoutConsent.Count == 0)
         {
-            // Multiple syncshells - show selection UI
-            var selectionMessage = new AreaBoundSyncshellSelectionRequestMessage(availableSyncshells);
-            _mediator.Publish(selectionMessage);
+            return;
         }
+
+        await PublishAreaSyncshellPromptAsync(syncshellsWithoutConsent).ConfigureAwait(false);
     }
 
     private void SendAreaBoundNotification(AreaBoundSyncshellDto syncshell)
