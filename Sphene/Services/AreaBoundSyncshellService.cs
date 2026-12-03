@@ -239,28 +239,12 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
             _logger.LogDebug("Multiple area syncshells without consent available ({count}), showing selection UI", syncshellsWithoutConsent.Count);
             await PublishAreaSyncshellPromptAsync(syncshellsWithoutConsent).ConfigureAwait(false);
 
-            // Notify about available area-bound syncshells if not already notified
-            foreach (var syncshell in syncshellsWithoutConsent)
-            {
-                if (!_notifiedSyncshells.Contains(syncshell.GID))
-                {
-                    _notifiedSyncshells.Add(syncshell.GID);
-                    SendAreaBoundNotification(syncshell);
-                }
-            }
             return;
         }
 
         // Single syncshell without consent - handle as before
-        var singleSyncshell = syncshellsWithoutConsent[0];
         await PublishAreaSyncshellPromptAsync(syncshellsWithoutConsent).ConfigureAwait(false);
 
-        // Notify about available area-bound syncshell if not already notified
-        if (!_notifiedSyncshells.Contains(singleSyncshell.GID))
-        {
-            _notifiedSyncshells.Add(singleSyncshell.GID);
-            SendAreaBoundNotification(singleSyncshell);
-        }
     }
 
     private async Task<(List<AreaBoundSyncshellDto> WithConsent, List<AreaBoundSyncshellDto> WithoutConsent)> PartitionSyncshellsByConsentAsync(

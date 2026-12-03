@@ -589,10 +589,9 @@ public static class MarkdownRenderer
                 SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.Border, 0.6f)),
             4f * scale);
         using (var pushId = ImRaii.PushId(code.Line))
-        using (var child = ImRaii.Child("##mdcode", new Vector2(availW, bodyH), false,
-            ImGuiWindowFlags.HorizontalScrollbar))
         {
-            if (child.Success)
+            if (ImGui.BeginChild("##mdcode", new Vector2(availW, bodyH), false,
+                    ImGuiWindowFlags.HorizontalScrollbar))
             {
                 ImGui.SetCursorPos(new Vector2(pad, pad));
                 using (ImRaii.PushFont(UiBuilder.MonoFont))
@@ -601,6 +600,7 @@ public static class MarkdownRenderer
                         RenderCodeLine(line, lang);
                 }
             }
+            ImGui.EndChild();
         }
     }
 

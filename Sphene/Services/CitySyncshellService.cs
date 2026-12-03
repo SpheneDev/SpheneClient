@@ -21,7 +21,6 @@ public class CitySyncshellService : DisposableMediatorSubscriberBase, IHostedSer
 {
     private readonly ILogger<CitySyncshellService> _logger;
     private readonly DalamudUtilService _dalamudUtilService;
-    private readonly SpheneMediator _mediator;
     private readonly IFramework _framework;
     private readonly SpheneConfigService _configService;
     private readonly ApiController _apiController;
@@ -54,7 +53,6 @@ public class CitySyncshellService : DisposableMediatorSubscriberBase, IHostedSer
         AreaBoundSyncshellService areaBoundSyncshellService) : base(logger, mediator)
     {
         _logger = logger;
-        _mediator = mediator;
         _dalamudUtilService = dalamudUtilService;
         _framework = framework;
         _configService = configService;
@@ -134,8 +132,11 @@ public class CitySyncshellService : DisposableMediatorSubscriberBase, IHostedSer
                 return;
             }
             
-            // Always show explanation on first city entry, regardless of settings
-            if (!_configService.Current.HasSeenCitySyncshellExplanation)
+            // With automatic prompts enabled, the consent dialog owns first-run
+            // city onboarding so the player sees one combined window instead of
+            // explanation plus consent side by side.
+            if (!_configService.Current.HasSeenCitySyncshellExplanation
+                && !_configService.Current.AutoShowAreaBoundSyncshellConsent)
             {
                 await _framework.RunOnFrameworkThread(() =>
                 {
@@ -152,6 +153,11 @@ public class CitySyncshellService : DisposableMediatorSubscriberBase, IHostedSer
                     }
                 }).ConfigureAwait(false);
                 return; // Don't proceed with join logic until explanation is handled
+            }
+
+            if (!_configService.Current.HasSeenCitySyncshellExplanation)
+            {
+                return;
             }
             
             if (!_configService.Current.EnableCitySyncshellJoinRequests)
@@ -240,14 +246,9 @@ public class CitySyncshellService : DisposableMediatorSubscriberBase, IHostedSer
                         _logger.LogError(ex, "Error checking consent for city syncshell {SyncshellId}", citySyncshell.GID);
                     }
                     
-                    if (_configService.Current.AutoShowAreaBoundSyncshellConsent)
-                    {
-                        var consentMessage = new AreaBoundSyncshellConsentRequestMessage(citySyncshell, requiresRulesAcceptance);
-                        await _framework.RunOnFrameworkThread(() =>
-                        {
-                            _mediator.Publish(consentMessage);
-                        }).ConfigureAwait(false);
-                    }
+                    // AreaBoundSyncshellService is the single owner of consent
+                    // prompts. Publishing here as well can reset the same window
+                    // while the player is reading or checking the rules.
                     
                 }
                 else
