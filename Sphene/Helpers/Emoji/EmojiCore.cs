@@ -440,6 +440,65 @@ public static class EmojiCore
         return cut > 0 ? text[..cut] : string.Empty;
     }
 
+    /// <summary>Render width of one unwrapped mixed text/emoji line. Emoji
+    /// sequences reserve the square slot the draw path uses; text runs use
+    /// <paramref name="measure"/>.</summary>
+    public static float MeasureLine(string text, float emojiWidth,
+        Func<string, float> measure, IReadOnlySet<int>? atlasBases = null)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return 0f;
+        }
+        var width = 0f;
+        foreach (var run in Segment(text, atlasBases))
+        {
+            width += run.Kind == RunKind.Emoji
+                ? emojiWidth
+                : measure(text.Substring(run.Start, run.Length));
+        }
+        return width;
+    }
+
+    /// <summary>
+    /// Ellipsizes one unwrapped mixed text/emoji line to
+    /// <paramref name="maxWidth"/> pixels. The cut never splits a surrogate
+    /// pair or emoji cluster; emoji width is the square slot the draw path
+    /// uses rather than the missing-glyph width ImGui would report.
+    /// </summary>
+    public static string EllipsizeLine(string text, float maxWidth,
+        float emojiWidth, Func<string, float> measure,
+        IReadOnlySet<int>? atlasBases = null, string ellipsis = "...")
+    {
+        if (string.IsNullOrEmpty(text) || maxWidth <= 0f
+            || MeasureLine(text, emojiWidth, measure, atlasBases) <= maxWidth)
+        {
+            return text;
+        }
+
+        var ellipsisWidth = measure(ellipsis);
+        var lo = 0;
+        var hi = text.Length;
+        var best = 0;
+        while (lo <= hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            var candidate = TruncateSafe(text, mid);
+            var width = MeasureLine(candidate, emojiWidth, measure, atlasBases);
+            if (width + ellipsisWidth <= maxWidth)
+            {
+                best = candidate.Length;
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+
+        return best <= 0 ? ellipsis : text[..best].TrimEnd() + ellipsis;
+    }
+
     /// <summary>
     /// Greedy word-wrap layout for mixed text/emoji content. Atoms are words
     /// (maximal non-whitespace text runs), single whitespace runs and emoji

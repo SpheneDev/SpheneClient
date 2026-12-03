@@ -77,6 +77,9 @@ SpheneUI
 │               Stretch)/GameIcon (shared in-game UI icons via ITextureProvider
 │               GetFromGameIcon - safe every frame, returns wrap or null)/
 │               FillRoundedGradient/PresenceDot
+├─ Emoji        Plain/Wrapped/Measure/DrawAt/SpriteAt + fixed-width draw-list
+│               lines (Ellipsize/DrawLineAt/DrawEllipsizedLineAt) - color-emoji
+│               rendering through the bundled atlas, grapheme-safe truncation
 ├─ Profile      Banner/Hero/HeroSkeleton/HeroEdit/StatTile/ThemeColorRow/
 │               NsfwChip*/RowFx/FxChips/FriendRow/RowImageStrip/RowBackdrop
 ├─ ContentBounds right/left flow bounds (pushed by cards, scroll areas,

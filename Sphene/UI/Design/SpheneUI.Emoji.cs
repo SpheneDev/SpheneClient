@@ -315,6 +315,94 @@ public static partial class SpheneUI
             return false;
         }
 
+        private static string FirstLine(string text)
+        {
+            var newline = text.IndexOf('\n', StringComparison.Ordinal);
+            var carriage = text.IndexOf('\r', StringComparison.Ordinal);
+            if (carriage >= 0 && (newline < 0 || carriage < newline))
+            {
+                newline = carriage;
+            }
+            return newline >= 0 ? text[..newline] : text;
+        }
+
+        /// <summary>
+        /// Ellipsizes the first line of <paramref name="text"/> for mixed
+        /// text/emoji rendering. Unlike <see cref="Text.Ellipsize"/> this
+        /// measures emoji by their atlas slot instead of ImGui's missing-glyph
+        /// fallback and never splits a surrogate pair or emoji cluster.
+        /// </summary>
+        public static string Ellipsize(string text, float maxWidth)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return text;
+            }
+            EnsureIndex();
+            var line = FirstLine(text);
+            if (line.Length > 256)
+            {
+                line = EmojiCore.TruncateSafe(line, 256);
+            }
+            return EmojiCore.EllipsizeLine(line, maxWidth, EmojiSize,
+                s => ImGui.CalcTextSize(s).X, _index?.Bases);
+        }
+
+        /// <summary>
+        /// Draws one unwrapped mixed text/emoji line into a draw list at an
+        /// explicit origin. Emoji sequences render as atlas sprites; ordinary
+        /// text keeps the font path and color. The caller owns horizontal
+        /// bounds - pair this with <see cref="Ellipsize"/> or use
+        /// <see cref="DrawEllipsizedLineAt"/> inside fixed-width rows.
+        /// </summary>
+        public static void DrawLineAt(ImDrawListPtr drawList, Vector2 pos,
+            string text, Vector4 color, float alpha = 1f)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+            EnsureIndex();
+            var line = FirstLine(text);
+            var runs = EmojiCore.Segment(line, _index?.Bases);
+            var textCol = ColorUtils.ToU32(ColorUtils.WithAlpha(color, alpha));
+            var tint = ColorUtils.ToU32(new Vector4(1f, 1f, 1f, alpha));
+            var atlas = Atlas();
+            var lineH = ImGui.GetTextLineHeight();
+            var emojiSize = EmojiSize;
+            var emojiYOfs = (lineH - emojiSize) * 0.5f;
+            var x = pos.X;
+            foreach (var run in runs)
+            {
+                var sub = line.Substring(run.Start, run.Length);
+                if (run.Kind == EmojiCore.RunKind.Emoji && atlas != null
+                    && TrySprite(sub, out var uv0, out var uv1))
+                {
+                    var eMin = new Vector2(x, pos.Y + emojiYOfs);
+                    drawList.AddImage(atlas.Handle, eMin, eMin + new Vector2(emojiSize),
+                        uv0, uv1, tint);
+                }
+                else
+                {
+                    drawList.AddText(new Vector2(x, pos.Y), textCol, sub);
+                }
+                x += run.Kind == EmojiCore.RunKind.Emoji
+                    ? emojiSize
+                    : ImGui.CalcTextSize(sub).X;
+            }
+        }
+
+        /// <summary>
+        /// Ellipsizes and draws one fixed-width mixed text/emoji line. This is
+        /// the draw-list counterpart of <see cref="Text.Ellipsize"/> for rows
+        /// whose content can contain color emoji.
+        /// </summary>
+        public static void DrawEllipsizedLineAt(ImDrawListPtr drawList, Vector2 pos,
+            string text, float maxWidth, Vector4 color, float alpha = 1f)
+        {
+            DrawLineAt(drawList, pos, Ellipsize(text, maxWidth), color, alpha);
+        }
+
         /// <summary>
         /// Redraws the full visible line of a single-line input whose native
         /// text was rendered transparent by the caller: text runs via

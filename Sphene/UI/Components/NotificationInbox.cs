@@ -136,7 +136,7 @@ internal static class NotificationInbox
         var expanded = Expanded.Contains(item.Id);
         var detailH = hasDetail
             ? (expanded
-                ? ImGui.CalcTextSize(item.Detail!, false, textW).Y
+                ? SpheneUI.Emoji.Measure(item.Detail!, textW).Y
                 : lineH)
             : 0f;
         var rowH = Math.Max(avatarSize, lineH * 2 + (hasDetail ? detailH + 3f * scale : 0)) + pad * 2f;
@@ -167,16 +167,15 @@ internal static class NotificationInbox
 
         // left text column: title + detail, vertically centered as a block
         var titleY = min.Y + pad + lineH;
-        dl.AddText(new Vector2(textX, min.Y + pad), SpheneUI.ColorUtils.ToU32(tint),
-            SpheneUI.Text.Ellipsize(source, textW));
-        dl.AddText(new Vector2(textX, titleY),
-            SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextPrimary),
-            SpheneUI.Text.Ellipsize(item.Title, textW));
+        SpheneUI.Emoji.DrawEllipsizedLineAt(dl, new Vector2(textX, min.Y + pad),
+            source, textW, tint);
+        SpheneUI.Emoji.DrawEllipsizedLineAt(dl, new Vector2(textX, titleY),
+            item.Title, textW, SpheneUI.Colors.TextPrimary);
         if (hasDetail && !expanded)
         {
-            dl.AddText(new Vector2(textX, titleY + lineH + 3f * scale),
-                SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted),
-                SpheneUI.Text.Ellipsize(item.Detail!, textW));
+            SpheneUI.Emoji.DrawEllipsizedLineAt(dl,
+                new Vector2(textX, titleY + lineH + 3f * scale),
+                item.Detail!, textW, SpheneUI.Colors.TextMuted);
         }
 
         if (visible)
@@ -196,12 +195,9 @@ internal static class NotificationInbox
         // expanded rows draw the full detail, wrapped into the text column
         if (hasDetail && expanded)
         {
-            var detailPos = ImGui.GetCursorScreenPos();
-            ImGui.SetCursorScreenPos(
-                new Vector2(textX, titleY + lineH + 3f * scale));
-            SpheneUI.Text.MutedWrapped(item.Detail!,
-                textX + textW - ImGui.GetWindowPos().X);
-            ImGui.SetCursorScreenPos(detailPos);
+            SpheneUI.Emoji.DrawAt(dl,
+                new Vector2(textX, titleY + lineH + 3f * scale),
+                item.Detail!, textW, SpheneUI.Colors.TextMuted);
         }
 
         // action buttons · docked to the right edge, vertically centered.
