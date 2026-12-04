@@ -435,6 +435,15 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         }
     }
 
+    /// <summary>Applies a trusted workbench/live snapshot without issuing a server reload.</summary>
+    internal void DevApplyCommunitySnapshot(SyncshellCommunityDto community, GroupFullInfoDto? group)
+    {
+        _community = community;
+        _group = group;
+        _editSession.Reset();
+        _favoriteOverride = null;
+    }
+
     /// <summary>Refetches the aggregate after a contextual edit so the page re-renders.</summary>
     private async Task Reload()
     {

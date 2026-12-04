@@ -347,7 +347,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<PairManager>(),
                 s.GetRequiredService<ApiController>(),
                 s.GetRequiredService<SpheneProfileManager>(),
-                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>()));
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
+                s.GetService<LocalPairEmoteForceSyncService>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.SyncshellsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.SyncshellsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
@@ -364,7 +365,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.UiSettingsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.UiSettingsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
-                s.GetRequiredService<SpheneConfigService>()));
+                s.GetRequiredService<SpheneConfigService>(),
+                s.GetRequiredService<ServerConfigurationManager>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.PluginsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.PluginsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
@@ -374,6 +376,91 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.EventsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.EventsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.CommunityFeedPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.CommunityFeedPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<CommunityFeedService>(),
+                s.GetRequiredService<ApiController>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.NewsChangelogPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.NewsChangelogPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<AnnouncementService>(),
+                s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<ChangelogService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.GameStatePresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.GameStatePresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<DalamudUtilService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.HousingPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.HousingPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<HousingOwnershipService>(),
+                s.GetRequiredService<DalamudUtilService>(),
+                s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<AreaBoundSyncshellService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.PairRequestsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.PairRequestsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<PairManager>(),
+                s.GetRequiredService<ApiController>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.ChatPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.ChatPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<ChatService>(),
+                s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<PairManager>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.TransfersPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.TransfersPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<Sphene.WebAPI.Files.FileUploadManager>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.CharacterDataPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.CharacterDataPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<CharaDataManager>(),
+                s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<CharacterAnalyzer>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.ModSharingPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.ModSharingPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<Sphene.WebAPI.Files.FileTransferOrchestrator>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.StorageCachePresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.StorageCachePresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<Sphene.FileCache.FileCacheManager>(),
+                s.GetRequiredService<SpheneConfigService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.ProfilesPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.ProfilesPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<SpheneProfileManager>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
+                s.GetRequiredService<ApiController>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.CommunityProfilesPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.CommunityProfilesPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<PairManager>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
+                s.GetRequiredService<CommunityMediaClientService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.CommunityMediaPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.CommunityMediaPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<CommunityMediaClientService>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.LifestreamPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.LifestreamPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<Sphene.Interop.Ipc.IpcCallerLifestream>(),
+                s.GetRequiredService<LifestreamTravelService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.DiagnosticsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.DiagnosticsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<PerformanceCollectorService>(),
+                s.GetRequiredService<SessionAcknowledgmentManager>(),
+                s.GetRequiredService<SpheneConfigService>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.ClientLogsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.ClientLogsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<Dalamud.Plugin.IDalamudPluginInterface>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.FontsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.FontsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
@@ -394,6 +481,22 @@ public sealed class Plugin : IAsyncDalamudPlugin
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.UiSettingsPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.PluginsPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.EventsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.CommunityFeedPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.NewsChangelogPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.GameStatePresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.HousingPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.PairRequestsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.ChatPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.TransfersPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.CharacterDataPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.ModSharingPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.StorageCachePresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.ProfilesPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.CommunityProfilesPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.CommunityMediaPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.LifestreamPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.DiagnosticsPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.ClientLogsPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.FontsPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.WindowInteractionPresentationProvider>(),
                 }));

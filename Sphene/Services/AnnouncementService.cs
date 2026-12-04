@@ -119,6 +119,21 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
         }
     }
 
+    /// <summary>Development-only workbench seed for already-authorized live
+    /// presentation state. The production client never calls this path.</summary>
+    internal void DevSeed(IReadOnlyList<AnnouncementDto> items,
+        IReadOnlyList<AnnouncementDto> staffItems)
+    {
+        lock (_lock)
+        {
+            _items = items.ToList();
+            _staffItems = staffItems.ToList();
+            _requested = true;
+            _staffRequested = true;
+            _loading = false;
+        }
+    }
+
     /// <summary>Fetches the feed; dedupes concurrent calls.</summary>
     public async Task Refresh()
     {

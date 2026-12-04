@@ -147,6 +147,23 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
 
     /// <summary>Drops negative-cache entries - called on reconnect so media
     /// that failed while offline can retry immediately.</summary>
+    internal IReadOnlyList<(string Hash, string Path, long SizeBytes, DateTimeOffset LastWriteUtc)> GetCachedFilesSnapshot()
+    {
+        try
+        {
+            if (!Directory.Exists(CacheDir)) return [];
+            return Directory.EnumerateFiles(CacheDir)
+                .Select(f => new FileInfo(f))
+                .Where(f => f.Name.Length == 40)
+                .Select(f => (f.Name, f.FullName, f.Length, (DateTimeOffset)f.LastWriteTimeUtc))
+                .ToArray();
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
     public void ResetFailures()
     {
         _negativeCache.Clear();

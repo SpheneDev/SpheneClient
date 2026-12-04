@@ -209,6 +209,26 @@ public sealed class CommunityFeedStore
         ApplyPage(request, items, cursor);
     }
 
+    /// <summary>Development-only workbench seed for already-authorized live
+    /// presentation state. The production client never calls this path.</summary>
+    internal void DevSeed(IReadOnlyList<SyncshellCommunityFeedItemDto> items,
+        bool hasMore, bool refreshFailed, bool pageFailed,
+        SyncshellCommunityFeedItemDto? nextEvent)
+    {
+        lock (_lock)
+        {
+            _items = items.ToArray();
+            _nextCursor = hasMore ? "devbridge-live" : null;
+            _requested = true;
+            _loading = false;
+            _refreshFailed = refreshFailed;
+            _pageFailed = pageFailed;
+            _nextEvent = nextEvent;
+            _nextEventRequested = true;
+            _nextEventLoading = false;
+        }
+    }
+
     /// <summary>Drops the cache and bumps the generation - responses bound to
     /// older generations are discarded on arrival.</summary>
     public void Invalidate()

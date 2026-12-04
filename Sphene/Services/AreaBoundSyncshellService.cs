@@ -1060,6 +1060,18 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         }
     }
 
+    /// <summary>Snapshot of the currently cached area-bound syncshell definitions.</summary>
+    public IReadOnlyList<AreaBoundSyncshellDto> GetAreaBoundSyncshellsSnapshot()
+        => _areaBoundSyncshells.Values.ToArray();
+
+    /// <summary>Whether the user is currently joined to an area-bound shell.</summary>
+    public bool IsCurrentlyJoinedAreaSyncshell(string syncshellId)
+    {
+        _joinedSyncshellsLock.Enter();
+        try { return _currentlyJoinedAreaSyncshells.Contains(syncshellId); }
+        finally { _joinedSyncshellsLock.Exit(); }
+    }
+
     public bool IsAreaBoundSyncshell(string syncshellId)
     {
         return _areaBoundSyncshells.ContainsKey(syncshellId);

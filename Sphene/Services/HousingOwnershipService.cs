@@ -550,6 +550,10 @@ public partial class HousingOwnershipService
         _logger.LogInformation("Cleared all verified owned properties");
     }
     
+    internal bool ServerHousingPropertiesLoaded => _serverHousingProperties != null;
+
+    internal DateTime LastServerSyncUtc => _lastServerSync;
+
     // Get the list of verified owned properties for UI display
     public async Task<List<VerifiedHousingProperty>> GetVerifiedOwnedPropertiesAsync()
     {

@@ -176,6 +176,12 @@ public class SpheneProfileManager : MediatorSubscriberBase
         return null;
     }
 
+    internal IReadOnlyList<KeyValuePair<UserData, SpheneProfileData>> GetCachedProfilesSnapshot()
+        => _spheneProfiles.ToArray();
+
+    internal IReadOnlyList<KeyValuePair<UserData, API.Dto.User.UserProfileExtrasDto>> GetCachedProfileExtrasSnapshot()
+        => _spheneProfileExtras.ToArray();
+
     internal IReadOnlyList<KeyValuePair<UserData, SpheneProfileData>> GetCachedRenderableProfiles()
     {
         var result = new List<KeyValuePair<UserData, SpheneProfileData>>();

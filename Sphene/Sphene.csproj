@@ -3,9 +3,9 @@
   <PropertyGroup>
     <Authors></Authors>
     <Company></Company>
-    <Version>1.1.16.2693</Version>
-    <AssemblyVersion>1.1.16.2693</AssemblyVersion>
-    <FileVersion>1.1.16.2693</FileVersion>
+    <Version>1.1.16.2726</Version>
+    <AssemblyVersion>1.1.16.2726</AssemblyVersion>
+    <FileVersion>1.1.16.2726</FileVersion>
     <Description>Through the power of Living Memory, this plugin harmonizes your Penumbra modifications and Glamourer configurations across all connected souls, ensuring endless synchronization in your shared digital realm.</Description>
     <Copyright></Copyright>
     <PackageProjectUrl>https://github.com/SpheneDev/client</PackageProjectUrl>
@@ -72,6 +72,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(SpheneDevBridgeEnabled)' == 'true'">
+    <Compile Include="$(SpheneWorkbenchRoot)/SpheneClient.DevBridge/**/*.cs" Link="Development/DevBridge/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgeIpcContracts.cs" Link="Development/DevBridge/DevBridgeIpcContracts.cs" />
     <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgePresentationContracts.cs" Link="Development/DevBridge/DevBridgePresentationContracts.cs" />
     <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/ProductionReferenceContract.cs" Link="Development/DevBridge/ProductionReferenceContract.cs" />
@@ -85,9 +86,9 @@
     <BuildDate>$([System.DateTime]::Now.ToString("ddMM"))</BuildDate>
     <BuildTime>$([System.DateTime]::Now.ToString("HHMM"))</BuildTime>
     <BuildTimestamp>$([System.DateTime]::Now.ToString("dd-MM-yy HH:mm:ss"))</BuildTimestamp>
-    <Version>1.1.16.2693</Version>
-    <AssemblyVersion>1.1.16.2693</AssemblyVersion>
-    <FileVersion>1.1.16.2693</FileVersion>
+    <Version>1.1.16.2726</Version>
+    <AssemblyVersion>1.1.16.2726</AssemblyVersion>
+    <FileVersion>1.1.16.2726</FileVersion>
     <DefineConstants>$(DefineConstants);BUILD_TIMESTAMP</DefineConstants>
   </PropertyGroup>
   
@@ -229,8 +230,8 @@
 
 
   <Target Name="VerifySpheneWorkbenchContracts" BeforeTargets="PrepareForBuild"
-          Condition="'$(SpheneDevBridgeEnabled)' == 'true' And !Exists('$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgeIpcContracts.cs')">
-    <Error Text="Sphene DevBridge shared contracts not found at '$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared'. Clone the private SpheneWorkbench repository next to SpheneClient or pass /p:SpheneWorkbenchRoot=&lt;path-to-SpheneWorkbench&gt;." />
+          Condition="'$(SpheneDevBridgeEnabled)' == 'true' And !Exists('$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgeIpcContracts.cs') Or !Exists('$(SpheneWorkbenchRoot)/SpheneClient.DevBridge/DevBridgeIpcService.cs')">
+    <Error Text="Sphene DevBridge sources/shared contracts not found at '$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared'. Clone the private SpheneWorkbench repository next to SpheneClient or pass /p:SpheneWorkbenchRoot=&lt;path-to-SpheneWorkbench&gt;." />
   </Target>
 
   <!-- Presentation Coverage Guard: source-aware inventory/contract/provider

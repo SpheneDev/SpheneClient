@@ -99,6 +99,27 @@ public sealed class LocalPairEmoteForceSyncService : DisposableMediatorSubscribe
         }
     }
 
+    /// <summary>Snapshot of selected target UIDs for diagnostics/state projection.</summary>
+    public IReadOnlyList<string> GetSelectedTargetUidsSnapshot()
+    {
+        lock (_selectionLock)
+        {
+            return _selectedTargetUids.ToArray();
+        }
+    }
+
+    /// <summary>Current leader UID, if leader-follow mode is configured.</summary>
+    public string? LeaderUid
+    {
+        get
+        {
+            lock (_leaderLock)
+            {
+                return _leaderUid;
+            }
+        }
+    }
+
     public bool ToggleAutoResetOnLocalEmote()
     {
         _autoResetOnLocalEmoteEnabled = !_autoResetOnLocalEmoteEnabled;

@@ -118,6 +118,11 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
 
     public int UnreadCount => _unread.Count;
 
+    internal IReadOnlyList<string> GetConversationKeysSnapshot()
+        => _history.Keys.Union(_loaded.Keys, StringComparer.Ordinal).Union(_unread.Keys, StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+
+    internal bool IsHistoryLoading(string uid) => _loading.ContainsKey(uid);
+
     public bool HasUnread(string uid) => _unread.ContainsKey(uid);
 
     /// <summary>True once the conversation's first history page was fetched

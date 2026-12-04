@@ -139,6 +139,18 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         _ = RefreshForYou();
     }
 
+    /// <summary>Development-only workbench seed for already-authorized live
+    /// presentation state. The production client never calls this path.</summary>
+    internal void DevSeed(IReadOnlyList<SyncshellCommunityFeedItemDto> items,
+        bool hasMore, bool refreshFailed, bool pageFailed,
+        SyncshellCommunityFeedItemDto? nextEvent,
+        IReadOnlyList<SyncshellCommunityFeedItemDto> forYouItems,
+        bool forYouRefreshFailed)
+    {
+        _store.DevSeed(items, hasMore, refreshFailed, pageFailed, nextEvent);
+        _forYouStore.DevSeed(forYouItems, false, forYouRefreshFailed, false, null);
+    }
+
     /// <summary>Fetches the ranked slice; dedupes concurrent calls.</summary>
     public async Task RefreshForYou()
     {
