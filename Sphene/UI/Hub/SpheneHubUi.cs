@@ -936,7 +936,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextPrimary), "Sphene");
             railDrawList.AddText(new Vector2(tx, footY + footH * 0.5f),
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted),
+#if SPHENE_UI_WORKBENCH
+                "v" + (Plugin.WorkbenchVersionOverride ?? typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "unknown"));
+#else
                 "v" + typeof(Plugin).Assembly.GetName().Version);
+#endif
         }
 
         // Section extras below the fixed top slot · divider + pinned category
@@ -1155,7 +1159,73 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(
                     SpheneUI.ColorUtils.WithAlpha(veil, veil.W * (1f - switchEase))));
         }
+#if SPHENE_DEV_BRIDGE
+        var devLocation = CurrentLocation;
+        Development.DevBridge.Presentation.DevBridgeHubInteraction.Report(
+            new Development.DevBridge.Presentation.DevBridgeHubInteraction.SnapshotData(
+                devLocation.Page.ToString(),
+                devLocation.SubPage,
+                devLocation.GroupGid,
+                devLocation.Friend?.UserData.UID,
+                devLocation.HousingKey,
+                devLocation.ReleaseVersion,
+                devLocation.AnnouncementId,
+                devLocation.AnnouncementEdit,
+                devLocation.CommunitySection?.ToString(),
+                devLocation.CommunityItemId,
+                devLocation.ChroniclePostId,
+                _openChronicle?.OwnerUid,
+                devLocation.PublicUid,
+                devLocation.OpenDiscussion,
+                ImGui.GetWindowPos().X,
+                ImGui.GetWindowPos().Y,
+                ImGui.GetWindowSize().X,
+                ImGui.GetWindowSize().Y));
+#endif
     }
+
+#if SPHENE_UI_WORKBENCH
+    /// <summary>Seeds one mirrored opened discussion into the matching hub
+    /// comment widget (blog threads and community news/event threads use
+    /// separate production widget instances).</summary>
+    internal void DevClearCommentThreads()
+    {
+        _blogComments.DevClearThreads();
+        _communityPage.Comments.DevClearThreads();
+    }
+
+    internal void DevSeedCommentThread(CommentTargetKind kind, long targetId,
+        IReadOnlyList<CommunityCommentDto> roots,
+        IReadOnlyDictionary<long, List<CommunityCommentDto>> replies)
+    {
+        if (kind == CommentTargetKind.Blog) _blogComments.DevSeedThread(kind, targetId, roots, replies);
+        else _communityPage.Comments.DevSeedThread(kind, targetId, roots, replies);
+    }
+
+#endif
+
+#if SPHENE_UI_WORKBENCH
+    /// <summary>Workbench live mirror entry point - applies the same hub
+    /// location shape the production navigation uses instead of mutating
+    /// page fields directly.</summary>
+    internal void DevApplyWorkbenchNavigation(string pageName, int? subPage,
+        string? groupGid, Pair? friend, string? housingKey, string? releaseVersion,
+        long? announcementId, bool announcementEdit, string? communitySectionName,
+        long? communityItemId, long? chroniclePostId, string? publicUid,
+        bool openDiscussion)
+    {
+        if (!Enum.TryParse<SpheneHubPage>(pageName, out var page)) return;
+        SyncshellCommunitySection? section = null;
+        if (communitySectionName != null
+            && Enum.TryParse<SyncshellCommunitySection>(communitySectionName, out var parsedSection))
+        {
+            section = parsedSection;
+        }
+        NavigateTo(new HubLocation(page, groupGid, friend, subPage, housingKey,
+            releaseVersion, announcementId, announcementEdit, section, communityItemId,
+            chroniclePostId, null, publicUid, openDiscussion));
+    }
+#endif
 
     public override void OnClose()
     {
@@ -9976,6 +10046,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SyncshellCommunityView.ResolveBytes(e.AvatarMediaHash, e.AvatarImageBase64));
         }
         return null;
+    }
+
+    internal void DevSeedShellMedia(string gid, SyncshellProfileDto profile)
+    {
+        _shellMediaCache[gid] = profile;
+        _shellMediaLoading.TryRemove(gid, out _);
     }
 
     private SyncshellProfileDto? ShellMedia(string gid)

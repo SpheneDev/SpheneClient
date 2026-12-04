@@ -8,6 +8,24 @@ public static partial class SpheneUI
 {
     public static partial class Layout
     {
+        /// <summary>Glyph advance width measured in the icon font itself.
+        /// Measuring in the ambient text font instead yields the fallback-glyph
+        /// width (or zero) because text fonts do not carry FontAwesome glyphs,
+        /// which shifted every centered slot glyph off-center.</summary>
+        private static float MeasureIconGlyphAspect(string glyph)
+        {
+            ImGui.PushFont(UiBuilder.IconFont);
+            try
+            {
+                return ImGui.CalcTextSize(glyph).X
+                    / MathF.Max(1f, ImGui.GetTextLineHeight());
+            }
+            finally
+            {
+                ImGui.PopFont();
+            }
+        }
+
         /// <summary>
         /// Bare icon glyph centered in an invisible <paramref name="side"/>-sized
         /// slot - the standard icon treatment: no fill, border or plate, the
@@ -21,8 +39,7 @@ public static partial class SpheneUI
         {
             var glyph = icon.ToIconString();
             var glyphH = MathF.Max(ImGui.GetTextLineHeight(), side * 0.6f);
-            var glyphW = glyphH * (ImGui.CalcTextSize(glyph).X
-                / MathF.Max(1f, ImGui.GetTextLineHeight()));
+            var glyphW = glyphH * MeasureIconGlyphAspect(glyph);
             var pos = min + (new Vector2(side, side)
                 - new Vector2(glyphW, glyphH)) * 0.5f;
             drawList.AddText(UiBuilder.IconFont, glyphH, pos,
@@ -49,8 +66,7 @@ public static partial class SpheneUI
                 ImDrawFlags.RoundCornersAll, MathF.Max(1f, scale));
             var glyph = icon.ToIconString();
             var glyphH = MathF.Max(ImGui.GetTextLineHeight(), side * 0.55f);
-            var glyphW = glyphH * (ImGui.CalcTextSize(glyph).X
-                / MathF.Max(1f, ImGui.GetTextLineHeight()));
+            var glyphW = glyphH * MeasureIconGlyphAspect(glyph);
             drawList.AddText(UiBuilder.IconFont, glyphH,
                 min + (new Vector2(side, side)
                     - new Vector2(glyphW, glyphH)) * 0.5f,

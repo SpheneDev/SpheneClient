@@ -104,6 +104,10 @@ public sealed class CommentThreadView
 
     /// <summary>Guards <see cref="_threads"/> - entries are looked up on the
     /// UI thread while invalidations can arrive on mediator threads.</summary>
+#if SPHENE_DEV_BRIDGE
+    private static long _nextDevRegistryInstanceId;
+    private readonly long _devRegistryInstanceId = System.Threading.Interlocked.Increment(ref _nextDevRegistryInstanceId);
+#endif
     private readonly Lock _threadsGate = new();
     private readonly Dictionary<string, ThreadState> _threads = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MarkdownComposer> _composers = new(StringComparer.Ordinal);
@@ -141,6 +145,10 @@ public sealed class CommentThreadView
         lock (_threadsGate)
         {
             if (_threads.TryGetValue($"{(int)kind}:{targetId}", out var st)) st.Reset();
+#if SPHENE_DEV_BRIDGE
+            Development.DevBridge.Presentation.DevBridgeCommentThreadRegistry.Remove(
+                _devRegistryInstanceId, kind.ToString(), targetId);
+#endif
         }
     }
 
@@ -151,8 +159,52 @@ public sealed class CommentThreadView
         lock (_threadsGate)
         {
             foreach (var st in _threads.Values) st.Reset();
+#if SPHENE_DEV_BRIDGE
+            Development.DevBridge.Presentation.DevBridgeCommentThreadRegistry.RemoveAll(_devRegistryInstanceId);
+#endif
         }
     }
+
+#if SPHENE_UI_WORKBENCH
+    /// <summary>Seeds an already-loaded production cache snapshot in the
+    /// workbench. No network operation is emulated; this is the mirrored end
+    /// state of a thread the owner opened in production.</summary>
+    internal void DevClearThreads()
+    {
+        lock (_threadsGate)
+        {
+            foreach (var st in _threads.Values) st.Reset();
+            _threads.Clear();
+        }
+    }
+
+    internal void DevSeedThread(CommentTargetKind kind, long targetId,
+        IReadOnlyList<CommunityCommentDto> roots,
+        IReadOnlyDictionary<long, List<CommunityCommentDto>> replies)
+    {
+        var key = $"{(int)kind}:{targetId}";
+        ThreadState st;
+        lock (_threadsGate)
+        {
+            if (!_threads.TryGetValue(key, out st!)) _threads[key] = st = new ThreadState();
+        }
+        lock (st.Gate)
+        {
+            st.Generation++;
+            st.RetryAt = 0;
+            st.Loading = false;
+            st.Loaded = true;
+            st.Roots = roots.ToList();
+            st.Replies.Clear();
+            foreach (var kv in replies) st.Replies[kv.Key] = kv.Value.ToList();
+            foreach (var kv in replies)
+            {
+                if (kv.Value.Count > PreviewReplyLimit) st.Expanded.Add(kv.Key);
+            }
+            st.NextCursor = null;
+        }
+    }
+#endif
 
     /// <summary>Arms a comment deep-link - the next Draw walks the thread to
     /// the comment (auto-expanding its root for replies) and scrolls to it.
@@ -266,6 +318,11 @@ public sealed class CommentThreadView
             ResolveFocus(ops, st);
             DrawThread(kind, targetId, ownerUid, groupGid, ops, locked,
                 commentCount, viewCount, key, st);
+#if SPHENE_DEV_BRIDGE
+            Development.DevBridge.Presentation.DevBridgeCommentThreadRegistry.Report(
+                _devRegistryInstanceId, kind.ToString(), targetId, ownerUid, groupGid, st.Loaded, st.Loading,
+                st.NextCursor, st.Roots, st.Replies);
+#endif
         }
     }
 

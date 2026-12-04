@@ -144,10 +144,8 @@ internal static class ReactionPillBar
     /// margins. Shared by measure and draw.</summary>
     private static float AddWidth(float lineH, float scale)
     {
-        var smileyGlyph = FontAwesomeIcon.Smile.ToIconString();
         var smileyH = lineH * 0.80f;
-        var smileyW = smileyH * (ImGui.CalcTextSize(smileyGlyph).X
-            / MathF.Max(1f, ImGui.GetTextLineHeight()));
+        var smileyW = smileyH * IconWidthRatio(FontAwesomeIcon.Smile);
         var plusH = smileyH * 0.72f;
         var plusW = plusH * (ImGui.CalcTextSize("+").X
             / MathF.Max(1f, ImGui.GetTextLineHeight()));
@@ -182,8 +180,10 @@ internal static class ReactionPillBar
         // compact - the smiley reads "emoji", the small plus reads "add"
         var smileyGlyph = FontAwesomeIcon.Smile.ToIconString();
         var smileyH = chipH * 0.80f;
-        var smileyW = smileyH * (ImGui.CalcTextSize(smileyGlyph).X
-            / MathF.Max(1f, ImGui.GetTextLineHeight()));
+        // Measure in the icon font itself: text fonts carry no FontAwesome
+        // glyphs, so ambient measurement yields the fallback width (or zero
+        // in host reconstructions) and the plus badge lands off the smiley.
+        var smileyW = smileyH * IconWidthRatio(FontAwesomeIcon.Smile);
         var plusH = smileyH * 0.72f;
         var plusW = plusH * (ImGui.CalcTextSize("+").X
             / MathF.Max(1f, ImGui.GetTextLineHeight()));

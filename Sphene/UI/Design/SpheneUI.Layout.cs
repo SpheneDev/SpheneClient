@@ -2697,12 +2697,19 @@ public static partial class SpheneUI
                 var barH = NavRailItemHeight * scale * 0.55f * (0.65f + 0.35f * grow);
                 var x = state.RailMin.X + NavRailPadX * scale * 0.45f;
                 var dl = ImGui.GetWindowDrawList();
+                // The bar intentionally sits in the rail's horizontal padding.
+                // Nav items themselves are clipped to the scroll child, but this
+                // marker is drawn after EndChild on the host draw list where the
+                // normal content clip starts at WindowPadding and would cut the
+                // bar away. Clip explicitly to the whole host window instead.
+                ImGui.PushClipRect(state.WindowMin, new Vector2(state.WindowRight, state.WindowBottom), false);
                 dl.AddRectFilled(new Vector2(x - 2f * scale, y - barH * 0.5f - 2f * scale),
                     new Vector2(x + 4.5f * scale, y + barH * 0.5f + 2f * scale),
                     ColorUtils.ToU32(ColorUtils.WithAlpha(ind.Accent, 0.16f * grow)), 3f * scale);
                 dl.AddRectFilled(new Vector2(x, y - barH * 0.5f),
                     new Vector2(x + 2.5f * scale, y + barH * 0.5f),
                     ColorUtils.ToU32(ColorUtils.WithAlpha(ind.Accent, 0.9f * grow)), 2f * scale);
+                ImGui.PopClipRect();
             }
         }
 

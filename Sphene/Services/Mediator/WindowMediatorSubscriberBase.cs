@@ -193,6 +193,7 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
             if (AppliesOwnThemeScope)
             {
                 _performanceCollectorService.LogPerformance(this, $"Draw", DrawInternal);
+                EmitLiveSurfaceCaptureIfRequested();
                 return;
             }
             using var themeScope = SpheneUI.Theme.WindowScope();
@@ -206,6 +207,7 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
             }
             _performanceCollectorService.LogPerformance(this, $"Draw",
                 UseSpheneChrome ? DrawWithChrome : DrawInternal);
+            EmitLiveSurfaceCaptureIfRequested();
         }
         catch (Exception ex)
         {
@@ -262,6 +264,19 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
         using var contentFade = ImRaii.PushStyle(ImGuiStyleVar.Alpha,
             ImGui.GetStyle().Alpha * (1f - MathF.Min(1f, foldAmount * 1.4f)), foldAmount > 0f);
         DrawInternal();
+    }
+
+    private void EmitLiveSurfaceCaptureIfRequested()
+    {
+#if SPHENE_DEV_BRIDGE
+        if (!IsOpen) return;
+        var windowPos = ImGui.GetWindowPos();
+        var windowSize = ImGui.GetWindowSize();
+        Development.DevBridge.Presentation.DevBridgeWindowGeometryInteraction.Report(
+            GetType().Name, WindowName, windowPos, windowSize);
+        Development.DevBridge.Reference.DevBridgeLiveSurfaceCapture.EmitIfRequested(
+            GetType().Name, WindowName, windowPos, windowSize);
+#endif
     }
 
     protected abstract void DrawInternal();

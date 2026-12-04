@@ -771,13 +771,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                 ImGui.GetColorU32(ImGuiCol.Border), ImGui.GetStyle().WindowRounding,
                 ImDrawFlags.RoundCornersAll, borderSize);
         }
-#if SPHENE_DEV_BRIDGE
-        if (bodyOpen)
-        {
-            Development.DevBridge.Reference.DevBridgeLiveSurfaceCapture.EmitIfRequested(
-                wpos, wsize);
-        }
-#endif
     }
 
 #if SPHENE_DEV_BRIDGE

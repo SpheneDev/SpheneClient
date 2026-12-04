@@ -409,6 +409,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<ChatService>(),
                 s.GetRequiredService<ApiController>(),
                 s.GetRequiredService<PairManager>()));
+            collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.CommentsPresentationProvider(
+                s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.CommentsPresentationProvider>>(),
+                s.GetRequiredService<SpheneMediator>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.TransfersPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.TransfersPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
@@ -487,6 +490,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.HousingPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.PairRequestsPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.ChatPresentationProvider>(),
+                    s.GetRequiredService<Development.DevBridge.Presentation.Providers.CommentsPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.TransfersPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.CharacterDataPresentationProvider>(),
                     s.GetRequiredService<Development.DevBridge.Presentation.Providers.ModSharingPresentationProvider>(),

@@ -34,6 +34,15 @@ internal sealed class ReactionSummaryCache(Func<ReactionSetDto, Task<ReactionSum
         return entry;
     }
 
+    /// <summary>Side-effect-free read of the already-loaded summary - unlike
+    /// <see cref="Read"/> this never triggers a server fetch. Development
+    /// mirrors use it to observe exactly the state production rendering
+    /// already materialized without adding request load of their own.</summary>
+    public ReactionSummaryDto? Peek(ReactionTargetKind kind, long id)
+    {
+        lock (_gate) return _entries.TryGetValue((kind, id), out var entry) ? entry.Summary : null;
+    }
+
     public ReactionSummaryDto? Read(ReactionTargetKind kind, long id, string? owner, GroupData? group)
     {
         Entry entry;
