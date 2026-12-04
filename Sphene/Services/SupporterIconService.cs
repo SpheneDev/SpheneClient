@@ -22,6 +22,7 @@ public sealed class SupporterIconService : IDisposable
     {
         public IconLoadState State = IconLoadState.Loading;
         public SupporterAnimatedIcon? Icon;
+        public byte[]? SourceBytes;
     }
 
     private const int MaxIconDimension = 512;
@@ -67,6 +68,22 @@ public sealed class SupporterIconService : IDisposable
             _icons[iconId] = entry;
             _ = LoadIconAsync(iconId, entry);
             return null;
+        }
+    }
+
+    /// <summary>The exact source bytes the icon was loaded from (webp/gif/png),
+    /// or null while loading or when the fetch failed. Development-bridge only
+    /// consumer: transports byte-identical icon content to the workbench.</summary>
+    public bool TryGetIconSourceBytes(string? iconId, out byte[]? bytes)
+    {
+        bytes = null;
+        if (string.IsNullOrWhiteSpace(iconId)) return false;
+        lock (_iconsLock)
+        {
+            if (!_icons.TryGetValue(iconId, out var entry) || entry.SourceBytes is not { Length: > 0 })
+                return false;
+            bytes = entry.SourceBytes;
+            return true;
         }
     }
 
@@ -127,6 +144,7 @@ public sealed class SupporterIconService : IDisposable
                     return;
                 }
                 entry.Icon = icon;
+                entry.SourceBytes = bytes;
                 entry.State = icon == null ? IconLoadState.Failed : IconLoadState.Ready;
             }
             _logger.LogDebug("[SupporterIcons] Loaded {iconId}: {state} ({frames} frames)", iconId, entry.State, icon?.FrameCount ?? 0);
