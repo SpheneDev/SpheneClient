@@ -961,9 +961,15 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 {
                     if (string.IsNullOrEmpty(partText)) return;
                     if (!first) builder.AddText(" ");
-                    if (glowEnabled)
+                    // A colored part always carries its paired edge glow: the
+                    // game recolors names contextually (party/alliance/etc.)
+                    // and a bare UiForeground without the glow pair renders
+                    // broken in those states. Key 1 is the standard dark edge.
+                    var effectiveGlow = glowEnabled || partColorKey != 0;
+                    var effectiveKey = glowKey != 0 ? glowKey : (ushort)1;
+                    if (effectiveGlow)
                     {
-                        builder.AddUiGlow(glowKey).AddUiForeground(partText, partColorKey).AddUiGlowOff();
+                        builder.AddUiGlow(effectiveKey).AddUiForeground(partText, partColorKey).AddUiGlowOff();
                     }
                     else
                     {
@@ -1001,8 +1007,10 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 if (symbolEnabled)
                 {
                     var rightBuilder = new SeStringBuilder().AddText(" ");
-                    right = (symbolGlowEnabled
-                        ? rightBuilder.AddUiGlow(symbolGlowKey).AddUiForeground(symbol, symbolColorKey).AddUiGlowOff()
+                    var rightGlow = symbolGlowEnabled || symbolColorKey != 0;
+                    var rightGlowKey = symbolGlowKey != 0 ? symbolGlowKey : (ushort)1;
+                    right = (rightGlow
+                        ? rightBuilder.AddUiGlow(rightGlowKey).AddUiForeground(symbol, symbolColorKey).AddUiGlowOff()
                         : rightBuilder.AddUiForeground(symbol, symbolColorKey)).Build();
                 }
             }

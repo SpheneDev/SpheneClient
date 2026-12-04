@@ -1632,7 +1632,7 @@ public sealed class SupporterNameplateStudioUi
                     }
                     SpheneUI.AttachTooltip(i == 0
                         ? "No symbol · stage it on the preview."
-                        : $"{SymbolPresets[i]} · stage it on the preview.");
+                        : "Stage this symbol on the preview.");
                     if (i + 1 < SymbolPresets.Length)
                     {
                         ImGui.SameLine(0, SpheneUI.Metrics.Gap);
@@ -1656,11 +1656,29 @@ public sealed class SupporterNameplateStudioUi
                 using (ImRaii.Disabled(!supporter))
                 {
                     BeginSupporterRow("Colors");
-                    BeginSupporterSwatchCluster(2);
+                    // Inline cluster: the swatches sit right after the label
+                    // with micro captions, so the row reads as a sentence
+                    // instead of two dots lost at the far edge.
                     DrawSupporterColorKeyPicker("studioSymbolColor",
                         _draft?.ColorKey ?? cfg.SupporterColorKey,
-                        key => StageDraft(d => d.ColorKey = key), dockRight: false);
-                    ImGui.SameLine(0, SpheneUI.Metrics.Gap);
+                        key => StageDraft(d =>
+                        {
+                            d.ColorKey = key;
+                            // a fill color needs its paired edge glow - default
+                            // the standard dark edge unless the user already
+                            // picked one (glow can not be disabled any more,
+                            // so this fires only for legacy/fresh states)
+                            var glowOn = _draft?.SymbolGlowEnabled ?? cfg.SupporterSymbolGlowEnabled;
+                            if (key != 0 && !glowOn)
+                            {
+                                d.SymbolGlowEnabled = true;
+                                d.SymbolGlowKey = 1;
+                            }
+                        }), dockRight: false);
+                    ImGui.SameLine(0, SpheneUI.Metrics.Gap * 0.75f);
+                    ImGui.AlignTextToFramePadding();
+                    SpheneUI.Text.Colored("fill", ImGuiColors.DalamudGrey3);
+                    ImGui.SameLine(0, SpheneUI.Metrics.Gap * 2f);
                     DrawSupporterGlowKeyPicker("studioSymbolGlow",
                         _draft?.SymbolGlowEnabled ?? cfg.SupporterSymbolGlowEnabled,
                         _draft?.SymbolGlowKey ?? cfg.SupporterSymbolGlowKey,
@@ -1669,6 +1687,9 @@ public sealed class SupporterNameplateStudioUi
                             d.SymbolGlowEnabled = enabled;
                             d.SymbolGlowKey = key;
                         }), dockRight: false);
+                    ImGui.SameLine(0, SpheneUI.Metrics.Gap * 0.75f);
+                    ImGui.AlignTextToFramePadding();
+                    SpheneUI.Text.Colored("glow", ImGuiColors.DalamudGrey3);
                     SpheneUI.AttachTooltip("Text color and optional edge glow for the mark next to your name.");
 
                     BeginSupporterRow("Position");
@@ -1691,32 +1712,99 @@ public sealed class SupporterNameplateStudioUi
     private static (bool Hovered, bool Clicked) DrawSymbolChip(string id, string symbol,
         bool equipped, bool staged)
     {
+        // CompactUI ghost-button semantics: there is no button surface at
+        // all, ever - the glyph IS the control. The hit area hugs the glyph
+        // (its own width, standard frame height). Resting state is dimmed,
+        // hover brightens the glyph and lets it glow in accent, the equipped
+        // glyph glows persistently in accent, staged in luminous gold. The
+        // glow is the glyph redrawn in offset rings - the shine follows the
+        // silhouette, no shape beyond it.
         var scale = SpheneUI.Scale;
-        var size = new Vector2(ImGui.GetFrameHeight() + 4f * scale);
-        var min = ImGui.GetCursorScreenPos();
-        var clicked = ImGui.InvisibleButton(id, size);
-        var hovered = ImGui.IsItemHovered();
-        var drawList = ImGui.GetWindowDrawList();
-        DrawCellChrome(drawList, min, size, equipped, hovered, staged);
-        if (symbol.Length == 0)
+        var fontSize = ImGui.GetFontSize();
+        var glyphSize = fontSize * 1.5f;
+        var isBanGlyph = symbol.Length == 0;
+        var glyph = isBanGlyph ? FontAwesomeIcon.Ban.ToIconString() : symbol;
+        // FontAwesome glyphs fill the em square edge to edge while the unicode
+        // symbols carry internal padding - the same nominal size reads much
+        // bigger, so the ban glyph renders at a reduced optical size.
+        var emitSize = isBanGlyph ? glyphSize * 0.74f : glyphSize;
+        var scaleFactor = emitSize / MathF.Max(1f, fontSize);
+        float glyphW;
+        if (isBanGlyph)
         {
-            var glyph = FontAwesomeIcon.Ban.ToIconString();
+            // the ban glyph lives in the icon font - measure it there, the
+            // default font neither has the glyph nor its width
             using (SpheneUI.IconFont.Push())
             {
-                var gw = ImGui.CalcTextSize(glyph).X;
-                var gh = ImGui.GetTextLineHeight();
-                drawList.AddText(new Vector2(min.X + (size.X - gw) * 0.5f,
-                        min.Y + (size.Y - gh) * 0.5f),
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted), glyph);
+                glyphW = ImGui.CalcTextSize(glyph).X * scaleFactor;
             }
         }
         else
         {
-            var textW = ImGui.CalcTextSize(symbol).X;
-            var textH = ImGui.GetTextLineHeight();
-            drawList.AddText(new Vector2(min.X + (size.X - textW) * 0.5f,
-                    min.Y + (size.Y - textH) * 0.5f),
-                ImGui.GetColorU32(ImGuiCol.Text), symbol);
+            glyphW = ImGui.CalcTextSize(glyph).X * scaleFactor;
+        }
+
+        var size = new Vector2(glyphW + 2f * scale, ImGui.GetFrameHeight());
+        var clicked = ImGui.InvisibleButton(id, size);
+        var hovered = ImGui.IsItemHovered();
+        var min = ImGui.GetItemRectMin();
+        var drawList = ImGui.GetWindowDrawList();
+
+        var accent = SpheneUI.Colors.Accent;
+        var gold = SpheneUI.Palette.LuminousGold;
+        var glowing = equipped || staged;
+        var glowTone = equipped ? accent : staged ? gold : accent;
+        var tint = equipped
+            ? accent
+            : staged
+                ? gold
+                : hovered
+                    ? SpheneUI.Colors.TextPrimary
+                    : SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.TextMuted, 0.55f);
+        var center = min + size * 0.5f;
+
+        void EmitGlyph(Vector2 offset, Vector4 color)
+        {
+            var textW = glyphW;
+            var textH = ImGui.GetTextLineHeight() * scaleFactor;
+            drawList.AddText(ImGui.GetFont(), emitSize,
+                center - new Vector2(textW, textH) * 0.5f + offset,
+                SpheneUI.ColorUtils.ToU32(color), glyph);
+        }
+
+        void Emit()
+        {
+            // glow: equipped/staged shine persistently, hover lights the
+            // glyph up the way CompactUI ghost buttons do
+            var intensity = glowing ? 1f : hovered ? 0.55f : 0f;
+            if (intensity > 0.01f)
+            {
+                var spread = MathF.Max(1f, scale);
+                for (var ring = 2; ring >= 1; ring--)
+                {
+                    var ringAlpha = (ring == 2 ? 0.10f : 0.22f) * intensity;
+                    var ringRadius = spread * ring;
+                    for (var d = 0; d < 8; d++)
+                    {
+                        var angle = d * MathF.PI / 4f;
+                        EmitGlyph(new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * ringRadius,
+                            SpheneUI.ColorUtils.WithAlpha(glowTone, ringAlpha));
+                    }
+                }
+            }
+            EmitGlyph(Vector2.Zero, tint);
+        }
+
+        if (isBanGlyph)
+        {
+            using (SpheneUI.IconFont.Push())
+            {
+                Emit();
+            }
+        }
+        else
+        {
+            Emit();
         }
         return (hovered, clicked);
     }
@@ -1760,7 +1848,16 @@ public sealed class SupporterNameplateStudioUi
                         ImGui.SameLine(0, SpheneUI.Metrics.Gap);
                         DrawSupporterColorKeyPicker("studioLabelColor",
                             _draft?.LabelColorKey ?? cfg.SupporterLabelColorKey,
-                            key => StageDraft(d => d.LabelColorKey = key), dockRight: false);
+                            key => StageDraft(d =>
+                            {
+                                d.LabelColorKey = key;
+                                var glowOn = _draft?.LabelGlowEnabled ?? cfg.SupporterLabelGlowEnabled;
+                                if (key != 0 && !glowOn)
+                                {
+                                    d.LabelGlowEnabled = true;
+                                    d.LabelGlowKey = 1;
+                                }
+                            }), dockRight: false);
                         ImGui.SameLine(0, SpheneUI.Metrics.Gap);
                         DrawSupporterGlowKeyPicker("studioLabelGlow",
                             _draft?.LabelGlowEnabled ?? cfg.SupporterLabelGlowEnabled,
@@ -2204,22 +2301,22 @@ public sealed class SupporterNameplateStudioUi
             SpheneUI.Controls.DockToRightEdge(swatchSize);
         }
 
-        var clicked = enabled
-            ? SpheneUI.Controls.FrameSwatch(popupId + "_btn", ResolveUiGlowColor(colorKey))
-            : SpheneUI.Controls.GlyphSwatch(popupId + "_btn", "-", swatchSize);
+        // Glow is never "none": a foreground color without its paired edge
+        // glow breaks when the game recolors names contextually. Legacy
+        // configs with the glow disabled display and apply the standard
+        // dark edge (key 1) until the user picks another.
+        var effectiveKey = enabled && colorKey != 0 ? colorKey : (ushort)1;
+        var clicked = SpheneUI.Controls.FrameSwatch(popupId + "_btn", ResolveUiGlowColor(effectiveKey));
         if (clicked)
         {
             ImGui.OpenPopup(popupId);
         }
-        SpheneUI.AttachTooltip(enabled
-            ? $"Game UI glow color (key {colorKey}). Click to change or disable."
-            : "Edge glow color disabled. Click to pick a color.");
+        SpheneUI.AttachTooltip($"Game UI glow color (key {effectiveKey}). Click to change.");
 
         if (SpheneUI.Popups.BeginStyled(popupId))
         {
             DrawSupporterPaletteCells(SortedUiGlowKeys(), ResolveUiGlowColor,
-                colorKey, enabled, key => apply(true, key), frame: true,
-                applyNone: () => apply(false, colorKey));
+                effectiveKey, true, key => apply(true, key), frame: true);
             SpheneUI.Popups.EndStyled();
         }
     }
