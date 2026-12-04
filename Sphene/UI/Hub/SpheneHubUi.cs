@@ -579,6 +579,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         PersistOpenState(true);
     }
 
+#if SPHENE_DEV_BRIDGE
+    /// <summary>Dev-bridge restore entry: programmatic open state that must not
+    /// overwrite the user's remembered preference - restoration replays state,
+    /// it is not a fresh user intent.</summary>
+    internal void DevSetOpenWithoutPersist(bool open) => SetOpenWithoutPersist(open);
+#endif
+
     private void SetOpenWithoutPersist(bool open)
     {
         // Programmatic transitions (disconnect, GPose) must not overwrite the
@@ -1204,7 +1211,18 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
 #endif
 
-#if SPHENE_UI_WORKBENCH
+#if SPHENE_UI_WORKBENCH || SPHENE_DEV_BRIDGE
+    /// <summary>Dev-bridge restore entry point - identical navigation shape;
+    /// separate name so call sites read as what they are.</summary>
+    internal void DevApplyNavigationForRestore(string pageName, int? subPage,
+        string? groupGid, Pair? friend, string? housingKey, string? releaseVersion,
+        long? announcementId, bool announcementEdit, string? communitySectionName,
+        long? communityItemId, long? chroniclePostId, string? publicUid,
+        bool openDiscussion)
+        => DevApplyWorkbenchNavigation(pageName, subPage, groupGid, friend, housingKey,
+            releaseVersion, announcementId, announcementEdit, communitySectionName,
+            communityItemId, chroniclePostId, publicUid, openDiscussion);
+
     /// <summary>Workbench live mirror entry point - applies the same hub
     /// location shape the production navigation uses instead of mutating
     /// page fields directly.</summary>

@@ -196,6 +196,9 @@ public class SphenePlugin : MediatorSubscriberBase, IHostedService
             _runtimeServiceScope?.Dispose();
             _runtimeServiceScope = _serviceScopeFactory.CreateScope();
             _runtimeServiceScope.ServiceProvider.GetRequiredService<UiService>();
+#if SPHENE_DEV_BRIDGE
+            _runtimeServiceScope.ServiceProvider.GetRequiredService<Development.DevBridge.DevBridgeUiStateRestoreService>();
+#endif
             _runtimeServiceScope.ServiceProvider.GetRequiredService<CommandManagerService>();
             var apiController = _runtimeServiceScope.ServiceProvider.GetRequiredService<ApiController>();
             if (!_SpheneConfigService.Current.HasValidSetup() || !_serverConfigurationManager.HasValidConfig())

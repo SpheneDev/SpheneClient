@@ -366,7 +366,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.UiSettingsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
                 s.GetRequiredService<SpheneConfigService>(),
-                s.GetRequiredService<ServerConfigurationManager>()));
+                s.GetRequiredService<ServerConfigurationManager>(),
+                s.GetRequiredService<Services.SupporterNameplateService>(),
+                s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.PluginsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.PluginsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
@@ -468,7 +470,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.FontsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),
                 s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
-                _pluginInterface.UiBuilder.FontAtlas));
+                _pluginInterface.UiBuilder.FontAtlas,
+                s.GetRequiredService<Dalamud.Plugin.IDalamudPluginInterface>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.WindowInteractionPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.WindowInteractionPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>()));
@@ -800,6 +803,15 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<ServerConfigurationManager>(),
                 _pluginInterface.ConfigDirectory.FullName));
             
+#if SPHENE_DEV_BRIDGE
+            collection.AddScoped(s => new Development.DevBridge.DevBridgeUiStateRestoreService(
+                s.GetRequiredService<ILogger<Development.DevBridge.DevBridgeUiStateRestoreService>>(),
+                _pluginInterface,
+                s.GetServices<WindowMediatorSubscriberBase>(),
+                s.GetRequiredService<PairManager>(),
+                s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<Dalamud.Plugin.Services.IFramework>()));
+#endif
             collection.AddScoped((s) => new UiService(s.GetRequiredService<ILogger<UiService>>(), _pluginInterface.UiBuilder, s.GetRequiredService<SpheneConfigService>(),
                 s.GetRequiredService<WindowSystem>(), s.GetServices<WindowMediatorSubscriberBase>(),
                 s.GetRequiredService<UiFactory>(),

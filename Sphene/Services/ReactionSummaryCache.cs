@@ -43,6 +43,21 @@ internal sealed class ReactionSummaryCache(Func<ReactionSetDto, Task<ReactionSum
         lock (_gate) return _entries.TryGetValue((kind, id), out var entry) ? entry.Summary : null;
     }
 
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+    /// <summary>Development mirror seed - installs a summary production
+    /// already materialized so workbench rendering reads identical state.
+    /// Never triggers a fetch and never runs in production builds.</summary>
+    public void DevSeedSummary(ReactionTargetKind kind, long id, ReactionSummaryDto summary)
+    {
+        lock (_gate)
+        {
+            var entry = Get(kind, id);
+            entry.Summary = summary;
+            entry.NextRead = clock.GetUtcNow().AddMinutes(10);
+        }
+    }
+#endif
+
     public ReactionSummaryDto? Read(ReactionTargetKind kind, long id, string? owner, GroupData? group)
     {
         Entry entry;

@@ -2349,10 +2349,22 @@ public sealed class SupporterNameplateStudioUi
         => new(((c >> 24) & 0xFF) / 255f, ((c >> 16) & 0xFF) / 255f,
             ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f);
 
+    /// <summary>Development-workbench override table for game-data-backed color
+    /// resolution. Production never populates it - the workbench seeds resolved
+    /// RGBA values transported from the live client because the game UIColor
+    /// sheets backing UIForeground/UIGlow payloads do not exist there.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, uint> DevUiForegroundColorOverrides = new();
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, uint> DevUiGlowColorOverrides = new();
+
     private static Vector4 ResolveUiForegroundColor(ushort colorKey)
     {
         try
         {
+            if (DevUiForegroundColorOverrides.TryGetValue(colorKey, out var overridden))
+            {
+                return new Vector4(((overridden >> 24) & 0xFF) / 255f,
+                    ((overridden >> 16) & 0xFF) / 255f, ((overridden >> 8) & 0xFF) / 255f, 1f);
+            }
             var rgba = new UIForegroundPayload(colorKey).RGBA;
             return new Vector4(((rgba >> 24) & 0xFF) / 255f,
                 ((rgba >> 16) & 0xFF) / 255f, ((rgba >> 8) & 0xFF) / 255f, 1f);
@@ -2367,6 +2379,11 @@ public sealed class SupporterNameplateStudioUi
     {
         try
         {
+            if (DevUiGlowColorOverrides.TryGetValue(colorKey, out var overriddenGlow))
+            {
+                return new Vector4(((overriddenGlow >> 24) & 0xFF) / 255f,
+                    ((overriddenGlow >> 16) & 0xFF) / 255f, ((overriddenGlow >> 8) & 0xFF) / 255f, 1f);
+            }
             var rgba = new UIGlowPayload(colorKey).RGBA;
             return new Vector4(((rgba >> 24) & 0xFF) / 255f,
                 ((rgba >> 16) & 0xFF) / 255f, ((rgba >> 8) & 0xFF) / 255f, 1f);
