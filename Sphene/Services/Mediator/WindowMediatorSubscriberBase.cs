@@ -147,9 +147,12 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     /// </summary>
     private SpheneUI.DensityProfile _resolvedDensity = SpheneUI.DensityProfile.Compact;
 
+#if SPHENE_DEV_BRIDGE
     private Vector2 _liveCapturePos;
     private Vector2 _liveCaptureSize;
     private ImDrawListPtr _liveCaptureDrawList;
+    private float _liveCaptureCornerRounding;
+#endif
 
     public override void PreDraw()
     {
@@ -183,7 +186,9 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
         // is only fully ordered into the window's command stream once the
         // window end merged it - emitting inside Draw() placed the copy before
         // child-region pixels (nav entries, scroll-area rows) existed.
+#if SPHENE_DEV_BRIDGE
         EmitLiveSurfaceCaptureIfRequested();
+#endif
         if (UseSpheneChrome)
         {
             ImGui.PopStyleColor(3);
@@ -199,28 +204,46 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
             // Window-scope values are only valid between Begin and End - the
             // post-End capture emission must use copies taken inside the
             // scope. Draw() is the earliest guaranteed in-scope override.
+#if SPHENE_DEV_BRIDGE
             _liveCapturePos = ImGui.GetWindowPos();
             _liveCaptureSize = ImGui.GetWindowSize();
             _liveCaptureDrawList = ImGui.GetWindowDrawList();
+#endif
             // A throw mid-surface would otherwise strand the split depth for
             // the rest of the session - every card after would draw chrome-less.
             SpheneUI.Layout.ChannelSplitReset();
             if (AppliesOwnThemeScope)
             {
+#if SPHENE_DEV_BRIDGE
+                // Own-scope windows (CompactUI) pushed their theme in PreDraw,
+                // so the style already carries the window-family rounding here.
+                _liveCaptureCornerRounding = DevCaptureCornerRounding();
+#endif
                 _performanceCollectorService.LogPerformance(this, $"Draw", DrawInternal);
-                return;
             }
-            using var themeScope = SpheneUI.Theme.WindowScope();
-            using var densityScope = SpheneUI.Density.AutoWindowScope(out _resolvedDensity);
-            // Blur is part of the chrome look - windows that opt out of the
-            // chrome (overlay hosts like PopupHandler, the draggable icon)
-            // must not get a ghost blur rect either.
-            if (UseSpheneChrome)
+            else
             {
-                SpheneUI.Chrome.ThemedWindowBlur();
+                using var themeScope = SpheneUI.Theme.WindowScope();
+                using var densityScope = SpheneUI.Density.AutoWindowScope(out _resolvedDensity);
+#if SPHENE_DEV_BRIDGE
+                // The silhouette radius is only defined inside the pushed theme
+                // scope - the capture emits from PostDraw after the scope popped,
+                // so the value is copied here exactly like position and size.
+                _liveCaptureCornerRounding = DevCaptureCornerRounding();
+#endif
+                // Blur is part of the chrome look - windows that opt out of the
+                // chrome (overlay hosts like PopupHandler, the draggable icon)
+                // must not get a ghost blur rect either.
+                if (UseSpheneChrome)
+                {
+                    SpheneUI.Chrome.ThemedWindowBlur();
+                }
+                _performanceCollectorService.LogPerformance(this, $"Draw",
+                    UseSpheneChrome ? DrawWithChrome : DrawInternal);
             }
-            _performanceCollectorService.LogPerformance(this, $"Draw",
-                UseSpheneChrome ? DrawWithChrome : DrawInternal);
+#if SPHENE_DEV_BRIDGE
+            EmitCaptureSentinelIfPending();
+#endif
         }
         catch (Exception ex)
         {
@@ -279,9 +302,84 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
         DrawInternal();
     }
 
+#if SPHENE_DEV_BRIDGE
+    private ImDrawListPtr _liveCaptureSentinelDrawList;
+    private bool _liveCaptureSentinelValid;
+#endif
+
+    // Child windows rasterize from their own draw lists, which the frame draw
+    // data orders after the parent window list in BeginOrderWithinParent
+    // order. A sentinel child begun after all content therefore has the LAST
+    // draw list of the whole window subtree: a capture callback appended to it
+    // executes after every row, nav entry and scroll-area child of this
+    // window already rasterized, but still before any window above it in
+    // z-order paints - complete content AND occlusion immunity. The sentinel
+    // is only created while a capture request is pending, so normal frames
+    // pay nothing.
+#if SPHENE_DEV_BRIDGE
+    /// <summary>Effective corner radius of the window silhouette in logical
+    /// units, read inside the active theme scope. Windows whose outermost
+    /// painted silhouette deviates from the raw style value (CompactUI clamps
+    /// its edge-to-edge backdrop fill) override this to report the true edge.</summary>
+    protected virtual float DevCaptureCornerRounding()
+        => ImGui.GetStyle().WindowRounding;
+
+    // Capture logging is transition-based: the sentinel state is stable across
+    // frames within one pending request, so per-frame lines would only flood
+    // the log bridge. State resets when no request is pending.
+    private int _captureSentinelLogState;
+
+    private void EmitCaptureSentinelIfPending()
+    {
+        _liveCaptureSentinelDrawList = default;
+        _liveCaptureSentinelValid = false;
+        if (!Development.DevBridge.Reference.DevBridgeLiveSurfaceCapture.HasPendingFor(
+                GetType().Name, WindowName))
+        {
+            _captureSentinelLogState = 0;
+            return;
+        }
+        const ImGuiWindowFlags sentinelFlags = ImGuiWindowFlags.NoInputs
+            | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar
+            | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoNav
+            | ImGuiWindowFlags.NoDecoration;
+        // The end-of-content cursor sits below the visible window bottom for
+        // any scrollable window - a child begun there is fully clipped, gets
+        // marked hidden in Begin() and never enters the frame draw data
+        // (IsWindowActiveAndVisible filter in AddWindowToDrawData). The
+        // sentinel exists purely for draw-order, so pin it to the window's
+        // top-left interior instead: always inside the parent clip rect, and
+        // smaller than any real content extent so CursorMaxPos cannot grow.
+        ImGui.SetCursorScreenPos(ImGui.GetWindowPos() + new Vector2(2f, 2f));
+        if (ImGui.BeginChild("##livecapture-sentinel", new Vector2(4f, 4f), false, sentinelFlags))
+        {
+            _liveCaptureSentinelDrawList = ImGui.GetWindowDrawList();
+            // ImDrawList::AddCallback dereferences the last command even when
+            // the list is empty - a primitive keeps the command buffer valid.
+            // Negative coordinates rasterize outside the viewport, so nothing
+            // ever reaches the frame or the captured pixels.
+            _liveCaptureSentinelDrawList.AddRectFilled(
+                new Vector2(-32f, -32f), new Vector2(-31f, -31f), 0xFF000000);
+            _liveCaptureSentinelValid = true;
+            if (_captureSentinelLogState != 1)
+            {
+                _captureSentinelLogState = 1;
+                _logger.LogDebug("capture-sentinel: begun ok for {name}", WindowName);
+            }
+        }
+        else
+        {
+            if (_captureSentinelLogState != 2)
+            {
+                _captureSentinelLogState = 2;
+                _logger.LogDebug("capture-sentinel: BeginChild returned false for {name}", WindowName);
+            }
+        }
+        ImGui.EndChild();
+    }
+
     private void EmitLiveSurfaceCaptureIfRequested()
     {
-#if SPHENE_DEV_BRIDGE
         if (!IsOpen) return;
         var windowPos = _liveCapturePos;
         var windowSize = _liveCaptureSize;
@@ -292,10 +390,25 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
         // replace a good capture with garbage.
         if (ChromeCollapsible && SpheneUI.Chrome.CollapseAmount(ChromeId) > 0.001f) return;
         if (windowSize.X < 20f || windowSize.Y < 20f) return;
+        if (Development.DevBridge.Reference.DevBridgeLiveSurfaceCapture.HasPendingFor(
+                GetType().Name, WindowName))
+        {
+            // Without a valid sentinel the only alternatives are capture positions
+            // that are worse than no capture at all: the parent window draw list
+            // fires before child content (rows) rasterizes and the foreground
+            // list is occlusion-vulnerable - either result can overwrite a good
+            // stored reference. Leave the request pending instead; the capture
+            // service retries on later frames.
+            if (!_liveCaptureSentinelValid) return;
+            _logger.LogDebug("capture-emit: {name} pos={pos} size={size}",
+                WindowName, windowPos, windowSize);
+        }
         Development.DevBridge.Reference.DevBridgeLiveSurfaceCapture.EmitIfRequested(
-            GetType().Name, WindowName, windowPos, windowSize, ImGui.GetForegroundDrawList());
-#endif
+            GetType().Name, WindowName, windowPos, windowSize,
+            _liveCaptureSentinelValid ? _liveCaptureSentinelDrawList : _liveCaptureDrawList,
+            _liveCaptureCornerRounding);
     }
+#endif
 
     protected abstract void DrawInternal();
 

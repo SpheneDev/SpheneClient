@@ -774,6 +774,13 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 
 #if SPHENE_DEV_BRIDGE
+    /// The arcane backdrop fill paints edge to edge with its radius clamped
+    /// to 12*Scale, so the outer silhouette can never exceed that clamp even
+    /// when the user rounding sits higher - the tighter of the two arcs owns
+    /// the window corners.
+    protected override float DevCaptureCornerRounding()
+        => MathF.Min(ImGui.GetStyle().WindowRounding, 12f * SpheneUI.Scale);
+
     /// Groups the owner toggled into gid display - only "on" entries carry
     /// visual meaning, so the transport set is the true subset, sorted for
     /// stable change detection.</summary>
