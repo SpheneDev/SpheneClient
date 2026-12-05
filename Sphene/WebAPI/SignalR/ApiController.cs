@@ -739,6 +739,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
 
         OnAnnouncementPublished((dto) => _ = Client_AnnouncementPublished(dto));
         OnAnnouncementsChanged(() => _ = Client_AnnouncementsChanged());
+        OnAdminSupportReportCreated((dto) => _ = Client_AdminSupportReportCreated(dto));
         OnCommunityChanged((dto) => _ = Client_CommunityChanged(dto));
         OnUserReactionChanged((dto) => _ = Client_UserReactionChanged(dto));
         OnUserNotification((dto) => _ = Client_UserNotification(dto));
@@ -803,6 +804,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         _spheneHub.Remove(nameof(Client_GposeLobbyPushWorldData));
         _spheneHub.Remove(nameof(Client_AnnouncementPublished));
         _spheneHub.Remove(nameof(Client_AnnouncementsChanged));
+        _spheneHub.Remove(nameof(Client_AdminSupportReportCreated));
         _spheneHub.Remove(nameof(Client_CommunityChanged));
         _spheneHub.Remove(nameof(Client_UserNotification));
     }

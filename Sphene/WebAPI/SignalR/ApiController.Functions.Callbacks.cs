@@ -2,6 +2,7 @@ using Sphene.API.Data;
 using Sphene.API.Data.Enum;
 using Sphene.API.Dto;
 using Sphene.API.Dto.Announcement;
+using Sphene.API.Dto.Support;
 using Sphene.API.Dto.CharaData;
 using Sphene.API.Dto.Group;
 using Sphene.API.Dto.User;
@@ -657,6 +658,21 @@ public partial class ApiController
     {
         if (_initialized) return;
         _spheneHub!.On(nameof(Client_AnnouncementsChanged), act);
+    }
+
+
+    /// <summary>Admin-only queue notice · metadata only, never payload or reporter identity.</summary>
+    public Task Client_AdminSupportReportCreated(SupportReportSummaryDto dto)
+    {
+        Logger.LogDebug("Support report created: {reference}", dto.ReferenceCode);
+        ExecuteSafely(() => Mediator.Publish(new AdminSupportReportCreatedMessage(dto)));
+        return Task.CompletedTask;
+    }
+
+    public void OnAdminSupportReportCreated(Action<SupportReportSummaryDto> act)
+    {
+        if (_initialized) return;
+        _spheneHub!.On(nameof(Client_AdminSupportReportCreated), act);
     }
 
     /// <summary>A reaction changed on profile-owned content · surfaces patch

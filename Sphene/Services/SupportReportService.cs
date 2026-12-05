@@ -1,0 +1,301 @@
+using Dalamud.Plugin;
+using Microsoft.Extensions.Logging;
+using Sphene.API.Dto.Support;
+using Sphene.PlayerData.Pairs;
+using Sphene.SpheneConfiguration;
+using Sphene.UI.Panels;
+using Sphene.WebAPI;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Sphene.Services;
+
+/// <summary>
+/// Builds and submits the user-initiated support diagnostics package. Capture
+/// is always explicit, bounded, gzip-compressed and privacy-redacted before it
+/// leaves the client; the server stores the resulting package opaque.
+/// </summary>
+public sealed partial class SupportReportService : ISupportReportSubmitter
+{
+    public const int FormatVersion = 1;
+    private const int MaxDebugEvents = 1000;
+    private const int MaxDebugJsonBytes = 512 * 1024;
+    private const int MaxTraceFiles = 2;
+    private const int MaxTraceTailBytesPerFile = 128 * 1024;
+    private const int MaxUncompressedBytes = 2 * 1024 * 1024;
+    private const int MaxCompressedBytes = 768 * 1024;
+    private const int MaxUserNoteLength = 1000;
+    private const int MaxExactIdentityReplacements = 350;
+
+    private readonly ILogger<SupportReportService> _logger;
+    private readonly ApiController _apiController;
+    private readonly PairManager _pairManager;
+    private readonly SpheneConfigService _configService;
+    private readonly ServerConfigService _serverConfigService;
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly StatusDebugUi _statusDebugUi;
+
+    public SupportReportService(
+        ILogger<SupportReportService> logger,
+        ApiController apiController,
+        PairManager pairManager,
+        SpheneConfigService configService,
+        ServerConfigService serverConfigService,
+        IDalamudPluginInterface pluginInterface,
+        StatusDebugUi statusDebugUi)
+    {
+        _logger = logger;
+        _apiController = apiController;
+        _pairManager = pairManager;
+        _configService = configService;
+        _serverConfigService = serverConfigService;
+        _pluginInterface = pluginInterface;
+        _statusDebugUi = statusDebugUi;
+    }
+
+    public async Task<SupportReportSubmitResultDto> SubmitAsync(string? userNote, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (!_apiController.IsConnected)
+            {
+                return new(false, "not-connected", null, null);
+            }
+            if (!_apiController.ServerInfo.SupportReportsEnabled)
+            {
+                return new(false, "support-reports-unavailable-on-this-server", null, null);
+            }
+
+            var package = await Task.Run(() => BuildPackage(userNote, cancellationToken), cancellationToken).ConfigureAwait(false);
+            var uncompressed = Encoding.UTF8.GetBytes(package);
+            if (uncompressed.Length > MaxUncompressedBytes)
+            {
+                return new(false, "report-too-large", null, null);
+            }
+
+            var compressed = Compress(uncompressed);
+            if (compressed.Length > MaxCompressedBytes)
+            {
+                return new(false, "compressed-report-too-large", null, null);
+            }
+
+            var note = string.IsNullOrWhiteSpace(userNote) ? null : userNote.Trim();
+            if (note?.Length > MaxUserNoteLength) note = note[..MaxUserNoteLength];
+            var dto = new SupportReportSubmitDto(
+                FormatVersion,
+                "gzip",
+                compressed,
+                Convert.ToHexString(SHA256.HashData(compressed)),
+                uncompressed.Length,
+                DateTime.UtcNow,
+                ClientVersion(),
+                note);
+            return await _apiController.UserSubmitSupportReport(dto).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return new(false, "cancelled", null, null);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Support report submission failed");
+            return new(false, ex.GetType().Name, null, null);
+        }
+    }
+
+    private string BuildPackage(string? userNote, CancellationToken cancellationToken)
+    {
+        var sanitizer = CreateSanitizer();
+        var generatedAt = DateTimeOffset.UtcNow;
+        var debugJson = sanitizer(_statusDebugUi.BuildSupportDebugReportJson(MaxDebugEvents, MaxDebugJsonBytes));
+        var debugEvents = JsonNode.Parse(debugJson);
+        var traceFiles = ReadTraceLogTails(sanitizer, cancellationToken);
+        var note = string.IsNullOrWhiteSpace(userNote) ? null : sanitizer(userNote.Trim());
+        if (note?.Length > MaxUserNoteLength) note = note[..MaxUserNoteLength];
+
+        var payload = new
+        {
+            FormatVersion,
+            GeneratedAtUtc = generatedAt,
+            Client = new
+            {
+                Version = ClientVersion(),
+                PluginInternalName = _pluginInterface.InternalName,
+                Server = _apiController.ServerInfo.ShardName,
+                Connected = _apiController.IsConnected,
+                Os = Environment.OSVersion.VersionString,
+                Is64BitProcess = Environment.Is64BitProcess,
+            },
+            Capture = new
+            {
+                DebugEventsIncluded = true,
+                DebugMinimumLevel = "Debug",
+                ApplyDetailsIncluded = true,
+                IndependentOfInteractiveLogFilters = true,
+                TraceTailFiles = traceFiles.Count,
+                MaxTraceTailBytesPerFile,
+                Privacy = "Known account, pair, character, credential, token and local-user-path identifiers were pseudonymized or redacted client-side before upload.",
+            },
+            Configuration = new
+            {
+                LogLevel = _configService.Current.LogLevel.ToString(),
+                LogPerformance = _configService.Current.LogPerformance,
+                ParallelDownloads = _configService.Current.ParallelDownloads,
+                DownloadSpeedLimitInBytes = _configService.Current.DownloadSpeedLimitInBytes,
+                UseAlternativeFileUpload = _configService.Current.UseAlternativeFileUpload,
+                UseCompactor = _configService.Current.UseCompactor,
+                FileScanPaused = _configService.Current.FileScanPaused,
+                UseSpheneCdnDirectDownloads = _configService.Current.UseSpheneCdnDirectDownloads,
+            },
+            UserNote = note,
+            DebugEvents = debugEvents,
+            TraceLogTails = traceFiles,
+        };
+        return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    private List<object> ReadTraceLogTails(Func<string, string> sanitizer, CancellationToken cancellationToken)
+    {
+        var result = new List<object>();
+        try
+        {
+            var directory = Path.Combine(_pluginInterface.ConfigDirectory.FullName, "tracelog");
+            if (!Directory.Exists(directory)) return result;
+            var files = new DirectoryInfo(directory).EnumerateFiles("sphene-trace-*.log")
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .ThenByDescending(f => f.Name, StringComparer.Ordinal)
+                .Take(MaxTraceFiles);
+            foreach (var file in files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var tail = ReadFileTail(file.FullName, MaxTraceTailBytesPerFile);
+                result.Add(new
+                {
+                    file.Name,
+                    file.Length,
+                    file.LastWriteTimeUtc,
+                    TailBytes = Encoding.UTF8.GetByteCount(tail),
+                    Text = sanitizer(tail),
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Support report trace-log capture failed");
+            result.Add(new { Name = "trace-capture-error", Length = 0L, LastWriteTimeUtc = DateTimeOffset.MinValue, TailBytes = 0, Text = ex.GetType().Name });
+        }
+        return result;
+    }
+
+    private static string ReadFileTail(string path, int maxBytes)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var offset = Math.Max(0, stream.Length - maxBytes);
+        stream.Seek(offset, SeekOrigin.Begin);
+        var buffer = new byte[stream.Length - offset];
+        var read = 0;
+        while (read < buffer.Length)
+        {
+            var count = stream.Read(buffer, read, buffer.Length - read);
+            if (count == 0) break;
+            read += count;
+        }
+        var text = Encoding.UTF8.GetString(buffer, 0, read);
+        if (offset > 0)
+        {
+            var firstNewline = text.IndexOf('\n', StringComparison.Ordinal);
+            if (firstNewline >= 0 && firstNewline + 1 < text.Length) text = text[(firstNewline + 1)..];
+        }
+        return text;
+    }
+
+    private Func<string, string> CreateSanitizer()
+    {
+        var replacements = new List<(string Value, string Replacement)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var salt = RandomNumberGenerator.GetBytes(8);
+
+        void Add(string? value, string kind)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var trimmed = value.Trim();
+            var minimum = string.Equals(kind, "uid", StringComparison.Ordinal) ? 6 : 4;
+            if (trimmed.Length < minimum || !seen.Add(trimmed)) return;
+            var pseudonym = kind + "-" + Convert.ToHexString(SHA256.HashData([..salt, ..Encoding.UTF8.GetBytes(trimmed)]), 0, 5).ToLowerInvariant();
+            replacements.Add((trimmed, "[" + pseudonym + "]"));
+        }
+
+        Add(_apiController.UID, "uid");
+        Add(_apiController.OwnAlias, "alias");
+        Add(_apiController.OwnDisplayName, "name");
+        foreach (var pair in _pairManager.DirectPairs.Take(MaxExactIdentityReplacements / 2))
+        {
+            Add(pair.UserData.UID, "uid");
+            Add(pair.UserData.Alias, "alias");
+            Add(pair.UserData.DisplayName, "name");
+            Add(pair.PlayerName, "character");
+        }
+
+        foreach (var server in _serverConfigService.Current.ServerStorage)
+        {
+            foreach (var auth in server.Authentications)
+            {
+                Add(auth.UID, "uid");
+                Add(auth.CharacterName, "character");
+            }
+            foreach (var key in server.SecretKeys.Values)
+            {
+                Add(key.Key, "secret");
+            }
+            Add(server.OAuthToken, "token");
+        }
+
+        var ordered = replacements
+            .OrderByDescending(r => r.Value.Length)
+            .Take(MaxExactIdentityReplacements)
+            .ToArray();
+        return input =>
+        {
+            if (string.IsNullOrEmpty(input)) return input;
+            var text = input;
+            foreach (var (value, replacement) in ordered)
+            {
+                text = Regex.Replace(text, Regex.Escape(value), replacement, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
+            }
+            text = JwtTokenRegex().Replace(text, "[redacted-jwt]");
+            text = BearerTokenRegex().Replace(text, "Bearer [redacted]");
+            text = SecretAssignmentRegex().Replace(text, m => m.Groups["key"].Value + m.Groups["sep"].Value + "[redacted]");
+            text = WindowsUserPathRegex().Replace(text, @"C:\Users\[user]");
+            text = PosixUserPathRegex().Replace(text, m => m.Value.StartsWith("/home/", StringComparison.Ordinal) ? "/home/[user]" : "/Users/[user]");
+            return text;
+        };
+    }
+
+    private static byte[] Compress(byte[] bytes)
+    {
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            gzip.Write(bytes, 0, bytes.Length);
+        }
+        return output.ToArray();
+    }
+
+    private static string ClientVersion()
+        => typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "unknown";
+
+    [GeneratedRegex(@"[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, 100)]
+    private static partial Regex JwtTokenRegex();
+    [GeneratedRegex(@"Bearer\s+[A-Za-z0-9._~+/=-]{12,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, 100)]
+    private static partial Regex BearerTokenRegex();
+    [GeneratedRegex(@"(?i)\b(?<key>secret|token|password|jwt|apikey|api[-_ ]?key|session|pairing)(?<sep>\s*[:=]\s*)([^\s,;&\\]+)", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, 100)]
+    private static partial Regex SecretAssignmentRegex();
+    [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\\s]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, 100)]
+    private static partial Regex WindowsUserPathRegex();
+    [GeneratedRegex(@"/(?:home|Users)/[^/\s:]+", RegexOptions.CultureInvariant, 100)]
+    private static partial Regex PosixUserPathRegex();
+}

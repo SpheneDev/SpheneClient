@@ -332,6 +332,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(s => new Services.WorkbenchCapture.WorkbenchCaptureService(_pluginInterface, _clientState));
 #if SPHENE_DEV_BRIDGE
             collection.AddSingleton(s => new Development.DevBridge.Presentation.DevBridgePresentationMediaService());
+            collection.AddSingleton<Development.DevBridge.Presentation.ISupportReportForwarder>(s => s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>());
             collection.AddSingleton<Development.DevBridge.Reference.ProductionCompactUiReferenceRenderer>();
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.ServerConnectionPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.ServerConnectionPresentationProvider>>(),
@@ -690,7 +691,12 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<WindowMediatorSubscriberBase, EventViewerUI>();
             collection.AddScoped<CharaDataHubUi>();
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<CharaDataHubUi>());
+            collection.AddScoped<ISupportReportSubmitter, SupportReportService>();
             collection.AddScoped<StatusDebugUi>();
+#if SPHENE_DEV_BRIDGE
+            collection.AddScoped<Development.DevBridge.SupportReportAdminUi>();
+            collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<Development.DevBridge.SupportReportAdminUi>());
+#endif
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<StatusDebugUi>());
             collection.AddScoped<StatusDebugLogPopupUi>();
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<StatusDebugLogPopupUi>());

@@ -56,6 +56,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly ModSharingUi _modSharingUi;
     private readonly SettingsUi _settingsUi;
     private readonly CommunityMediaClientService _communityMedia;
+    private readonly ISupportReportSubmitter _supportReportService;
+    private bool _supportReportOpen;
+    private bool _supportReportBusy;
+    private bool _supportReportSuccess;
+    private string _supportReportNote = string.Empty;
+    private string? _supportReportReference;
+    private string? _supportReportError;
 
     private SpheneHubPage _activePage = SpheneHubPage.Home;
     private bool _profileEditMode;
@@ -337,7 +344,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ChangelogService changelogService,
         ChatService chatService, CommunityMediaClientService communityMedia,
         LifestreamTravelService lifestreamTravel, Interop.Ipc.IpcManager ipcManager,
-        Services.Gifs.IGifProvider gifProvider, PublicProfileService publicProfiles)
+        Services.Gifs.IGifProvider gifProvider, PublicProfileService publicProfiles,
+        ISupportReportSubmitter supportReportService)
         : base(logger, mediator, "Sphene Hub###SpheneHubUI", performanceCollectorService)
     {
         _lifestreamTravel = lifestreamTravel;
@@ -349,6 +357,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _chatService = chatService;
         _communityMedia = communityMedia;
         _publicProfiles = publicProfiles;
+        _supportReportService = supportReportService;
         SyncshellCommunityView.MediaClient = communityMedia;
         MarkdownComposer.MediaClient = communityMedia;
         _gifProvider = gifProvider;
@@ -950,6 +959,39 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 #endif
         }
 
+        var supportButtonSize = 28f * SpheneUI.Scale;
+        var supportButtonPos = new Vector2(
+            railClipMax.X - railPad - supportButtonSize,
+            footY + (footH - supportButtonSize) * 0.5f);
+        var resumeFooterCursor = ImGui.GetCursorScreenPos();
+        ImGui.SetCursorScreenPos(supportButtonPos);
+        if (SpheneUI.Controls.IconButton("##hub-support-report", FontAwesomeIcon.Bug,
+                enabled: _apiController.IsConnected && _apiController.ServerInfo.SupportReportsEnabled && !_supportReportBusy, size: supportButtonSize))
+        {
+            OpenSupportReportDialog();
+        }
+#if SPHENE_DEV_BRIDGE
+        if (_apiController.IsAdmin)
+        {
+            ImGui.SetCursorScreenPos(supportButtonPos - new Vector2(supportButtonSize + 6f * SpheneUI.Scale, 0f));
+            if (SpheneUI.Controls.IconButton("##hub-support-admin", FontAwesomeIcon.ShieldAlt,
+                    enabled: _apiController.IsConnected && _apiController.ServerInfo.SupportReportsEnabled, size: supportButtonSize))
+            {
+                Mediator.Publish(new UiToggleMessage(typeof(Development.DevBridge.SupportReportAdminUi)));
+            }
+            SpheneUI.AttachTooltip("Open the DevBridge support-report admin area");
+        }
+#endif
+        ImGui.SetCursorScreenPos(resumeFooterCursor);
+        if (!_apiController.IsConnected)
+        {
+            SpheneUI.AttachTooltip("Connect to Sphene before sending a support report");
+        }
+        else
+        {
+            SpheneUI.AttachTooltip("Send a privacy-redacted support report");
+        }
+
         // Section extras below the fixed top slot · divider + pinned category
         // band. They belong to the section rail and travel with its pan.
         if (showSection)
@@ -1025,6 +1067,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.PopClipRect();
 
         DrawHubHeaderBand(bandMin, bandHeight, railRightX, accentMe);
+
+        DrawSupportReportDialog();
 
         // the perks preview window draws while the hub is open
         _supporterStudio.DrawUnlockWindow();
@@ -1779,6 +1823,102 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _charaDataHubUi.SubPageChanged -= OnCharaDataPageChanged;
         _dataAnalysisUi.SubPageChanged -= OnDataAnalysisPageChanged;
         base.Dispose(disposing);
+    }
+
+
+    internal void OpenSupportReportDialog()
+    {
+        _supportReportOpen = true;
+        _supportReportBusy = false;
+        _supportReportSuccess = false;
+        _supportReportReference = null;
+        _supportReportError = null;
+    }
+
+    /// <summary>Explicit user-consent support-report dialog. The first click
+    /// only explains the bounded package; submission happens on the separate
+    /// confirmation action inside this dialog.</summary>
+    private void DrawSupportReportDialog()
+    {
+        if (!_supportReportOpen) return;
+        var scale = SpheneUI.Scale;
+        var width = 560f * scale;
+        var viewport = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(viewport.WorkPos + (viewport.WorkSize - new Vector2(width, 420f * scale)) * 0.5f, ImGuiCond.Appearing);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0f), new Vector2(width, float.MaxValue));
+        var open = _supportReportOpen;
+        using var themeScope = SpheneUI.Theme.ContextMenuScope();
+        if (ImGui.Begin("Send Support Report###sphene-support-report", ref open,
+                ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking
+                | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            using var bound = SpheneUI.Layout.SuppressBound();
+            SpheneUI.Text.Wrapped("Send a bounded diagnostics package to the Sphene server so support can investigate connection, synchronization and client issues.");
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+            SpheneUI.Text.Colored("Included in the report", SpheneUI.Colors.TextPrimary);
+            SpheneUI.Text.Wrapped("• Status Debug events at Debug level and above, with details and APPLY details included even if those display filters are off.");
+            SpheneUI.Text.Wrapped("• A bounded tail of the recent Sphene trace log, plus client version, server shard, connection state and non-secret diagnostic settings.");
+            SpheneUI.Text.Wrapped("• Your optional note below. Chat content, profile media, secret keys, tokens and mod files are not included.");
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+            SpheneUI.Text.Colored("Privacy", SpheneUI.Colors.TextPrimary);
+            SpheneUI.Text.Wrapped("Known UIDs, aliases, character and pair names, credentials and local user paths are pseudonymized or redacted on this client before upload. Staff see a reference code, not your account identity. The server keeps an internal account link only for abuse prevention and rate limiting.");
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+
+            if (_supportReportSuccess)
+            {
+                SpheneUI.Text.ColoredWrapped("Report sent successfully. Reference: " + (_supportReportReference ?? "unknown"), SpheneUI.Colors.Success);
+                if (SpheneUI.Controls.PrimaryButton("Close##support-report-close", FontAwesomeIcon.Check))
+                {
+                    _supportReportOpen = false;
+                }
+                ImGui.SameLine();
+                if (SpheneUI.Controls.Button("Copy Reference##support-report-copy"))
+                {
+                    ImGui.SetClipboardText(_supportReportReference ?? string.Empty);
+                }
+            }
+            else
+            {
+                SpheneUI.Controls.InputTextMultiline("##support-report-note", ref _supportReportNote, 1000,
+                    new Vector2(width - 32f * scale, 82f * scale),
+                    ImGuiInputTextFlags.None, preferredWidth: width - 32f * scale);
+                SpheneUI.Text.Wrapped("Optional: describe what happened and when. Do not include passwords, secret keys or private chat content.");
+                if (!string.IsNullOrWhiteSpace(_supportReportError))
+                {
+                    SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+                    SpheneUI.Text.ColoredWrapped("The report could not be sent: " + _supportReportError, SpheneUI.Colors.Danger);
+                }
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+                if (SpheneUI.Controls.PrimaryButton(_supportReportBusy ? "Sending...##support-report-send" : "Send Report##support-report-send",
+                        FontAwesomeIcon.PaperPlane, enabled: !_supportReportBusy && _apiController.IsConnected))
+                {
+                    _supportReportBusy = true;
+                    _supportReportError = null;
+                    var note = _supportReportNote;
+                    _ = Task.Run(async () =>
+                    {
+                        var result = await _supportReportService.SubmitAsync(note).ConfigureAwait(false);
+                        _supportReportBusy = false;
+                        if (result.Accepted)
+                        {
+                            _supportReportSuccess = true;
+                            _supportReportReference = result.ReferenceCode;
+                        }
+                        else
+                        {
+                            _supportReportError = result.Error ?? "unknown-error";
+                        }
+                    });
+                }
+                ImGui.SameLine();
+                if (!_supportReportBusy && SpheneUI.Controls.Button("Cancel##support-report-cancel"))
+                {
+                    _supportReportOpen = false;
+                }
+            }
+        }
+        ImGui.End();
+        if (!open) _supportReportOpen = false;
     }
 
     private void DrawHubHeaderBand(Vector2 bandMin, float bandHeight, float railRightX, Vector4 accent)

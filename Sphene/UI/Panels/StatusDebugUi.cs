@@ -2467,7 +2467,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         return sb.ToString();
     }
 
-    private string BuildDebugReportJson(List<DebugLogEntry> entries)
+    private string BuildDebugReportJson(List<DebugLogEntry> entries, bool forceDebugCapture = false)
     {
         var payload = new
         {
@@ -2477,10 +2477,10 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             SelfUid = _apiController.UID,
             Filters = new
             {
-                MinLevel = _debugLogMinLevel.ToString(),
-                SelectedCharacterOnly = _debugLogSelectedCharacterOnly,
-                SpecificUid = _debugLogSpecificUid,
-                Search = _debugLogSearch,
+                MinLevel = forceDebugCapture ? DebugLogLevel.Debug.ToString() : _debugLogMinLevel.ToString(),
+                SelectedCharacterOnly = !forceDebugCapture && _debugLogSelectedCharacterOnly,
+                SpecificUid = forceDebugCapture ? string.Empty : _debugLogSpecificUid,
+                Search = forceDebugCapture ? string.Empty : _debugLogSearch,
                 Categories = new
                 {
                     Conn = _showConnections,
@@ -2504,11 +2504,43 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
                 e.Category,
                 e.Uid,
                 e.Message,
-                Details = ShouldIncludeDetails(e) ? e.Details : null
+                Details = forceDebugCapture || ShouldIncludeDetails(e) ? e.Details : null
             }).ToList()
         };
 
         return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+
+    /// <summary>Builds the support-report debug-event snapshot independently
+    /// of the interactive Logs filters. The capture is always Debug+ and always
+    /// carries details, including APPLY details, while remaining bounded.</summary>
+    internal string BuildSupportDebugReportJson(int maxEntries = 1000, int maxBytes = 512 * 1024)
+    {
+        List<DebugLogEntry> snapshot;
+        _debugLogLock.Enter();
+        try
+        {
+            snapshot = _debugLogEntries.ToList();
+        }
+        finally
+        {
+            _debugLogLock.Exit();
+        }
+
+        var entries = snapshot.Where(e => e.Level >= DebugLogLevel.Debug).ToList();
+        if (entries.Count > maxEntries)
+        {
+            entries = entries.Skip(entries.Count - maxEntries).ToList();
+        }
+
+        var json = BuildDebugReportJson(entries, forceDebugCapture: true);
+        while (entries.Count > 0 && System.Text.Encoding.UTF8.GetByteCount(json) > maxBytes)
+        {
+            entries.RemoveAt(0);
+            json = BuildDebugReportJson(entries, forceDebugCapture: true);
+        }
+        return json;
     }
 
     private string WriteDebugReportFile(List<DebugLogEntry> entries)

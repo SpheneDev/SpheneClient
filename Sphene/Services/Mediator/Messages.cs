@@ -320,6 +320,7 @@ public record OpenPairRequestsUiMessage : SameThreadMessage;
 // changed asks every cache to invalidate.
 public record AnnouncementPublishedMessage(Sphene.API.Dto.Announcement.AnnouncementDto Announcement) : MessageBase;
 public record AnnouncementsChangedMessage : MessageBase;
+public record AdminSupportReportCreatedMessage(Sphene.API.Dto.Support.SupportReportSummaryDto Report) : MessageBase;
 
 // Community content changed on a syncshell · caches for that shell invalidate.
 public record CommunityChangedMessage(Sphene.API.Dto.Group.CommunityChangedDto Community) : MessageBase;
