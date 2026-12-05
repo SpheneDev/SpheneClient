@@ -83,6 +83,29 @@ public sealed class SupporterNameplateStudioUi
     /// the catalog's scroll child since a wheel over parent content never
     /// reaches it (the community view's nudge pattern).</summary>
     private float _scrollNudge;
+
+    /// <summary>Live catalog scroll offset of whichever catalog scroll area is
+    /// currently drawn - reported through the hub interaction snapshot so the
+    /// workbench mirror (and devbridge state persistence) can follow it.</summary>
+    internal float CatalogScrollY { get; private set; }
+
+    /// <summary>Workbench-mirror pending catalog scroll restore - consumed at
+    /// the top of the catalog scroll area on the next draw. Never set in
+    /// production, so the tracking below is a no-op there beyond the read.</summary>
+    internal float? DevPendingCatalogScroll { get; set; }
+
+    private void TrackCatalogScroll()
+    {
+        if (DevPendingCatalogScroll is float pending)
+        {
+            // No self-clamp against ScrollMaxY: on the first frames the catalog
+            // height is not established yet (max reads 0) and clamping here would
+            // permanently zero the restore - ImGui clamps during layout instead.
+            ImGui.SetScrollY(Math.Max(pending, 0f));
+            DevPendingCatalogScroll = null;
+        }
+        CatalogScrollY = ImGui.GetScrollY();
+    }
     private readonly UnsavedChangesToast _unsavedToast = new();
     private readonly LodestoneAvatarService _lodestoneAvatarService;
     private readonly ILogger<SupporterNameplateStudioUi> _logger;
@@ -593,6 +616,7 @@ public sealed class SupporterNameplateStudioUi
                 ImGui.SetScrollY(Math.Clamp(target, 0f, ImGui.GetScrollMaxY()));
             }
             _scrollNudge = 0f;
+            TrackCatalogScroll();
             FullWidth(() =>
             {
                 SpheneUI.Layout.SectionCard(() =>
@@ -1017,6 +1041,7 @@ public sealed class SupporterNameplateStudioUi
                 ImGui.SetScrollY(Math.Clamp(target, 0f, ImGui.GetScrollMaxY()));
             }
             _scrollNudge = 0f;
+            TrackCatalogScroll();
             DrawEffectGallery(supporter);
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
             DrawIconGallery(supporter);

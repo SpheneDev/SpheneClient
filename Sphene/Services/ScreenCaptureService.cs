@@ -62,7 +62,20 @@ public sealed unsafe class ScreenCaptureService
 
             var iid = TerraFX.Interop.Windows.IID.IID_ID3D11Texture2D;
             void* surface = null;
-            if (swapChain->GetBuffer(0, &iid, &surface) < 0 || surface == null)
+            // Flip-model swap chains rotate through several back buffers, so a
+            // fixed index can read a stale or already-discarded frame (black
+            // or hours-old content). The capture executes mid-render, when the
+            // swap chain's current buffer is exactly the frame being composed.
+            var backBufferIndex = 0u;
+            var sc3iid = TerraFX.Interop.Windows.IID.IID_IDXGISwapChain3;
+            void* sc3raw = null;
+            if (swapChain->QueryInterface(&sc3iid, &sc3raw) >= 0 && sc3raw != null)
+            {
+                var sc3 = (IDXGISwapChain3*)sc3raw;
+                backBufferIndex = sc3->GetCurrentBackBufferIndex();
+                sc3->Release();
+            }
+            if (swapChain->GetBuffer(backBufferIndex, &iid, &surface) < 0 || surface == null)
             {
                 return false;
             }

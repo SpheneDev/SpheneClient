@@ -369,7 +369,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<ServerConfigurationManager>(),
                 s.GetRequiredService<Services.SupporterNameplateService>(),
                 s.GetRequiredService<Development.DevBridge.Presentation.DevBridgePresentationMediaService>(),
-                s.GetRequiredService<Services.SupporterIconService>()));
+                s.GetRequiredService<Services.SupporterIconService>(),
+                s.GetRequiredService<PlayerPerformanceConfigService>()));
             collection.AddSingleton(s => new Development.DevBridge.Presentation.Providers.PluginsPresentationProvider(
                 s.GetRequiredService<ILogger<Development.DevBridge.Presentation.Providers.PluginsPresentationProvider>>(),
                 s.GetRequiredService<SpheneMediator>(),

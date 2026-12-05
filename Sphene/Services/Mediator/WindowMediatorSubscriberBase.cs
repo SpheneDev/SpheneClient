@@ -147,6 +147,10 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     /// </summary>
     private SpheneUI.DensityProfile _resolvedDensity = SpheneUI.DensityProfile.Compact;
 
+    private Vector2 _liveCapturePos;
+    private Vector2 _liveCaptureSize;
+    private ImDrawListPtr _liveCaptureDrawList;
+
     public override void PreDraw()
     {
         SpheneUI.Density.PushFrame(_resolvedDensity);
@@ -175,6 +179,11 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
         // Overlay scrollbars paint here - after ImGui.End, so the strips land
         // on the window's own draw list and can never overdraw foreign windows.
         SpheneUI.Scrollbar.Flush(WindowName);
+        // The capture callback must land after ImGui.End: child-window content
+        // is only fully ordered into the window's command stream once the
+        // window end merged it - emitting inside Draw() placed the copy before
+        // child-region pixels (nav entries, scroll-area rows) existed.
+        EmitLiveSurfaceCaptureIfRequested();
         if (UseSpheneChrome)
         {
             ImGui.PopStyleColor(3);
@@ -187,13 +196,18 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     {
         try
         {
+            // Window-scope values are only valid between Begin and End - the
+            // post-End capture emission must use copies taken inside the
+            // scope. Draw() is the earliest guaranteed in-scope override.
+            _liveCapturePos = ImGui.GetWindowPos();
+            _liveCaptureSize = ImGui.GetWindowSize();
+            _liveCaptureDrawList = ImGui.GetWindowDrawList();
             // A throw mid-surface would otherwise strand the split depth for
             // the rest of the session - every card after would draw chrome-less.
             SpheneUI.Layout.ChannelSplitReset();
             if (AppliesOwnThemeScope)
             {
                 _performanceCollectorService.LogPerformance(this, $"Draw", DrawInternal);
-                EmitLiveSurfaceCaptureIfRequested();
                 return;
             }
             using var themeScope = SpheneUI.Theme.WindowScope();
@@ -207,7 +221,6 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
             }
             _performanceCollectorService.LogPerformance(this, $"Draw",
                 UseSpheneChrome ? DrawWithChrome : DrawInternal);
-            EmitLiveSurfaceCaptureIfRequested();
         }
         catch (Exception ex)
         {
@@ -270,12 +283,17 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     {
 #if SPHENE_DEV_BRIDGE
         if (!IsOpen) return;
-        var windowPos = ImGui.GetWindowPos();
-        var windowSize = ImGui.GetWindowSize();
+        var windowPos = _liveCapturePos;
+        var windowSize = _liveCaptureSize;
         Development.DevBridge.Presentation.DevBridgeWindowGeometryInteraction.Report(
             GetType().Name, WindowName, windowPos, windowSize);
+        // Folding/folded windows are transient capture states - a mid-fold
+        // frame or the collapsed strip is useless as a reference and would
+        // replace a good capture with garbage.
+        if (ChromeCollapsible && SpheneUI.Chrome.CollapseAmount(ChromeId) > 0.001f) return;
+        if (windowSize.X < 20f || windowSize.Y < 20f) return;
         Development.DevBridge.Reference.DevBridgeLiveSurfaceCapture.EmitIfRequested(
-            GetType().Name, WindowName, windowPos, windowSize);
+            GetType().Name, WindowName, windowPos, windowSize, ImGui.GetForegroundDrawList());
 #endif
     }
 

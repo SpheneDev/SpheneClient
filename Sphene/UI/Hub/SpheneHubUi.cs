@@ -1096,6 +1096,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 _pendingScrollRestore = null;
                 ImGui.SetScrollY(scroll);
             }
+            else if (_pendingScrollRestore is float mirroredScroll)
+            {
+                // Mirror/restore updates on the current location never re-enter
+                // the branch above - consume the pending offset here so live
+                // scroll following applies without a location change.
+                ImGui.SetScrollY(Math.Max(mirroredScroll, 0f));
+                _pendingScrollRestore = null;
+            }
             switch (_activePage)
             {
                 case SpheneHubPage.Home:
@@ -1187,7 +1195,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 ImGui.GetWindowPos().X,
                 ImGui.GetWindowPos().Y,
                 ImGui.GetWindowSize().X,
-                ImGui.GetWindowSize().Y));
+                ImGui.GetWindowSize().Y,
+                _contentScrollY,
+                _activePage == SpheneHubPage.Supporter ? _supporterStudio.CatalogScrollY : null));
 #endif
     }
 
@@ -1218,10 +1228,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         string? groupGid, Pair? friend, string? housingKey, string? releaseVersion,
         long? announcementId, bool announcementEdit, string? communitySectionName,
         long? communityItemId, long? chroniclePostId, string? publicUid,
-        bool openDiscussion)
+        bool openDiscussion, float? contentScrollY = null, float? studioScrollY = null)
         => DevApplyWorkbenchNavigation(pageName, subPage, groupGid, friend, housingKey,
             releaseVersion, announcementId, announcementEdit, communitySectionName,
-            communityItemId, chroniclePostId, publicUid, openDiscussion);
+            communityItemId, chroniclePostId, publicUid, openDiscussion, contentScrollY,
+            studioScrollY);
 
     /// <summary>Workbench live mirror entry point - applies the same hub
     /// location shape the production navigation uses instead of mutating
@@ -1230,7 +1241,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         string? groupGid, Pair? friend, string? housingKey, string? releaseVersion,
         long? announcementId, bool announcementEdit, string? communitySectionName,
         long? communityItemId, long? chroniclePostId, string? publicUid,
-        bool openDiscussion)
+        bool openDiscussion, float? contentScrollY = null, float? studioScrollY = null)
     {
         if (!Enum.TryParse<SpheneHubPage>(pageName, out var page)) return;
         SyncshellCommunitySection? section = null;
@@ -1242,6 +1253,18 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         NavigateTo(new HubLocation(page, groupGid, friend, subPage, housingKey,
             releaseVersion, announcementId, announcementEdit, section, communityItemId,
             chroniclePostId, null, publicUid, openDiscussion));
+        // Restore replay carries the scroll offset the user left the page at -
+        // assigned after the navigation so a fresh-location reset inside
+        // NavigateTo can never overwrite it; the content child consumes it on
+        // its next draw, the same path back/forward navigation uses.
+        if (contentScrollY.HasValue)
+        {
+            _pendingScrollRestore = contentScrollY.Value;
+        }
+        if (studioScrollY.HasValue && page == SpheneHubPage.Supporter)
+        {
+            _supporterStudio.DevPendingCatalogScroll = studioScrollY.Value;
+        }
     }
 #endif
 
