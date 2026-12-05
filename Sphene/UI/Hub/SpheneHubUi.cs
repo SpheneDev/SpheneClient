@@ -1186,7 +1186,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 devLocation.ReleaseVersion,
                 devLocation.AnnouncementId,
                 devLocation.AnnouncementEdit,
-                devLocation.CommunitySection?.ToString(),
+                devLocation.Page == SpheneHubPage.Syncshells && devLocation.GroupGid != null
+                    ? _communityPage.Tab?.ToString() ?? string.Empty
+                    : devLocation.CommunitySection?.ToString(),
                 devLocation.CommunityItemId,
                 devLocation.ChroniclePostId,
                 _openChronicle?.OwnerUid,
@@ -1253,6 +1255,22 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         NavigateTo(new HubLocation(page, groupGid, friend, subPage, housingKey,
             releaseVersion, announcementId, announcementEdit, section, communityItemId,
             chroniclePostId, null, publicUid, openDiscussion));
+        // The dev transport uses an empty section string for the Overview digest:
+        // null means "no explicit community navigation", while Overview itself is
+        // represented by a null production tab. Apply that explicit state here.
+        if (page == SpheneHubPage.Syncshells
+            && string.Equals(communitySectionName, string.Empty, StringComparison.Ordinal))
+        {
+            _communityPage.Tab = null;
+            _communityPage.AlbumId = null;
+            _communityPage.EventId = null;
+            _communityPage.FocusItemId = null;
+            _communityPage.ViewerImages = null;
+            _communityPage.ManagingAlbums = false;
+            _communityPage.PickingAlbumPhotos = false;
+            _communityPage.Subpage = SyncshellCommunityView.CommunitySubpage.None;
+            _communityPage.SwitchT = 0f;
+        }
         // Restore replay carries the scroll offset the user left the page at -
         // assigned after the navigation so a fresh-location reset inside
         // NavigateTo can never overwrite it; the content child consumes it on

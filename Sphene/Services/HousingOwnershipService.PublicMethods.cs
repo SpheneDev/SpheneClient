@@ -113,9 +113,15 @@ public partial class HousingOwnershipService
         return false;
     }
 
+    private List<DetectedHousingProperty> _lastDetectedOwnedProperties = [];
+
+    internal IReadOnlyList<DetectedHousingProperty> LastDetectedOwnedProperties => _lastDetectedOwnedProperties;
+
     public async Task<List<DetectedHousingProperty>> GetDetectedOwnedHousingPropertiesAsync()
     {
-        return await _dalamudUtilService.RunOnFrameworkThread(GetDetectedOwnedHousingProperties).ConfigureAwait(false);
+        var result = await _dalamudUtilService.RunOnFrameworkThread(GetDetectedOwnedHousingProperties).ConfigureAwait(false);
+        _lastDetectedOwnedProperties = result;
+        return result;
     }
 
     public void SuspendAreaBindingLocations(string groupGid, LocationInfo propertyLocation, List<AreaBoundLocationDto> locations)
