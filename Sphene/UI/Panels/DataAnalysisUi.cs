@@ -76,6 +76,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
     private string _selectedFileTypeTab = string.Empty;
     private string _selectedHash = string.Empty;
     private ObjectKind _selectedObjectTab;
+    private int _textureWorkspaceTab;
     private bool _showModal = false;
     private CancellationTokenSource _transientRecordCts = new();
     private Action<(string, int)>? _onShrinkuConversionProgress;
@@ -1457,6 +1458,15 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             $"actual: {UiSharedService.ByteToString(fileGroup.Sum(c => c.OriginalSize))} · " +
             $"compressed: {UiSharedService.ByteToString(fileGroup.Sum(c => c.CompressedSize))}");
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+        SpheneUI.Controls.Segmented("texture-workspace", ref _textureWorkspaceTab,
+            ["Texture Files", "BC7 Conversion"]);
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+
+        if (_textureWorkspaceTab == 0)
+        {
+            DrawTable("analysistex", fileGroup, SpheneUI.Layout.FillToViewBottomHeight());
+            return;
+        }
 
         SpheneUI.Layout.SectionCard(() =>
         {
@@ -1508,6 +1518,10 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 FontAwesomeIcon.InfoCircle, ImGuiColors.DalamudYellow, "BC7 conversion");
 
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SpheneUI.Text.Muted(_texturesToConvert.Count == 0
+                ? "Select textures in the Texture Files tab, or convert every non-BC7 texture at once."
+                : $"{_texturesToConvert.Count} texture(s) selected in the Texture Files tab.");
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
             var nonBc7Textures = GetNonBc7Textures(fileGroup);
             if (nonBc7Textures.Count > 0 && SpheneUI.Icons.TextButton(FontAwesomeIcon.Compress, $"Convert all {nonBc7Textures.Count} non-BC7 textures"))
             {
@@ -1533,9 +1547,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             }
         }, title: "BC7 Conversion", accentColor: SpheneUI.Palette.EtherealPurple,
             icon: FontAwesomeIcon.ExchangeAlt);
-
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-        DrawTable("analysistex", fileGroup, SpheneUI.Layout.FillToViewBottomHeight());
     }
 
     private void DrawStorageInfo()
