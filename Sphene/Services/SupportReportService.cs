@@ -111,8 +111,22 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
     {
         var sanitizer = CreateSanitizer();
         var generatedAt = DateTimeOffset.UtcNow;
-        var debugJson = sanitizer(_statusDebugUi.BuildSupportDebugReportJson(MaxDebugEvents, MaxDebugJsonBytes));
-        var debugEvents = JsonNode.Parse(debugJson);
+        var debugJson = _statusDebugUi.BuildSupportDebugReportJson(MaxDebugEvents, MaxDebugJsonBytes);
+        JsonNode? debugEvents;
+        try
+        {
+            debugEvents = JsonNode.Parse(debugJson);
+            SanitizeJsonStrings(debugEvents, sanitizer);
+        }
+        catch (Exception ex) when (ex is JsonException || ex is InvalidOperationException)
+        {
+            _logger.LogDebug(ex, "Support report debug-event capture was not valid JSON");
+            debugEvents = new JsonObject
+            {
+                ["captureError"] = "debug-events-unparseable",
+                ["errorType"] = ex.GetType().Name,
+            };
+        }
         var traceFiles = ReadTraceLogTails(sanitizer, cancellationToken);
         var note = string.IsNullOrWhiteSpace(userNote) ? null : sanitizer(userNote.Trim());
         if (note?.Length > MaxUserNoteLength) note = note[..MaxUserNoteLength];
@@ -156,6 +170,48 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
             TraceLogTails = traceFiles,
         };
         return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+
+    private static void SanitizeJsonStrings(JsonNode? node, Func<string, string> sanitizer)
+    {
+        switch (node)
+        {
+            case JsonObject jsonObject:
+                foreach (var property in jsonObject.ToList())
+                {
+                    if (TrySanitizeStringValue(property.Value, sanitizer, out var sanitizedValue))
+                    {
+                        jsonObject[property.Key] = sanitizedValue;
+                    }
+                    else
+                    {
+                        SanitizeJsonStrings(property.Value, sanitizer);
+                    }
+                }
+                break;
+            case JsonArray jsonArray:
+                for (var i = 0; i < jsonArray.Count; i++)
+                {
+                    if (TrySanitizeStringValue(jsonArray[i], sanitizer, out var sanitizedValue))
+                    {
+                        jsonArray[i] = sanitizedValue;
+                    }
+                    else
+                    {
+                        SanitizeJsonStrings(jsonArray[i], sanitizer);
+                    }
+                }
+                break;
+        }
+    }
+
+    private static bool TrySanitizeStringValue(JsonNode? node, Func<string, string> sanitizer, out string? sanitized)
+    {
+        sanitized = null;
+        if (node is not JsonValue value || !value.TryGetValue<string>(out var text)) return false;
+        sanitized = sanitizer(text);
+        return true;
     }
 
     private List<object> ReadTraceLogTails(Func<string, string> sanitizer, CancellationToken cancellationToken)
