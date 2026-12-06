@@ -20,6 +20,7 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
     private const int CheckIntervalMs = 5000; // Check every 5 seconds
     private readonly DalamudUtilService _dalamudUtilService;
     private readonly SpheneConfigService _configService;
+    private readonly SessionAcknowledgmentManager _sessionAcknowledgmentManager;
     private DateTime _lastPauseLogUtc = DateTime.MinValue;
     private DateTime _lastConnectedUtc = DateTime.MinValue;
     private DateTime _disconnectStartTime = DateTime.MinValue;
@@ -34,13 +35,15 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
 
     public AcknowledgmentTimeoutManager(ILogger<AcknowledgmentTimeoutManager> logger, 
         SpheneMediator mediator, Lazy<ApiController> apiController, Lazy<PairManager> pairManager,
-        DalamudUtilService dalamudUtilService, SpheneConfigService configService) 
+        DalamudUtilService dalamudUtilService, SpheneConfigService configService,
+        SessionAcknowledgmentManager sessionAcknowledgmentManager) 
         : base(logger, mediator)
     {
         _apiController = apiController;
         _pairManager = pairManager;
         _dalamudUtilService = dalamudUtilService;
         _configService = configService;
+        _sessionAcknowledgmentManager = sessionAcknowledgmentManager;
         _timeoutTimer = new Timer(CheckTimeouts, null, CheckIntervalMs, CheckIntervalMs);
 
         Mediator.Subscribe<ConnectedMessage>(this, _ =>
@@ -175,6 +178,7 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
             await pair.UpdateAcknowledgmentStatus(entry.AcknowledgmentId, false, DateTimeOffset.UtcNow,
                 Sphene.API.Dto.User.AcknowledgmentErrorCode.NotArrivedTimeout,
                 $"No acknowledgment received within timeout window ({context})").ConfigureAwait(false);
+            _sessionAcknowledgmentManager.ResolveTimedOutPendingAcknowledgment(entry.UserData, entry.AcknowledgmentId);
             Mediator.Publish(new DebugLogEventMessage(
                 LogLevel.Warning,
                 "ACK",

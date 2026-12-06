@@ -33,6 +33,7 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
     
     // Caching
     private readonly ConcurrentDictionary<string, CachedAcknowledgment> _acknowledgmentCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _inFlightAcknowledgments = new(StringComparer.Ordinal);
     private readonly Timer _cacheCleanupTimer;
     private readonly Timer _oldPendingCleanupTimer;
     
@@ -47,8 +48,6 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
 
     private static readonly TimeSpan DefaultOldPendingMaxAge = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan DutyOldPendingMaxAge = TimeSpan.FromMinutes(3);
-    private static readonly TimeSpan DefaultSessionMaxAge = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan DutySessionMaxAge = TimeSpan.FromMinutes(10);
     
     public EnhancedAcknowledgmentManager(ILogger<EnhancedAcknowledgmentManager> logger, 
         ApiController apiController, 
@@ -101,7 +100,7 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
         try
         {
             // Check cache first
-            var cacheKey = $"{acknowledgment.User.UID}_{acknowledgment.AcknowledgmentId}";
+            var cacheKey = GetCacheKey(acknowledgment);
             if (_acknowledgmentCache.ContainsKey(cacheKey))
             {
                 Logger.LogDebug("Acknowledgment already processed (cached): {ackId}", acknowledgment.AcknowledgmentId);
@@ -109,21 +108,18 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
             }
             
             // Add to appropriate priority queue
-            if (_config.EnableBatching)
+            if (_config.EnableBatching && acknowledgment.Priority != AcknowledgmentPriority.High)
             {
                 await AddToBatchAsync(acknowledgment).ConfigureAwait(false);
                 return true;
             }
-            else
-            {
-                return await SendSingleAcknowledgmentAsync(acknowledgment).ConfigureAwait(false);
-            }
+
+            return await SendSingleAcknowledgmentExclusiveAsync(acknowledgment).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to send acknowledgment {ackId}", acknowledgment.AcknowledgmentId);
             var errorCode = DetermineErrorCode(ex);
-            acknowledgment.MarkAsFailed(errorCode, ex.Message);
             
             // Only retry if the error is retryable
             if (_config.EnableAutoRetry && acknowledgment.RetryCount < _config.MaxRetryAttempts && ShouldRetry(errorCode))
@@ -194,6 +190,33 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
     }
     
     
+    private async Task<bool> SendSingleAcknowledgmentExclusiveAsync(EnhancedAcknowledgmentDto acknowledgment)
+    {
+        var cacheKey = GetCacheKey(acknowledgment);
+        if (!_inFlightAcknowledgments.TryAdd(cacheKey, 0))
+        {
+            Logger.LogDebug("Acknowledgment {ackId} already in flight for user {user}, skipping duplicate send", acknowledgment.AcknowledgmentId, acknowledgment.User.AliasOrUID);
+            return true;
+        }
+
+        try
+        {
+            return await SendSingleAcknowledgmentAsync(acknowledgment).ConfigureAwait(false);
+        }
+        finally
+        {
+            _inFlightAcknowledgments.TryRemove(cacheKey, out _);
+        }
+    }
+
+
+    private static string GetCacheKey(EnhancedAcknowledgmentDto acknowledgment)
+    {
+        return string.IsNullOrEmpty(acknowledgment.SessionId)
+            ? $"{acknowledgment.User.UID}_{acknowledgment.AcknowledgmentId}"
+            : $"{acknowledgment.User.UID}_{acknowledgment.SessionId}_{acknowledgment.AcknowledgmentId}";
+    }
+
     /// Sends a single acknowledgment
     
     private async Task<bool> SendSingleAcknowledgmentAsync(EnhancedAcknowledgmentDto acknowledgment)
@@ -202,7 +225,7 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
         try
         {
             // Check cache to avoid duplicate sends
-            var cacheKey = $"{acknowledgment.User.UID}_{acknowledgment.AcknowledgmentId}";
+            var cacheKey = GetCacheKey(acknowledgment);
             if (_acknowledgmentCache.TryGetValue(cacheKey, out _))
             {
                 Logger.LogDebug("Acknowledgment {ackId} already cached for user {user}, skipping send", acknowledgment.AcknowledgmentId, acknowledgment.User.AliasOrUID);
@@ -215,7 +238,8 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
                 Success = acknowledgment.Success,
                 ErrorCode = (Sphene.API.Dto.User.AcknowledgmentErrorCode)acknowledgment.ErrorCode,
                 ErrorMessage = acknowledgment.ErrorMessage,
-                AcknowledgedAt = acknowledgment.AcknowledgedAt
+                AcknowledgedAt = acknowledgment.AcknowledgedAt,
+                SessionId = acknowledgment.SessionId
             };
             
             // Send acknowledgment
@@ -234,7 +258,7 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
             foreach (var kvp in _acknowledgmentCache)
             {
                 if (kvp.Key.StartsWith(userPrefix, StringComparison.Ordinal) &&
-                    !string.Equals(kvp.Key, $"{acknowledgment.User.UID}_{acknowledgment.AcknowledgmentId}", StringComparison.Ordinal) &&
+                    !string.Equals(kvp.Key, cacheKey, StringComparison.Ordinal) &&
                     kvp.Value.Timestamp < currentTimestamp)
                 {
                     keysToRemove.Add(kvp.Key);
@@ -259,13 +283,9 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Failed to send acknowledgment {ackId}", acknowledgment.AcknowledgmentId);
-            
             var errorCode = DetermineErrorCode(ex);
-            acknowledgment.MarkAsFailed(errorCode, ex.Message);
             _metrics.RecordFailure(acknowledgment.Priority, errorCode);
-            
-            return false;
+            throw;
         }
     }
     
@@ -400,10 +420,6 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
                 var maxAge = _isInDuty ? DutyOldPendingMaxAge : DefaultOldPendingMaxAge;
                 await _sessionManager.CleanupOldPendingAcknowledgments(maxAge).ConfigureAwait(false);
                 
-                // Cleanup old sessions (older than 2 minutes)
-                var sessionMaxAge = _isInDuty ? DutySessionMaxAge : DefaultSessionMaxAge;
-                await _sessionManager.CleanupOldSessions(sessionMaxAge).ConfigureAwait(false);
-                
             }
             catch (Exception ex)
             {
@@ -506,11 +522,15 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
     public async Task HandleSendAcknowledgment(SendCharacterDataAcknowledgmentMessage message)
     {
         var enhancedAck = new EnhancedAcknowledgmentDto(
-            message.AcknowledgmentDto.User, 
-            message.AcknowledgmentDto.DataHash)
+            message.AcknowledgmentDto.User,
+            message.AcknowledgmentDto.DataHash,
+            AcknowledgmentPriority.High)
         {
             Success = message.AcknowledgmentDto.Success,
-            AcknowledgedAt = message.AcknowledgmentDto.AcknowledgedAt
+            ErrorCode = (AcknowledgmentErrorCode)message.AcknowledgmentDto.ErrorCode,
+            ErrorMessage = message.AcknowledgmentDto.ErrorMessage,
+            AcknowledgedAt = message.AcknowledgmentDto.AcknowledgedAt,
+            SessionId = message.AcknowledgmentDto.SessionId
         };
         
         var success = await SendAcknowledgmentAsync(enhancedAck).ConfigureAwait(false);

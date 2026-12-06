@@ -567,7 +567,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<Lazy<AreaBoundSyncshellService>>(s => new Lazy<AreaBoundSyncshellService>(() => s.GetRequiredService<AreaBoundSyncshellService>()));
             collection.AddSingleton(s => new AcknowledgmentTimeoutManager(s.GetRequiredService<ILogger<AcknowledgmentTimeoutManager>>(),
                 s.GetRequiredService<SpheneMediator>(), s.GetRequiredService<Lazy<ApiController>>(), s.GetRequiredService<Lazy<PairManager>>(),
-                s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SpheneConfigService>()));
+                s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SpheneConfigService>(),
+                s.GetRequiredService<SessionAcknowledgmentManager>()));
             collection.AddSingleton(s => new PairManager(s.GetRequiredService<ILogger<PairManager>>(), s.GetRequiredService<PairFactory>(),
                 s.GetRequiredService<SpheneConfigService>(), s.GetRequiredService<SpheneMediator>(), _contextMenu,
                 s.GetRequiredService<Lazy<ApiController>>(), s.GetRequiredService<SessionAcknowledgmentManager>(), s.GetRequiredService<MessageService>(),
@@ -763,7 +764,6 @@ public sealed class Plugin : IAsyncDalamudPlugin
             
             // Enhanced Acknowledgment System
             collection.AddSingleton<AcknowledgmentConfiguration>();
-            collection.AddScoped<EnhancedAcknowledgmentManager>();
             collection.AddScoped<WindowMediatorSubscriberBase, AcknowledgmentMonitorUI>();
             collection.AddSingleton<SessionAcknowledgmentManager>(s => 
             {
@@ -860,6 +860,16 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddHostedService(p => 
             {
                 _ = p.GetRequiredService<CitySyncshellExplanationUI>();
+                return new DummyHostedService();
+            });
+            collection.AddHostedService(p =>
+            {
+                _ = p.GetRequiredService<IconUpdateService>();
+                return new DummyHostedService();
+            });
+            collection.AddHostedService(p =>
+            {
+                _ = p.GetRequiredService<EnhancedAcknowledgmentManager>();
                 return new DummyHostedService();
             });
             collection.AddHostedService(p => p.GetRequiredService<AreaBoundSyncshellService>());

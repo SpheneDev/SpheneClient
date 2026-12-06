@@ -79,10 +79,16 @@ public class SessionAcknowledgmentManager : DisposableMediatorSubscriberBase
                 }
             }
 
-            _logger.LogDebug(result.WasReplaced
-                    ? "Replaced acknowledgment {oldHashVersion} with {newHashVersion} for user {user}"
-                    : "Added pending acknowledgment {hashVersionKey} for user {user}",
-                result.PreviousAcknowledgmentId, hashVersionKey, recipient.UID);
+            if (result.WasReplaced)
+            {
+                _logger.LogDebug("Replaced acknowledgment {oldHashVersion} with {newHashVersion} for user {user}",
+                    result.PreviousAcknowledgmentId, hashVersionKey, recipient.UID);
+            }
+            else
+            {
+                _logger.LogDebug("Added pending acknowledgment {hashVersionKey} for user {user}",
+                    hashVersionKey, recipient.UID);
+            }
 
             _messageService.AddTaggedMessage(
                 $"ack_{hashVersionKey}",
@@ -267,6 +273,31 @@ public class SessionAcknowledgmentManager : DisposableMediatorSubscriberBase
             Logger.LogDebug(ex, "Failed to remove pending acknowledgment for user {user}", user.AliasOrUID);
             return false;
         }
+    }
+
+    public bool ResolveTimedOutPendingAcknowledgment(UserData user, string acknowledgmentId)
+    {
+        if (string.IsNullOrEmpty(acknowledgmentId))
+        {
+            return false;
+        }
+
+        var result = _state.RemovePendingForTimeout(user.UID, acknowledgmentId);
+        if (!result.WasRemoved)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(result.RemovedAcknowledgmentId))
+        {
+            _messageService.CleanTaggedMessages($"ack_{result.RemovedAcknowledgmentId}");
+            Mediator.Publish(new AcknowledgmentUiRefreshMessage(
+                AcknowledgmentId: result.RemovedAcknowledgmentId,
+                User: user
+            ));
+        }
+
+        return true;
     }
 
     // Clean up old pending acknowledgments based on age

@@ -181,6 +181,31 @@ public sealed class SessionAcknowledgmentState
         return new RemovePendingResult(false, null);
     }
 
+    public RemovePendingResult RemovePendingForTimeout(string userUid, string acknowledgmentId)
+    {
+        if (string.IsNullOrEmpty(userUid) || string.IsNullOrEmpty(acknowledgmentId))
+        {
+            return new RemovePendingResult(false, null);
+        }
+
+        if (!_latestAcknowledgments.TryGetValue(userUid, out var latestInfo))
+        {
+            return new RemovePendingResult(false, null);
+        }
+
+        if (!string.Equals(latestInfo.AcknowledgmentId, acknowledgmentId, StringComparison.Ordinal))
+        {
+            return new RemovePendingResult(false, null);
+        }
+
+        if (_latestAcknowledgments.TryRemove(userUid, out var removedInfo))
+        {
+            return new RemovePendingResult(true, removedInfo.AcknowledgmentId);
+        }
+
+        return new RemovePendingResult(false, null);
+    }
+
     /// <summary>
     /// Finds and removes all acknowledgments older than <paramref name="maxAge"/>
     /// relative to <paramref name="now"/>.
@@ -203,9 +228,6 @@ public sealed class SessionAcknowledgmentState
         {
             if (_latestAcknowledgments.TryRemove(entry.UserUid, out _))
             {
-                RemoveFromHistory(entry.UserUid, entry.AckId);
-                AddToProcessed(entry.UserUid, entry.AckId);
-
                 Interlocked.Increment(ref _resultTotal);
                 Interlocked.Increment(ref _resultFail);
                 Interlocked.Add(ref _resultResponseTotalMs, entry.ResponseMs);

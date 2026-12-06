@@ -726,19 +726,18 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
                     Logger.LogDebug("{tag} Apply delayed data: uid={uid} hash={hash}", SyncProgressTag, data.User.UID, shortHash);
                     if (shouldApply)
                     {
+                        // Enqueue acknowledgment data before starting the application so fast completions cannot miss it
+                        if (data.RequiresAcknowledgment && !string.IsNullOrEmpty(data.DataHash))
+                        {
+                            var dataWithSequence = data.DeepClone();
+                            dataWithSequence.SequenceNumber = currentSequence;
+                            _pendingAcknowledgmentQueue.Enqueue(dataWithSequence);
+                            Logger.LogDebug("{tag} Ack queued (delayed path): hash={hash} sequence={sequence}",
+                                SyncProgressTag,
+                                data.DataHash[..Math.Min(8, data.DataHash.Length)], currentSequence);
+                        }
+
                         ApplyLastReceivedData(forceRedrawFromReload, forceRedrawFromReload);
-                    }
-                    
-                    // Enqueue acknowledgment data for delayed sending after application completes
-                    if (data.RequiresAcknowledgment && !string.IsNullOrEmpty(data.DataHash))
-                    {
-                        // Add sequence number to track order
-                        var dataWithSequence = data.DeepClone();
-                        dataWithSequence.SequenceNumber = currentSequence;
-                        _pendingAcknowledgmentQueue.Enqueue(dataWithSequence);
-                        Logger.LogDebug("{tag} Ack queued (delayed path): hash={hash} sequence={sequence}", 
-                            SyncProgressTag,
-                            data.DataHash[..Math.Min(8, data.DataHash.Length)], currentSequence);
                     }
                 }
                 else
@@ -754,19 +753,18 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
 
         if (shouldApply)
         {
+            // Enqueue acknowledgment data before starting the application so fast completions cannot miss it
+            if (data.RequiresAcknowledgment && !string.IsNullOrEmpty(data.DataHash))
+            {
+                var dataWithSequence = data.DeepClone();
+                dataWithSequence.SequenceNumber = currentSequence;
+                _pendingAcknowledgmentQueue.Enqueue(dataWithSequence);
+                Logger.LogDebug("{tag} Ack queued: hash={hash} sequence={sequence} queueSize={queueSize}",
+                    SyncProgressTag,
+                    data.DataHash[..Math.Min(8, data.DataHash.Length)], currentSequence, _pendingAcknowledgmentQueue.Count);
+            }
+
             ApplyLastReceivedData(forceRedrawFromReload, forceRedrawFromReload);
-        }
-        
-        // Enqueue acknowledgment data for delayed sending after application completes
-        if (data.RequiresAcknowledgment && !string.IsNullOrEmpty(data.DataHash))
-        {
-            // Add sequence number to track order
-            var dataWithSequence = data.DeepClone();
-            dataWithSequence.SequenceNumber = currentSequence;
-            _pendingAcknowledgmentQueue.Enqueue(dataWithSequence);
-            Logger.LogDebug("{tag} Ack queued: hash={hash} sequence={sequence} queueSize={queueSize}", 
-                SyncProgressTag,
-                data.DataHash[..Math.Min(8, data.DataHash.Length)], currentSequence, _pendingAcknowledgmentQueue.Count);
         }
     }
 

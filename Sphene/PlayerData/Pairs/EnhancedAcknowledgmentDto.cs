@@ -15,6 +15,7 @@ public class EnhancedAcknowledgmentDto
     public AcknowledgmentPriority Priority { get; set; } = AcknowledgmentPriority.Medium;
     public AcknowledgmentErrorCode ErrorCode { get; set; } = AcknowledgmentErrorCode.None;
     public string? ErrorMessage { get; set; }
+    public string SessionId { get; set; } = string.Empty;
     public int RetryCount { get; set; } = 0;
     public DateTime? NextRetryAt { get; set; }
     public Dictionary<string, object>? Metadata { get; set; }

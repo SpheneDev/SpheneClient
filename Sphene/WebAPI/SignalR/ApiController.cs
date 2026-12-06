@@ -113,7 +113,6 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         Mediator.Subscribe<CyclePauseMessage>(this, (msg) => _ = CyclePauseAsync(msg.UserData));
         Mediator.Subscribe<CensusUpdateMessage>(this, (msg) => _lastCensus = msg);
         Mediator.Subscribe<PauseMessage>(this, (msg) => _ = PauseAsync(msg.UserData));
-        Mediator.Subscribe<SendCharacterDataAcknowledgmentMessage>(this, (msg) => _ = UserSendCharacterDataAcknowledgmentV2(new CharacterDataAcknowledgmentEventDto(msg.AcknowledgmentDto)));
         Mediator.Subscribe<FileTransferAckMessage>(this, (msg) => _ = UserAckFileTransfer(msg));
 
         ServerState = ServerState.Offline;

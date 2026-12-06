@@ -583,24 +583,16 @@ public partial class ApiController
         Logger.LogDebug("UserSendCharacterDataAcknowledgment called - Hash: {hash}, User: {user}, Success: {success}, Connected: {connected}", 
             acknowledgmentDto.DataHash[..Math.Min(8, acknowledgmentDto.DataHash.Length)], acknowledgmentDto.User.AliasOrUID, acknowledgmentDto.Success, IsConnected);
         
-        if (!IsConnected) 
+        if (!IsConnected)
         {
-            Logger.LogWarning("Cannot send acknowledgment - not connected to server. Hash: {hash}", 
+            Logger.LogWarning("Cannot send acknowledgment - not connected to server. Hash: {hash}",
                 acknowledgmentDto.DataHash[..Math.Min(8, acknowledgmentDto.DataHash.Length)]);
-            return;
+            throw new InvalidOperationException("Cannot send acknowledgment while disconnected from the server");
         }
         
-        try
-        {
-            await _spheneHub!.SendAsync(nameof(UserSendCharacterDataAcknowledgmentV2), acknowledgmentEventDto).ConfigureAwait(false);
-            Logger.LogDebug("Successfully sent acknowledgment to server - Hash: {hash}", 
-                acknowledgmentDto.DataHash[..Math.Min(8, acknowledgmentDto.DataHash.Length)]);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to send acknowledgment to server - Hash: {hash}", 
-                acknowledgmentDto.DataHash[..Math.Min(8, acknowledgmentDto.DataHash.Length)]);
-        }
+        await _spheneHub!.SendAsync(nameof(UserSendCharacterDataAcknowledgmentV2), acknowledgmentEventDto).ConfigureAwait(false);
+        Logger.LogDebug("Successfully sent acknowledgment to server - Hash: {hash}",
+            acknowledgmentDto.DataHash[..Math.Min(8, acknowledgmentDto.DataHash.Length)]);
     }
 
     public async Task<List<UserHousingPropertyDto>> UserGetHousingProperties()

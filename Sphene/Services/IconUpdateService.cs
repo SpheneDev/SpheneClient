@@ -3,6 +3,7 @@ using Sphene.Services.Events;
 using Sphene.Services.Mediator;
 using Sphene.UI.Components;
 using Microsoft.Extensions.Logging;
+using System;
 
 namespace Sphene.Services;
 
@@ -22,6 +23,7 @@ public class IconUpdateService : IMediatorSubscriber, IDisposable
         
         // Subscribe to icon update events to trigger UI refresh
         _mediator.Subscribe<UserPairIconUpdateMessage>(this, OnIconUpdate);
+        _mediator.Subscribe<AcknowledgmentUiRefreshMessage>(this, OnAcknowledgmentUiRefresh);
     }
     
     private void OnIconUpdate(UserPairIconUpdateMessage message)
@@ -30,6 +32,13 @@ public class IconUpdateService : IMediatorSubscriber, IDisposable
             message.User.UID, message.UpdateType);
         
         // Publish RefreshUiMessage to trigger icon-only refresh
+        _mediator.Publish(new RefreshUiMessage());
+    }
+
+    private void OnAcknowledgmentUiRefresh(AcknowledgmentUiRefreshMessage message)
+    {
+        _logger.LogDebug("Acknowledgment UI refresh received for user {UserUID}, ack: {AcknowledgmentId}, refreshAll: {RefreshAll}",
+            message.User?.UID ?? "all", message.AcknowledgmentId ?? "-", message.RefreshAll);
         _mediator.Publish(new RefreshUiMessage());
     }
     
