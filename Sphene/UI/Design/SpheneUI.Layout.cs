@@ -683,6 +683,15 @@ public static partial class SpheneUI
             public float ChildRight;
         }
 
+        private static bool HasNonScrollableNavContentAncestor()
+        {
+            foreach (var state in NavContentStack)
+            {
+                if (!state.Scrollable) return true;
+            }
+            return false;
+        }
+
         private static readonly Stack<ScrollAreaState> ScrollAreaStack = new();
 
         // Last measured scrollMax per scroll-area id · the bottom spacer is
@@ -738,7 +747,7 @@ public static partial class SpheneUI
                 TopInset = topInset,
                 ParentMin = ImGui.GetWindowPos(),
                 ParentMax = ImGui.GetWindowPos() + ImGui.GetWindowSize(),
-                Depth = ScrollAreaStack.Count,
+                Depth = ScrollAreaStack.Count + (HasNonScrollableNavContentAncestor() ? 1 : 0),
             };
             if (noPadding || contentPadding.HasValue)
             {
@@ -2834,7 +2843,7 @@ public static partial class SpheneUI
                 ScrollHints = scrollHints,
                 BaseColor = baseColor,
                 HasHost = hadRail,
-                Depth = ScrollAreaStack.Count,
+                Depth = ScrollAreaStack.Count + (HasNonScrollableNavContentAncestor() ? 1 : 0),
                 HostMin = state.WindowMin,
                 HostMax = parentMax,
             };

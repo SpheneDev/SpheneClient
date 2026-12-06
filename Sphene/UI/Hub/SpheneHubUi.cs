@@ -977,9 +977,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             if (SpheneUI.Controls.IconButton("##hub-support-admin", FontAwesomeIcon.ShieldAlt,
                     enabled: _apiController.IsConnected && _apiController.ServerInfo.SupportReportsEnabled, size: supportButtonSize))
             {
-                Mediator.Publish(new UiToggleMessage(typeof(Development.DevBridge.SupportReportAdminUi)));
+                Mediator.Publish(new UiToggleMessage(typeof(Development.DevBridge.AdminDashboardUi)));
             }
-            SpheneUI.AttachTooltip("Open the DevBridge support-report admin area");
+            SpheneUI.AttachTooltip("Open the DevBridge admin console");
         }
 #endif
         ImGui.SetCursorScreenPos(resumeFooterCursor);

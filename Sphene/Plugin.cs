@@ -694,8 +694,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<ISupportReportSubmitter, SupportReportService>();
             collection.AddScoped<StatusDebugUi>();
 #if SPHENE_DEV_BRIDGE
-            collection.AddScoped<Development.DevBridge.SupportReportAdminUi>();
-            collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<Development.DevBridge.SupportReportAdminUi>());
+            collection.AddScoped<Development.DevBridge.AdminDashboardUi>();
+            collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<Development.DevBridge.AdminDashboardUi>());
 #endif
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<StatusDebugUi>());
             collection.AddScoped<StatusDebugLogPopupUi>();
