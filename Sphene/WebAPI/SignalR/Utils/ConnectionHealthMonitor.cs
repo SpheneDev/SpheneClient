@@ -134,9 +134,12 @@ public class ConnectionHealthMonitor : IDisposable
                         "Connection marked as unhealthy due to prolonged disconnection ({minutes} minutes)",
                         TimeSinceLastSuccess.TotalMinutes);
                 }
-                _logger.LogDebug(
-                    "Health check completed. Healthy: {healthy}, Consecutive failures: {failures}, Time since last success: {time}",
-                    IsHealthy, _consecutiveFailures, TimeSinceLastSuccess);
+                if (!IsHealthy || _consecutiveFailures > 0)
+                {
+                    _logger.LogDebug(
+                        "Connection health requires attention. Healthy: {healthy}, Consecutive failures: {failures}, Time since last success: {time}",
+                        IsHealthy, _consecutiveFailures, TimeSinceLastSuccess);
+                }
             }
             finally
             {

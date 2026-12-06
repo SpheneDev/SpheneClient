@@ -632,16 +632,13 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         while (!ct.IsCancellationRequested && _spheneHub != null)
         {
             await Task.Delay(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
-            Logger.LogDebug("Checking Client Health State");
-
             bool requireReconnect = await RefreshTokenAsync(ct).ConfigureAwait(false);
 
             if (requireReconnect) break;
 
             try
             {
-                var healthCheckResult = await CheckClientHealth().ConfigureAwait(false);
-                Logger.LogDebug("Health check completed with result: {result}", healthCheckResult);
+                _ = await CheckClientHealth().ConfigureAwait(false);
                 
                 // Record successful health check regardless of server response
                 // The fact that we can communicate with the server means the connection is healthy
@@ -740,6 +737,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         OnAnnouncementPublished((dto) => _ = Client_AnnouncementPublished(dto));
         OnAnnouncementsChanged(() => _ = Client_AnnouncementsChanged());
         OnAdminSupportReportCreated((dto) => _ = Client_AdminSupportReportCreated(dto));
+        OnAdminSupportReportDeleted((dto) => _ = Client_AdminSupportReportDeleted(dto));
         OnCommunityChanged((dto) => _ = Client_CommunityChanged(dto));
         OnUserReactionChanged((dto) => _ = Client_UserReactionChanged(dto));
         OnUserNotification((dto) => _ = Client_UserNotification(dto));
@@ -805,6 +803,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         _spheneHub.Remove(nameof(Client_AnnouncementPublished));
         _spheneHub.Remove(nameof(Client_AnnouncementsChanged));
         _spheneHub.Remove(nameof(Client_AdminSupportReportCreated));
+        _spheneHub.Remove(nameof(Client_AdminSupportReportDeleted));
         _spheneHub.Remove(nameof(Client_CommunityChanged));
         _spheneHub.Remove(nameof(Client_UserNotification));
     }

@@ -321,6 +321,7 @@ public record OpenPairRequestsUiMessage : SameThreadMessage;
 public record AnnouncementPublishedMessage(Sphene.API.Dto.Announcement.AnnouncementDto Announcement) : MessageBase;
 public record AnnouncementsChangedMessage : MessageBase;
 public record AdminSupportReportCreatedMessage(Sphene.API.Dto.Support.SupportReportSummaryDto Report) : MessageBase;
+public record AdminSupportReportDeletedMessage(Sphene.API.Dto.Support.SupportReportDeletedDto Report) : MessageBase;
 
 // Community content changed on a syncshell · caches for that shell invalidate.
 public record CommunityChangedMessage(Sphene.API.Dto.Group.CommunityChangedDto Community) : MessageBase;

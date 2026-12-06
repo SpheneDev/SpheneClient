@@ -675,6 +675,20 @@ public partial class ApiController
         _spheneHub!.On(nameof(Client_AdminSupportReportCreated), act);
     }
 
+    /// <summary>Admin-only deletion notice · metadata only, never payload or reporter identity.</summary>
+    public Task Client_AdminSupportReportDeleted(SupportReportDeletedDto dto)
+    {
+        Logger.LogDebug("Support report deleted: {reference}", dto.ReferenceCode);
+        ExecuteSafely(() => Mediator.Publish(new AdminSupportReportDeletedMessage(dto)));
+        return Task.CompletedTask;
+    }
+
+    public void OnAdminSupportReportDeleted(Action<SupportReportDeletedDto> act)
+    {
+        if (_initialized) return;
+        _spheneHub!.On(nameof(Client_AdminSupportReportDeleted), act);
+    }
+
     /// <summary>A reaction changed on profile-owned content · surfaces patch
     /// counts in place - nothing invalidates, nothing reloads.</summary>
     public Task Client_UserReactionChanged(UserReactionChangedDto dto)

@@ -28,4 +28,10 @@ public partial class ApiController
         CheckConnection();
         return await _spheneHub!.InvokeAsync<bool>(nameof(AdminSetSupportReportStatus), id, status).ConfigureAwait(false);
     }
+
+    public async Task<bool> AdminDeleteSupportReport(long id)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<bool>(nameof(AdminDeleteSupportReport), id).ConfigureAwait(false);
+    }
 }

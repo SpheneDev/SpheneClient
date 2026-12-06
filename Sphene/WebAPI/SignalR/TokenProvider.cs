@@ -248,7 +248,6 @@ public sealed class TokenProvider : IDisposable, IMediatorSubscriber
             jwtIdentifier = _lastJwtIdentifier;
         }
 
-        _logger.LogDebug("GetIdentifier: Using identifier {identifier}", jwtIdentifier);
         return jwtIdentifier;
     }
 

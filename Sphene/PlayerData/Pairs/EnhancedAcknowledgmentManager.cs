@@ -404,7 +404,6 @@ public class EnhancedAcknowledgmentManager : DisposableMediatorSubscriberBase
                 var sessionMaxAge = _isInDuty ? DutySessionMaxAge : DefaultSessionMaxAge;
                 await _sessionManager.CleanupOldSessions(sessionMaxAge).ConfigureAwait(false);
                 
-                Logger.LogDebug("Completed cleanup of old acknowledgments and sessions");
             }
             catch (Exception ex)
             {

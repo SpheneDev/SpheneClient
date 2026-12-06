@@ -102,7 +102,6 @@ public sealed class SpheneMediator : IHostedService
         try
         {
             _subscriberDict.TryAdd(typeof(T), []);
-            _logger.LogDebug("Subscribing {subscriber} to {messageType}", subscriber.GetType().Name, typeof(T).Name);
             if (_subscriberDict[typeof(T)].Any(p => p.Subscriber == subscriber))
             {
                 _logger.LogDebug("Skipping duplicate subscription for {subscriber} to {messageType}", subscriber.GetType().Name, typeof(T).Name);
@@ -110,8 +109,6 @@ public sealed class SpheneMediator : IHostedService
             }
             var subscriberAction = new SubscriberAction(subscriber, action);
             _subscriberDict[typeof(T)].Add(subscriberAction);
-            _logger.LogDebug("Successfully subscribed {subscriber} to {messageType}. Total subscribers for this message: {count}", 
-                subscriber.GetType().Name, typeof(T).Name, _subscriberDict[typeof(T)].Count);
         }
         finally
         {
@@ -143,9 +140,9 @@ public sealed class SpheneMediator : IHostedService
             foreach (Type kvp in _subscriberDict.Select(k => k.Key))
             {
                 int unSubbed = _subscriberDict[kvp]?.RemoveWhere(p => p.Subscriber == subscriber) ?? 0;
-                if (unSubbed > 0)
+                if (unSubbed > 1)
                 {
-                    _logger.LogDebug("{sub} unsubscribed from {msg}", subscriber.GetType().Name, kvp.Name);
+                    _logger.LogWarning("Removed {count} duplicate subscriptions for {sub} from {msg}", unSubbed, subscriber.GetType().Name, kvp.Name);
                 }
             }
         }

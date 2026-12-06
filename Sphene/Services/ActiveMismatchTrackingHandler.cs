@@ -90,7 +90,10 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
             }
 
             var visiblePairs = pairsToCheck.Where(p => p.IsVisible).ToList();
-            _logger.LogDebug("[MismatchTracker] Checking {visible}/{total} visible pairs", visiblePairs.Count, pairsToCheck.Count);
+            if (visiblePairs.Count > 0)
+            {
+                _logger.LogDebug("[MismatchTracker] Checking {visible}/{total} visible pairs", visiblePairs.Count, pairsToCheck.Count);
+            }
 
             foreach (var pair in visiblePairs)
             {
