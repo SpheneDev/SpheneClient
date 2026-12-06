@@ -2257,18 +2257,6 @@ public sealed class SupporterNameplateStudioUi
     // Moved from SettingsUi · rows and pickers
     // ------------------------------------------------------------------
 
-    private static void BeginSupporterSwatchCluster(int count)
-    {
-        var swatch = SpheneUI.Metrics.SwatchSize;
-        var gap = SpheneUI.Metrics.Gap;
-        var width = count * swatch + (count - 1) * gap;
-        var cursor = ImGui.GetCursorScreenPos();
-        var right = cursor.X + SpheneUI.Controls.BoundedAvailX()
-            - SpheneUI.Metrics.TrailingIconReserve;
-        ImGui.SetCursorScreenPos(new Vector2(right - width,
-            cursor.Y + (ImGui.GetFrameHeight() - swatch) * 0.5f));
-    }
-
     private static void BeginSupporterRow(string label, bool indented = false)
     {
         SpheneUI.GroupState.RowStart();
@@ -2471,12 +2459,20 @@ public sealed class SupporterNameplateStudioUi
         => new(((c >> 24) & 0xFF) / 255f, ((c >> 16) & 0xFF) / 255f,
             ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f);
 
-    /// <summary>Development-workbench override table for game-data-backed color
-    /// resolution. Production never populates it - the workbench seeds resolved
+    /// <summary>Development-workbench override tables for game-data-backed color
+    /// resolution. Production never populates them - the workbench seeds resolved
     /// RGBA values transported from the live client because the game UIColor
     /// sheets backing UIForeground/UIGlow payloads do not exist there.</summary>
-    public static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, uint> DevUiForegroundColorOverrides = new();
-    public static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, uint> DevUiGlowColorOverrides = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, uint> DevUiForegroundColorOverrides = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, uint> DevUiGlowColorOverrides = new();
+
+    /// <summary>Seeds one resolved foreground color for the development workbench.</summary>
+    public static void SetDevUiForegroundColorOverride(ushort colorKey, uint rgba)
+        => DevUiForegroundColorOverrides[colorKey] = rgba;
+
+    /// <summary>Seeds one resolved glow color for the development workbench.</summary>
+    public static void SetDevUiGlowColorOverride(ushort colorKey, uint rgba)
+        => DevUiGlowColorOverrides[colorKey] = rgba;
 
     private static Vector4 ResolveUiForegroundColor(ushort colorKey)
     {
