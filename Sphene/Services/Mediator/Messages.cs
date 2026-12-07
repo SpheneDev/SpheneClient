@@ -323,6 +323,14 @@ public record AnnouncementsChangedMessage : MessageBase;
 public record AdminSupportReportCreatedMessage(Sphene.API.Dto.Support.SupportReportSummaryDto Report) : MessageBase;
 public record AdminSupportReportDeletedMessage(Sphene.API.Dto.Support.SupportReportDeletedDto Report) : MessageBase;
 
+// Local Dalamud crash-artifact reporting. Payload objects remain client-side.
+// Presentation projections transport only redacted inbox metadata.
+public record CrashReportDetectedMessage(CrashArtifactInfo Artifact, int AdditionalCrashCount) : MessageBase;
+public record OpenCrashSupportReportMessage(CrashArtifactInfo Artifact, int AdditionalCrashCount = 0) : MessageBase;
+public record CrashReportDismissedMessage(string ArtifactKey) : MessageBase;
+public record CrashReportSubmittedMessage(string ArtifactKey) : MessageBase;
+public record CrashReportHandledMessage(string ArtifactKey) : MessageBase;
+
 // Community content changed on a syncshell · caches for that shell invalidate.
 public record CommunityChangedMessage(Sphene.API.Dto.Group.CommunityChangedDto Community) : MessageBase;
 public record CommunityReactionWrittenMessage : MessageBase;

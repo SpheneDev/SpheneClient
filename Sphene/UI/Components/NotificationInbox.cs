@@ -95,6 +95,7 @@ internal static class NotificationInbox
             InboxKind.Update => FontAwesomeIcon.ArrowCircleUp,
             InboxKind.AreaBoundConsent => FontAwesomeIcon.MapMarkedAlt,
             InboxKind.Chat => FontAwesomeIcon.CommentDots,
+            InboxKind.CrashReport => FontAwesomeIcon.Bug,
             InboxKind.Announcement => FontAwesomeIcon.Newspaper,
             InboxKind.Server when item.GroupGid != null => FontAwesomeIcon.Users,
             _ => FontAwesomeIcon.Bell,
@@ -105,6 +106,7 @@ internal static class NotificationInbox
             InboxKind.ModTransferDone => SpheneUI.Palette.CrystalBlue,
             InboxKind.AreaBoundConsent => SpheneUI.Palette.EtherealPurple,
             InboxKind.Chat => SpheneUI.Palette.SpheneGold,
+            InboxKind.CrashReport => SpheneUI.Colors.Warning,
             _ => SpheneUI.Palette.SpheneGold,
         };
 
@@ -219,6 +221,10 @@ internal static class NotificationInbox
         }
         if (SpheneUI.Icons.Button(FontAwesomeIcon.Times))
         {
+            if (item.Kind == InboxKind.CrashReport && item.Payload is CrashArtifactInfo dismissedCrash)
+            {
+                mediator.Publish(new CrashReportDismissedMessage(dismissedCrash.Key));
+            }
             inbox.Dismiss(item.Id);
         }
         SpheneUI.AttachTooltip("Dismiss");
@@ -255,6 +261,7 @@ internal static class NotificationInbox
         InboxKind.Update => "View update",
         InboxKind.AreaBoundConsent => "Review consent",
         InboxKind.Chat => "Open chat",
+        InboxKind.CrashReport => "Review crash report",
         InboxKind.Announcement => "Read announcement",
         _ => "Open",
     };
@@ -283,6 +290,8 @@ internal static class NotificationInbox
                 inbox.Dismiss(i.Id);
             }
             : null,
+        InboxKind.CrashReport when item.Payload is CrashArtifactInfo crash =>
+            (m, inbox, i) => m.Publish(new OpenCrashSupportReportMessage(crash)),
         InboxKind.Announcement when item.Payload is long articleId =>
             (m, inbox, i) => { m.Publish(new OpenSpheneHubMessage(NewsArticleId: articleId)); inbox.Dismiss(i.Id); },
         InboxKind.Server => ServerActionFor(item),

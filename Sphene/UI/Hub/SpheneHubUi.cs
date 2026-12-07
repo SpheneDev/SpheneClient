@@ -63,6 +63,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private string _supportReportNote = string.Empty;
     private string? _supportReportReference;
     private string? _supportReportError;
+    private CrashArtifactInfo? _supportReportCrashArtifact;
+    private int _supportReportAdditionalCrashCount;
 
     private SpheneHubPage _activePage = SpheneHubPage.Home;
     private bool _profileEditMode;
@@ -482,6 +484,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             // Already-open-but-folded must expand too - OnOpen only fires on
             // the closed->open transition, so reset the fold explicitly.
+            SpheneUI.Chrome.ResetFold(this, WindowName);
+            IsOpen = true;
+        });
+        Mediator.Subscribe<OpenCrashSupportReportMessage>(this, msg =>
+        {
+            OpenSupportReportDialog(msg.Artifact, msg.AdditionalCrashCount);
             SpheneUI.Chrome.ResetFold(this, WindowName);
             IsOpen = true;
         });
@@ -1828,11 +1836,26 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     internal void OpenSupportReportDialog()
     {
+        OpenSupportReportDialog(null, 0);
+    }
+
+    private void OpenSupportReportDialog(CrashArtifactInfo? crashArtifact, int additionalCrashCount)
+    {
         _supportReportOpen = true;
         _supportReportBusy = false;
         _supportReportSuccess = false;
         _supportReportReference = null;
         _supportReportError = null;
+        _supportReportNote = string.Empty;
+        _supportReportCrashArtifact = crashArtifact;
+        _supportReportAdditionalCrashCount = additionalCrashCount;
+    }
+
+    private void CloseSupportReportDialog()
+    {
+        _supportReportOpen = false;
+        _supportReportCrashArtifact = null;
+        _supportReportAdditionalCrashCount = 0;
     }
 
     /// <summary>Explicit user-consent support-report dialog. The first click
@@ -1842,23 +1865,56 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     {
         if (!_supportReportOpen) return;
         var scale = SpheneUI.Scale;
-        var width = 560f * scale;
+        var width = (_supportReportCrashArtifact == null ? 560f : 620f) * scale;
         var viewport = ImGui.GetMainViewport();
         ImGui.SetNextWindowPos(viewport.WorkPos + (viewport.WorkSize - new Vector2(width, 420f * scale)) * 0.5f, ImGuiCond.Appearing);
         ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0f), new Vector2(width, float.MaxValue));
         var open = _supportReportOpen;
         using var themeScope = SpheneUI.Theme.ContextMenuScope();
-        if (ImGui.Begin("Send Support Report###sphene-support-report", ref open,
+        if (ImGui.Begin((_supportReportCrashArtifact == null ? "Send Support Report" : "Send Crash Report") + "###sphene-support-report", ref open,
                 ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking
                 | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize))
         {
             using var bound = SpheneUI.Layout.SuppressBound();
-            SpheneUI.Text.Wrapped("Send a bounded diagnostics package to the Sphene server so support can investigate connection, synchronization and client issues.");
+            var crashArtifact = _supportReportCrashArtifact;
+            var isCrashReport = crashArtifact != null;
+            if (isCrashReport)
+            {
+                SpheneUI.Text.Wrapped("A Dalamud/game crash log was detected and Sphene or ShrinkU code appears in the crashed thread's call stack. You can help improve stability by sending the exact crash log together with the Sphene trace leading up to it. Crashes without any involvement are never reported here.");
+            }
+            else
+            {
+                SpheneUI.Text.Wrapped("Send a bounded diagnostics package to the Sphene server so support can investigate connection, synchronization and client issues.");
+            }
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+            if (crashArtifact != null)
+            {
+                var crashSummary = string.IsNullOrWhiteSpace(crashArtifact.Summary)
+                    ? "The crash log was created by Dalamud's crash handler."
+                    : crashArtifact.Summary;
+                SpheneUI.Layout.Callout(crashSummary, FontAwesomeIcon.Bug, SpheneUI.Colors.Warning, "Detected crash");
+                SpheneUI.Text.MutedWrapped("Crash time: " + SpheneUI.Text.FormatDateTime(crashArtifact.CrashTimeUtc.ToLocalTime(), true)
+                    + " · " + crashArtifact.FileName
+                    + (string.IsNullOrWhiteSpace(crashArtifact.ExceptionCode) ? string.Empty : " · code " + crashArtifact.ExceptionCode));
+                if (_supportReportAdditionalCrashCount > 0)
+                {
+                    SpheneUI.Text.Muted("This is the newest of " + (_supportReportAdditionalCrashCount + 1) + " unreported crash logs. Older logs can be reviewed after this one.");
+                }
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+            }
             SpheneUI.Text.Colored("Included in the report", SpheneUI.Colors.TextPrimary);
-            SpheneUI.Text.Wrapped("• Status Debug events at Debug level and above, with details and APPLY details included even if those display filters are off.");
-            SpheneUI.Text.Wrapped("• A bounded tail of the recent Sphene trace log, plus client version, server shard, connection state and non-secret diagnostic settings.");
-            SpheneUI.Text.Wrapped("• Your optional note below. Chat content, profile media, secret keys, tokens and mod files are not included.");
+            if (isCrashReport)
+            {
+                SpheneUI.Text.Wrapped("• The detected Dalamud crash log. Very large crash logs are bounded with the middle omitted; the memory dump (.dmp) is never uploaded.");
+                SpheneUI.Text.Wrapped("• Sphene trace entries from the 10 minutes before the crash through shortly after it, plus Status Debug events and non-secret client diagnostic settings.");
+                SpheneUI.Text.Wrapped("• Your optional short description below. Chat content, profile media, secret keys, tokens and mod files are not included.");
+            }
+            else
+            {
+                SpheneUI.Text.Wrapped("• Status Debug events at Debug level and above, with details and APPLY details included even if those display filters are off.");
+                SpheneUI.Text.Wrapped("• A bounded tail of the recent Sphene trace log, plus client version, server shard, connection state and non-secret diagnostic settings.");
+                SpheneUI.Text.Wrapped("• Your optional note below. Chat content, profile media, secret keys, tokens and mod files are not included.");
+            }
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
             SpheneUI.Text.Colored("Privacy", SpheneUI.Colors.TextPrimary);
             SpheneUI.Text.Wrapped("Known UIDs, aliases, character and pair names, credentials and local user paths are pseudonymized or redacted on this client before upload. Staff see a reference code, not your account identity. The server keeps an internal account link only for abuse prevention and rate limiting.");
@@ -1869,7 +1925,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneUI.Text.ColoredWrapped("Report sent successfully. Reference: " + (_supportReportReference ?? "unknown"), SpheneUI.Colors.Success);
                 if (SpheneUI.Controls.PrimaryButton("Close##support-report-close", FontAwesomeIcon.Check))
                 {
-                    _supportReportOpen = false;
+                    CloseSupportReportDialog();
                 }
                 ImGui.SameLine();
                 if (SpheneUI.Controls.Button("Copy Reference##support-report-copy"))
@@ -1882,27 +1938,35 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneUI.Controls.InputTextMultiline("##support-report-note", ref _supportReportNote, 1000,
                     new Vector2(width - 32f * scale, 82f * scale),
                     ImGuiInputTextFlags.None, preferredWidth: width - 32f * scale);
-                SpheneUI.Text.Wrapped("Optional: describe what happened and when. Do not include passwords, secret keys or private chat content.");
+                SpheneUI.Text.Wrapped(isCrashReport
+                    ? "Optional but very helpful: briefly describe what you were doing when the crash happened. Do not include passwords, secret keys or private chat content."
+                    : "Optional: describe what happened and when. Do not include passwords, secret keys or private chat content.");
                 if (!string.IsNullOrWhiteSpace(_supportReportError))
                 {
                     SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
                     SpheneUI.Text.ColoredWrapped("The report could not be sent: " + _supportReportError, SpheneUI.Colors.Danger);
                 }
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-                if (SpheneUI.Controls.PrimaryButton(_supportReportBusy ? "Sending...##support-report-send" : "Send Report##support-report-send",
+                if (SpheneUI.Controls.PrimaryButton(
+                        _supportReportBusy ? "Sending...##support-report-send" : (isCrashReport ? "Send Crash Report##support-report-send" : "Send Report##support-report-send"),
                         FontAwesomeIcon.PaperPlane, enabled: !_supportReportBusy && _apiController.IsConnected))
                 {
                     _supportReportBusy = true;
                     _supportReportError = null;
                     var note = _supportReportNote;
+                    var submittedCrash = crashArtifact;
                     _ = Task.Run(async () =>
                     {
-                        var result = await _supportReportService.SubmitAsync(note).ConfigureAwait(false);
+                        var result = await _supportReportService.SubmitAsync(note, submittedCrash).ConfigureAwait(false);
                         _supportReportBusy = false;
                         if (result.Accepted)
                         {
                             _supportReportSuccess = true;
                             _supportReportReference = result.ReferenceCode;
+                            if (submittedCrash != null)
+                            {
+                                Mediator.Publish(new CrashReportSubmittedMessage(submittedCrash.Key));
+                            }
                         }
                         else
                         {
@@ -1913,12 +1977,22 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 ImGui.SameLine();
                 if (!_supportReportBusy && SpheneUI.Controls.Button("Cancel##support-report-cancel"))
                 {
-                    _supportReportOpen = false;
+                    CloseSupportReportDialog();
+                }
+                if (isCrashReport && !_supportReportBusy)
+                {
+                    ImGui.SameLine();
+                    if (SpheneUI.Controls.SegmentButton("Don't ask again##support-report-dismiss-crash", FontAwesomeIcon.BellSlash))
+                    {
+                        Mediator.Publish(new CrashReportDismissedMessage(crashArtifact!.Key));
+                        CloseSupportReportDialog();
+                    }
+                    SpheneUI.AttachTooltip("Dismiss only this detected crash. Future new crash logs can still be reported.");
                 }
             }
         }
         ImGui.End();
-        if (!open) _supportReportOpen = false;
+        if (!open) CloseSupportReportDialog();
     }
 
     private void DrawHubHeaderBand(Vector2 bandMin, float bandHeight, float railRightX, Vector4 accent)

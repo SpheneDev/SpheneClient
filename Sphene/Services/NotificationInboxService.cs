@@ -47,6 +47,8 @@ public class NotificationInboxService : DisposableMediatorSubscriberBase, IHoste
         Mediator.Subscribe<UserNotificationReceivedMessage>(this, OnServerNotification);
         Mediator.Subscribe<ChatMessageReadyMessage>(this, OnChatMessage);
         Mediator.Subscribe<ChatConversationOpenedMessage>(this, OnChatOpened);
+        Mediator.Subscribe<CrashReportDetectedMessage>(this, OnCrashReportDetected);
+        Mediator.Subscribe<CrashReportHandledMessage>(this, msg => _state.Remove($"crash:{msg.ArtifactKey}"));
         Mediator.Subscribe<ConnectedMessage>(this, msg => _ = SyncServerNotificationsAsync());
         Mediator.Subscribe<DisconnectedMessage>(this, msg => _state.Reset());
     }
@@ -135,6 +137,22 @@ public class NotificationInboxService : DisposableMediatorSubscriberBase, IHoste
 
     private void OnChatOpened(ChatConversationOpenedMessage msg)
         => _state.Remove($"chat:{msg.OtherUid}");
+
+    private void OnCrashReportDetected(CrashReportDetectedMessage msg)
+    {
+        var crashTime = msg.Artifact.CrashTimeUtc.ToLocalTime();
+        var detail = "Crash log from " + crashTime.ToString("MMM d, yyyy HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        if (msg.AdditionalCrashCount > 0)
+        {
+            detail += " · " + msg.AdditionalCrashCount + " older unreported crash log" + (msg.AdditionalCrashCount == 1 ? string.Empty : "s") + " pending";
+        }
+        _state.Add(new InboxItem($"crash:{msg.Artifact.Key}", InboxKind.CrashReport,
+            "A crash log was detected",
+            detail,
+            DateTimeOffset.UtcNow,
+            msg.Artifact,
+            Source: "Sphene diagnostics"));
+    }
 
     /// <summary>Reconnect sync: pull unread durable notifications and drop
     /// session entries the server no longer reports unread.</summary>

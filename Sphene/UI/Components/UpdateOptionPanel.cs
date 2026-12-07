@@ -75,7 +75,8 @@ public static class UpdateOptionPanel
         PublicProfilesFollow,
         CommunityGathering,
         CharacterInspector,
-        CharacterInspectorAppearanceSettings
+        CharacterInspectorAppearanceSettings,
+        CrashReportPrompt
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -136,6 +137,7 @@ public static class UpdateOptionPanel
         new("v.1.1.48", [Link.CommunityGathering]),
         new("v.1.1.49", [Link.CharacterInspector]),
         new("v.1.1.50", [Link.CharacterInspectorAppearanceSettings]),
+        new("v.1.1.51", [Link.CrashReportPrompt]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -202,7 +204,8 @@ public static class UpdateOptionPanel
         [Link.PublicProfilesFollow] = "Community: Public profiles · Community-Hub search, Follow/Following feed & profile deep-links",
         [Link.CommunityGathering] = "Community overview · your syncshells and Chronicle editor",
         [Link.CharacterInspector] = "Character Data: read-only Character Inspector",
-        [Link.CharacterInspectorAppearanceSettings] = "Character Data: Appearance Settings and Diagnostics"
+        [Link.CharacterInspectorAppearanceSettings] = "Character Data: Appearance Settings and Diagnostics",
+        [Link.CrashReportPrompt] = "Diagnostics: Dalamud crash report prompt"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -543,6 +546,11 @@ public static class UpdateOptionPanel
         {
             SpheneUI.Text.Wrapped("The Inspector gains persistent Appearance Settings for automatic refresh, slot presentation, mod attribution visibility, advanced details and diagnostics. Full diagnostics move to the dedicated Diagnostics view; Appearance Restore defaults affects only these Inspector settings.");
             SpheneUI.Controls.HelpText("Open Character Data > Appearance > Appearance Settings in the Sphene Hub or standalone Character Data window.");
+        },
+        [Link.CrashReportPrompt] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("When a new Dalamud crash log involving Sphene or ShrinkU is detected after a restart, Sphene can politely offer an explicit crash report. Crashes without any involvement are ignored silently so they never nag. The report can include the exact crash log, Sphene trace entries from the 10 minutes before the crash and a short user description. Memory dump files are never uploaded.");
+            SpheneUI.Controls.HelpText("Open the crash entry in Sphene notifications, review the privacy disclosure and choose Send Crash Report. Dismissing applies only to that specific crash.");
         }
     };
 

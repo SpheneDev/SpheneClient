@@ -5,5 +5,5 @@ namespace Sphene.Services;
 /// <summary>Submits the explicitly user-confirmed support diagnostics package.</summary>
 public interface ISupportReportSubmitter
 {
-    Task<SupportReportSubmitResultDto> SubmitAsync(string? userNote, CancellationToken cancellationToken = default);
+    Task<SupportReportSubmitResultDto> SubmitAsync(string? userNote, CrashArtifactInfo? crashArtifact = null, CancellationToken cancellationToken = default);
 }

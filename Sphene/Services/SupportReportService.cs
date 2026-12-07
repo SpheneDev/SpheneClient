@@ -26,6 +26,11 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
     private const int MaxDebugJsonBytes = 512 * 1024;
     private const int MaxTraceFiles = 2;
     private const int MaxTraceTailBytesPerFile = 128 * 1024;
+    private const int MaxCrashLogBytes = 512 * 1024;
+    private const int MaxCrashTraceFiles = 2;
+    private const int MaxCrashTraceBytesPerFile = 192 * 1024;
+    private static readonly TimeSpan CrashTraceLookback = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan CrashTraceLookahead = TimeSpan.FromMinutes(2);
     private const int MaxUncompressedBytes = 2 * 1024 * 1024;
     private const int MaxCompressedBytes = 768 * 1024;
     private const int MaxUserNoteLength = 1000;
@@ -57,7 +62,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
         _statusDebugUi = statusDebugUi;
     }
 
-    public async Task<SupportReportSubmitResultDto> SubmitAsync(string? userNote, CancellationToken cancellationToken = default)
+    public async Task<SupportReportSubmitResultDto> SubmitAsync(string? userNote, CrashArtifactInfo? crashArtifact = null, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -70,7 +75,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
                 return new(false, "support-reports-unavailable-on-this-server", null, null);
             }
 
-            var package = await Task.Run(() => BuildPackage(userNote, cancellationToken), cancellationToken).ConfigureAwait(false);
+            var package = await Task.Run(() => BuildPackage(userNote, crashArtifact, cancellationToken), cancellationToken).ConfigureAwait(false);
             var uncompressed = Encoding.UTF8.GetBytes(package);
             if (uncompressed.Length > MaxUncompressedBytes)
             {
@@ -107,7 +112,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
         }
     }
 
-    private string BuildPackage(string? userNote, CancellationToken cancellationToken)
+    private string BuildPackage(string? userNote, CrashArtifactInfo? crashArtifact, CancellationToken cancellationToken)
     {
         var sanitizer = CreateSanitizer();
         var generatedAt = DateTimeOffset.UtcNow;
@@ -127,13 +132,19 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
                 ["errorType"] = ex.GetType().Name,
             };
         }
-        var traceFiles = ReadTraceLogTails(sanitizer, cancellationToken);
+        var traceFiles = crashArtifact == null
+            ? ReadTraceLogTails(sanitizer, cancellationToken)
+            : [];
+        var crashPayload = crashArtifact == null
+            ? null
+            : BuildCrashPayload(crashArtifact, sanitizer, cancellationToken);
         var note = string.IsNullOrWhiteSpace(userNote) ? null : sanitizer(userNote.Trim());
         if (note?.Length > MaxUserNoteLength) note = note[..MaxUserNoteLength];
 
         var payload = new
         {
             FormatVersion,
+            ReportKind = crashArtifact == null ? "general" : "crash",
             GeneratedAtUtc = generatedAt,
             Client = new
             {
@@ -152,6 +163,9 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
                 IndependentOfInteractiveLogFilters = true,
                 TraceTailFiles = traceFiles.Count,
                 MaxTraceTailBytesPerFile,
+                CrashLogMaxBytes = crashArtifact == null ? 0 : MaxCrashLogBytes,
+                CrashTraceLookbackMinutes = crashArtifact == null ? 0 : (int)CrashTraceLookback.TotalMinutes,
+                CrashTraceFiles = crashArtifact == null ? 0 : MaxCrashTraceFiles,
                 Privacy = "Known account, pair, character, credential, token and local-user-path identifiers were pseudonymized or redacted client-side before upload.",
             },
             Configuration = new
@@ -166,6 +180,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
                 UseSpheneCdnDirectDownloads = _configService.Current.UseSpheneCdnDirectDownloads,
             },
             UserNote = note,
+            Crash = crashPayload,
             DebugEvents = debugEvents,
             TraceLogTails = traceFiles,
         };
@@ -212,6 +227,110 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
         if (node is not JsonValue value || !value.TryGetValue<string>(out var text)) return false;
         sanitized = sanitizer(text);
         return true;
+    }
+
+    private object BuildCrashPayload(CrashArtifactInfo artifact, Func<string, string> sanitizer, CancellationToken cancellationToken)
+    {
+        var windowEnd = artifact.CrashTimeUtc.Add(CrashTraceLookahead);
+        var windowStart = artifact.CrashTimeUtc.Subtract(CrashTraceLookback);
+        var crashLog = CrashReportTextCapture.CaptureHeadTail(artifact.FullPath, MaxCrashLogBytes);
+        var traceFiles = ReadCrashTraceWindow(windowStart, windowEnd, sanitizer, cancellationToken);
+
+        return new
+        {
+            artifact.FileName,
+            artifact.CrashTimeUtc,
+            artifact.FileLastWriteTimeUtc,
+            artifact.LengthBytes,
+            Summary = artifact.Summary == null ? null : sanitizer(artifact.Summary),
+            artifact.ExceptionCode,
+            artifact.ExceptionAddress,
+            artifact.DumpFileName,
+            MemoryDumpIncluded = false,
+            Log = new
+            {
+                artifact.FileName,
+                crashLog.SourceLengthBytes,
+                crashLog.CapturedBytes,
+                crashLog.Truncated,
+                crashLog.Error,
+                Text = sanitizer(crashLog.Text),
+            },
+            TraceWindow = new
+            {
+                StartUtc = windowStart,
+                EndUtc = windowEnd,
+                MaxCrashTraceBytesPerFile,
+                Files = traceFiles,
+                NoEntriesFound = traceFiles.Count == 0,
+            },
+        };
+    }
+
+    private List<object> ReadCrashTraceWindow(DateTimeOffset windowStartUtc, DateTimeOffset windowEndUtc,
+        Func<string, string> sanitizer, CancellationToken cancellationToken)
+    {
+        var result = new List<object>();
+        try
+        {
+            var directory = Path.Combine(_pluginInterface.ConfigDirectory.FullName, "tracelog");
+            if (!Directory.Exists(directory)) return result;
+            var files = new DirectoryInfo(directory).EnumerateFiles("sphene-trace-*.log")
+                .Where(file => file.LastWriteTimeUtc >= windowStartUtc.UtcDateTime.AddMinutes(-1)
+                    && file.CreationTimeUtc <= windowEndUtc.UtcDateTime)
+                .OrderBy(file => file.CreationTimeUtc)
+                .TakeLast(MaxCrashTraceFiles);
+            foreach (var file in files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var capture = TraceLogWindowExtractor.Extract(
+                        ReadLines(file.FullName, cancellationToken), windowStartUtc, windowEndUtc, MaxCrashTraceBytesPerFile);
+                    if (capture.MatchedRecords == 0) continue;
+                    result.Add(new
+                    {
+                        file.Name,
+                        file.Length,
+                        file.LastWriteTimeUtc,
+                        capture.MatchedRecords,
+                        capture.CapturedBytes,
+                        capture.Truncated,
+                        Text = sanitizer(capture.Text),
+                    });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    result.Add(new
+                    {
+                        file.Name,
+                        file.Length,
+                        file.LastWriteTimeUtc,
+                        MatchedRecords = 0,
+                        CapturedBytes = 0,
+                        Truncated = false,
+                        Text = "[trace capture failed: " + ex.GetType().Name + "]",
+                    });
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            _logger.LogDebug(ex, "Crash report trace-window capture failed");
+        }
+        return result;
+    }
+
+    private static IEnumerable<string> ReadLines(string path, CancellationToken cancellationToken)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        string? line;
+        while ((line = reader.ReadLine()) != null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return line;
+        }
     }
 
     private List<object> ReadTraceLogTails(Func<string, string> sanitizer, CancellationToken cancellationToken)

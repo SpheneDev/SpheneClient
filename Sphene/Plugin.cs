@@ -781,6 +781,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<SupporterIconService>();
             collection.AddSingleton<SupporterNameplateService>();
             collection.AddSingleton<NotificationInboxService>();
+            collection.AddSingleton<CrashReportDetectionService>();
             collection.AddSingleton<CommunityFeedService>();
             collection.AddSingleton<PublicProfileService>();
             collection.AddSingleton<CommunityMediaClientService>();
@@ -877,6 +878,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddHostedService(p => p.GetRequiredService<HalloweenEasterEggService>());
             collection.AddHostedService(p => p.GetRequiredService<SupporterNameplateService>());
             collection.AddHostedService(p => p.GetRequiredService<NotificationInboxService>());
+            collection.AddHostedService(p => p.GetRequiredService<CrashReportDetectionService>());
             collection.AddHostedService(p => p.GetRequiredService<CommunityFeedService>());
             collection.AddHostedService(p => p.GetRequiredService<PublicProfileService>());
             collection.AddHostedService(p => p.GetRequiredService<AnnouncementService>());

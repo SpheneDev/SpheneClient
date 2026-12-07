@@ -13,4 +13,7 @@ public enum InboxKind
     /// <summary>Unread direct-message conversation · payload carries the
     /// <see cref="Sphene.PlayerData.Pairs.Pair"/> for the deep-link.</summary>
     Chat = 6,
+    /// <summary>Newly detected local Dalamud crash artifact · payload carries
+    /// the client-side crash metadata used to open the consent dialog.</summary>
+    CrashReport = 7,
 }
