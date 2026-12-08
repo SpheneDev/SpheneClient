@@ -60,6 +60,9 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         public required DateTime StartedAtUtc { get; init; }
         public required byte[]? OptionsCopy { get; init; }
         public required bool HadOptions { get; init; }
+        public required byte OptionsFlags { get; init; }
+        public required bool OptionsDisableSitDownAnimation { get; init; }
+        public required bool OptionsHadLayout { get; init; }
         public required Vector3 ArmPosition { get; init; }
         // Set by the continuous movement sampler: ANY deviation from the arm position
         // at ANY point while armed means the emote was cancelled - net displacement at
@@ -86,11 +89,11 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
 
         _framework.Update += OnFrameworkUpdate;
 
-        Mediator.Subscribe<PairCharacterDataApplyingMessage>(this, (msg) =>
+        Mediator.Subscribe<PairCharacterDataAppliedMessage>(this, (msg) =>
         {
             try
             {
-                OnCharacterDataApplying(msg);
+                OnCharacterDataApplied(msg);
             }
             catch (Exception ex)
             {
@@ -163,17 +166,26 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
                     // Movement cancels emote playback. The position at arm time is the
                     // baseline for the cancellation check at fire time: a character that
                     // moved since the replication no longer has a live emote to restart.
-                    var armPosition = ((NativeCharacter*)owner)->Position;
+                    var nativeCharacter = (NativeCharacter*)owner;
+                    var armPosition = nativeCharacter->Position;
+                    var optionsFlags = options != null ? options->Flags : (byte)0;
+                    var optionsDisableSitDownAnimation = options != null && options->DisableSitDownAnimation;
+                    var optionsHadLayout = options != null && options->Layout != null;
                     _pendingEmotes[pair.UserData.UID] = new PendingEmote
                     {
                         EmoteId = emoteId,
                         StartedAtUtc = DateTime.UtcNow,
                         OptionsCopy = optionsCopy,
                         HadOptions = options != null,
+                        OptionsFlags = optionsFlags,
+                        OptionsDisableSitDownAnimation = optionsDisableSitDownAnimation,
+                        OptionsHadLayout = optionsHadLayout,
                         ArmPosition = armPosition,
                     };
-                    _logger.LogInformation("Native emote {emoteId} armed for pair partner {user}, waiting for data application",
-                        emoteId, pair.UserData.AliasOrUID);
+                    _logger.LogInformation(
+                        "Native emote {emoteId} armed for pair partner {user}, waiting for mod data application (controllerEmote={controllerEmote} pose={pose} mode={mode} optionsPresent={optionsPresent} optionFlags={optionFlags:X2} optionDisableSitDown={optionDisableSitDown} optionLayout={optionLayout})",
+                        emoteId, pair.UserData.AliasOrUID, controller->EmoteId, controller->CurrentPoseType, nativeCharacter->Mode,
+                        options != null, optionsFlags, optionsDisableSitDownAnimation, optionsHadLayout);
                 }
             }
         }
@@ -260,7 +272,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         }
     }
 
-    private void OnCharacterDataApplying(PairCharacterDataApplyingMessage msg)
+    private void OnCharacterDataApplied(PairCharacterDataAppliedMessage msg)
     {
         var uid = msg.Uid;
         if (string.IsNullOrEmpty(uid)) return;
@@ -274,23 +286,29 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
             return;
         }
 
-        // Owner constraint: only a genuine data change can transition the emote from
-        // unmodded to modded playback. Forced reapplications of unchanged data (redraws,
-        // mismatch-tracker refreshes) mean the modded emote was already playing correctly
-        // and must never be restarted.
+        // Owner constraint: only a genuine mod data change can transition the emote from
+        // unmodded to modded playback. Forced reapplications and non-Penumbra component
+        // updates (Heels, Honorific, Moodles, ...) must never restart an already correct emote.
         if (!msg.IsDataChange)
         {
             _logger.LogDebug("Data application for {uid} has unchanged hash, not a mod state change - no retrigger", uid);
             return;
         }
 
-        // Debounce instead of consume-once: every genuine data change pushes the fire
+        if (!msg.IsModDataChange)
+        {
+            _logger.LogDebug("Data application for {uid} completed without Penumbra/mod data changes (changes={changes}) - no retrigger",
+                uid, msg.ChangeSummary ?? "unknown");
+            return;
+        }
+
+        // Debounce instead of consume-once: every genuine mod data application pushes the fire
         // time out, so the replay happens after the LAST application once downloads
         // quiesce - late-arriving emote sound files must exist at replay time or the
         // timeline sound events fire into nothing.
         pending.LastDataChangeUtc = DateTime.UtcNow;
-        _logger.LogInformation("Data change application for {uid} detected {age:F1}s after emote start, (re)scheduling emote {emoteId} replay",
-            uid, age.TotalSeconds, pending.EmoteId);
+        _logger.LogInformation("Mod data application for {uid} completed {age:F1}s after emote start, (re)scheduling emote {emoteId} replay (changes={changes})",
+            uid, age.TotalSeconds, pending.EmoteId, msg.ChangeSummary ?? "unknown");
     }
 
 
@@ -317,13 +335,14 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         var dz = current.Z - pending.ArmPosition.Z;
         var horizontalDistance = MathF.Sqrt(dx * dx + dz * dz);
         _logger.LogInformation(
-            "Replay evaluation for emote {emoteId}: armPos=({ax:F2},{ay:F2},{az:F2}) curPos=({cx:F2},{cy:F2},{cz:F2}) dist={dist:F2} emoteId={ctrlEmote} stance={stance} poseType={pose} poseState={poseState} mode={mode} modeParam={modeParam}",
+            "Replay evaluation for emote {emoteId}: armPos=({ax:F2},{ay:F2},{az:F2}) curPos=({cx:F2},{cy:F2},{cz:F2}) dist={dist:F2} emoteId={ctrlEmote} stance={stance} poseType={pose} poseState={poseState} mode={mode} modeParam={modeParam} optionsPresent={optionsPresent} optionFlags={optionFlags:X2} optionDisableSitDown={optionDisableSitDown} optionLayout={optionLayout}",
             pending.EmoteId,
             pending.ArmPosition.X, pending.ArmPosition.Y, pending.ArmPosition.Z,
             current.X, current.Y, current.Z,
             horizontalDistance,
             controller->EmoteId, controller->Stance, controller->CurrentPoseType, controller->CPoseState,
-            character->Mode, character->ModeParam);
+            character->Mode, character->ModeParam,
+            pending.HadOptions, pending.OptionsFlags, pending.OptionsDisableSitDownAnimation, pending.OptionsHadLayout);
         if (horizontalDistance > MovementCancelTolerance)
         {
             _logger.LogInformation("Emote {emoteId} was cancelled by movement ({dist:F2} yalms since start), skipping replay",

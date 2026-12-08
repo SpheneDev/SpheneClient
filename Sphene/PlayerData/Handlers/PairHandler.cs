@@ -751,11 +751,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        if (PlayerCharacter != nint.Zero)
-        {
-            Mediator.Publish(new PairCharacterDataApplyingMessage(PlayerCharacter, Pair.UserData.UID, !hashesAreEqual));
-        }
-
         Mediator.Publish(new EventMessage(new Event(PlayerName, Pair.UserData, nameof(PairHandler), EventSeverity.Informational,
             "Applying Character Data")));
 
@@ -1101,6 +1096,22 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         return string.Equals(newData.PenumbraHash.Value, cachedData.PenumbraHash.Value, StringComparison.Ordinal)
             && string.Equals(newData.GlamourerHash.Value, cachedData.GlamourerHash.Value, StringComparison.Ordinal)
             && string.Equals(newData.RestHash.Value, cachedData.RestHash.Value, StringComparison.Ordinal);
+    }
+
+    private static bool ArePenumbraHashesEqual(CharacterData newData, CharacterData? cachedData)
+    {
+        if (cachedData == null) return false;
+        return string.Equals(newData.PenumbraHash.Value, cachedData.PenumbraHash.Value, StringComparison.Ordinal);
+    }
+
+    private static bool HasPenumbraModData(CharacterData data)
+    {
+        if (!string.IsNullOrEmpty(data.ManipulationData)) return true;
+        foreach (var replacements in data.FileReplacements.Values)
+        {
+            if (replacements.Count > 0) return true;
+        }
+        return false;
     }
 
     private static bool AreDataHashesEqual(CharacterData newData, CharacterData? cachedData)
@@ -1557,6 +1568,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         try
         {
             var previousHash = _cachedData?.DataHash?.Value;
+            var isDataChange = !(AreComponentHashesEqual(charaData, _cachedData) || AreDataHashesEqual(charaData, _cachedData));
+            var isModDataChange = isDataChange
+                && (updateModdedPaths || updateManip)
+                && HasPenumbraModData(charaData)
+                && !ArePenumbraHashesEqual(charaData, _cachedData);
             var redrawTracking = new RedrawTracking();
             _applicationId = Guid.NewGuid();
             Logger.LogDebug("[BASE-{applicationId}] Starting application task for {this}: {appId}", applicationBase, this, _applicationId);
@@ -1658,7 +1674,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 $"Applied hash={(string.IsNullOrEmpty(newHash) ? "NONE" : newHash[..Math.Min(8, newHash.Length)])}",
                 Uid: Pair.UserData.UID,
                 Details: $"{hashText} redraw({redrawText}) {flagsText} changes={changeText}"));
-            
+            Mediator.Publish(new PairCharacterDataAppliedMessage(PlayerCharacter, Pair.UserData.UID, isDataChange, isModDataChange, changeText));
+
             // Publish message that character data application is completed
             Mediator.Publish(new CharacterDataApplicationCompletedMessage(PlayerName ?? string.Empty, Pair.UserData.UID, _applicationId, true, charaData.DataHash?.Value));
         }

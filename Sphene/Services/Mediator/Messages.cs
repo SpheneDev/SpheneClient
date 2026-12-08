@@ -56,7 +56,7 @@ public record HonorificReadyMessage : MessageBase;
 public record BypassEmoteReadyMessage : MessageBase;
 public record LifestreamTravelStateChangedMessage(LifestreamTravelStatus Status) : MessageBase;
 public record BypassEmoteMessage(string BypassEmoteData) : MessageBase;
-public record PairCharacterDataApplyingMessage(nint CharacterAddress, string? Uid = null, bool IsDataChange = true) : MessageBase;
+public record PairCharacterDataAppliedMessage(nint CharacterAddress, string? Uid = null, bool IsDataChange = true, bool IsModDataChange = false, string? ChangeSummary = null) : MessageBase;
 public record BypassEmoteUpdateMessage(string BypassEmoteData, string DataHash) : MessageBase;
 public record PairBypassEmoteReceivedMessage(UserData Sender, string BypassEmoteData) : MessageBase;
 public record TransientResourceChangedMessage(IntPtr Address) : MessageBase;
