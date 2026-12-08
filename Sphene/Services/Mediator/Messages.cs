@@ -60,6 +60,7 @@ public record PairCharacterDataApplyingMessage(nint CharacterAddress, string? Ui
 public record BypassEmoteUpdateMessage(string BypassEmoteData, string DataHash) : MessageBase;
 public record PairBypassEmoteReceivedMessage(UserData Sender, string BypassEmoteData) : MessageBase;
 public record TransientResourceChangedMessage(IntPtr Address) : MessageBase;
+public record TransientFilesDetectedMessage(List<string> FilePaths) : MessageBase;
 public record HaltScanMessage(string Source) : MessageBase;
 public record ResumeScanMessage(string Source) : MessageBase;
 public record NotificationMessage

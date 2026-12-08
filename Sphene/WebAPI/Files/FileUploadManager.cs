@@ -54,6 +54,93 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
         {
             Reset();
         });
+
+        // Speculative warm upload: the transient resource detection sees exactly which
+        // files an emote actually loads at execution time (the only moment this is knowable,
+        // since mod packages can contain arbitrarily many unrelated files). Starting the
+        // upload here overlaps it with the multi-second scan/debounce/build chain, so the
+        // later character-data push finds the files already server-side and is instant.
+        Mediator.Subscribe<TransientFilesDetectedMessage>(this, (msg) =>
+        {
+            try
+            {
+                foreach (var path in msg.FilePaths)
+                {
+                    if (!string.IsNullOrWhiteSpace(path))
+                        _speculativeUploadPaths[path] = 0;
+                }
+                ScheduleSpeculativeWarmUpload();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Failed to queue speculative warm upload");
+            }
+        });
+    }
+
+    private readonly ConcurrentDictionary<string, byte> _speculativeUploadPaths = new(StringComparer.OrdinalIgnoreCase);
+    private CancellationTokenSource? _speculativeUploadCts = new();
+
+    private void ScheduleSpeculativeWarmUpload()
+    {
+        _speculativeUploadCts?.Cancel();
+        _speculativeUploadCts?.Dispose();
+        _speculativeUploadCts = new();
+        var token = _speculativeUploadCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // short batching window: emote file bursts arrive within milliseconds, and a
+                // single FilesSend handshake for the whole batch is cheaper than one per file
+                await Task.Delay(TimeSpan.FromMilliseconds(500), token).ConfigureAwait(false);
+                var paths = _speculativeUploadPaths.Keys.ToList();
+                _speculativeUploadPaths.Clear();
+                await WarmUploadFilePathsAsync(paths, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Speculative warm upload batch failed");
+            }
+        });
+    }
+
+    private async Task WarmUploadFilePathsAsync(List<string> paths, CancellationToken token)
+    {
+        if (!_orchestrator.IsInitialized) return;
+
+        HashSet<string> hashes = new(StringComparer.Ordinal);
+        foreach (var path in paths)
+        {
+            try
+            {
+                var entry = _fileDbManager.CreateFileEntry(path);
+                if (entry == null || string.IsNullOrEmpty(entry.Hash)) continue;
+                if (_verifiedUploadedHashes.TryGetValue(entry.Hash, out var verifiedTime)
+                    && verifiedTime >= DateTime.UtcNow.Subtract(TimeSpan.FromMinutes(10)))
+                    continue;
+                hashes.Add(entry.Hash);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Speculative warm upload: failed to cache {path}", path);
+            }
+        }
+
+        if (hashes.Count == 0) return;
+
+        Logger.LogInformation("Speculative warm upload starting for {count} transient files", hashes.Count);
+        await _uploadStateGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await UploadUnverifiedFiles(hashes, [], token).ConfigureAwait(false);
+            Logger.LogInformation("Speculative warm upload finished for {count} transient files", hashes.Count);
+        }
+        finally
+        {
+            _uploadStateGate.Release();
+        }
     }
 
     public List<FileTransfer> CurrentUploads { get; } = [];

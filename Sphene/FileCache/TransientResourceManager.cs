@@ -23,6 +23,12 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
     private ConcurrentDictionary<IntPtr, ObjectKind> _cachedFrameAddresses = [];
     private ConcurrentDictionary<ObjectKind, HashSet<string>>? _semiTransientResources = null;
     private uint _lastClassJobId = uint.MaxValue;
+    // Collects the burst of files an emote or appearance change loads before triggering
+    // the data rebuild. Emote file bursts complete within fractions of a second (measured:
+    // animation and sound load ~0.1s apart); late stragglers produce their own follow-up
+    // change and the receiver-side retrigger debounce tolerates staged arrivals.
+    private static readonly TimeSpan TransientSendDebounceDelay = TimeSpan.FromSeconds(2);
+
     public bool IsTransientRecording { get; private set; } = false;
 
     public TransientResourceManager(ILogger<TransientResourceManager> logger, TransientConfigService configurationService,
@@ -398,6 +404,7 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
                 {
                     Logger.LogDebug("Adding {replacedGamePath} for {gameObject} ({filePath})", replacedGamePath, owner?.ToString() ?? gameObjectAddress.ToString("X"), filePath);
                     SendTransients(gameObjectAddress, objectKind);
+                    Mediator.Publish(new TransientFilesDetectedMessage([filePath]));
                 }
             }
         }
@@ -416,7 +423,7 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             _sendTransientCts?.Dispose();
             _sendTransientCts = new();
             var token = _sendTransientCts.Token;
-            await Task.Delay(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+            await Task.Delay(TransientSendDebounceDelay, token).ConfigureAwait(false);
             foreach (var kvp in TransientResources)
             {
                 if (TransientResources.TryGetValue(objectKind, out var values) && values.Any())
