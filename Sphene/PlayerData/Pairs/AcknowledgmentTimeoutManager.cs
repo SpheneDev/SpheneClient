@@ -21,6 +21,9 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
     private readonly DalamudUtilService _dalamudUtilService;
     private readonly SpheneConfigService _configService;
     private readonly SessionAcknowledgmentManager _sessionAcknowledgmentManager;
+    private readonly Lazy<VisibleUserDataDistributor> _userDataDistributor;
+    private readonly ConcurrentDictionary<string, int> _healAttempts = new(StringComparer.Ordinal);
+    private const int MaxHealAttemptsPerChain = 2;
     private DateTime _lastPauseLogUtc = DateTime.MinValue;
     private DateTime _lastConnectedUtc = DateTime.MinValue;
     private DateTime _disconnectStartTime = DateTime.MinValue;
@@ -36,9 +39,11 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
     public AcknowledgmentTimeoutManager(ILogger<AcknowledgmentTimeoutManager> logger, 
         SpheneMediator mediator, Lazy<ApiController> apiController, Lazy<PairManager> pairManager,
         DalamudUtilService dalamudUtilService, SpheneConfigService configService,
-        SessionAcknowledgmentManager sessionAcknowledgmentManager) 
+        SessionAcknowledgmentManager sessionAcknowledgmentManager,
+        Lazy<VisibleUserDataDistributor> userDataDistributor) 
         : base(logger, mediator)
     {
+        _userDataDistributor = userDataDistributor;
         _apiController = apiController;
         _pairManager = pairManager;
         _dalamudUtilService = dalamudUtilService;
@@ -187,6 +192,7 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
                 Details: $"ackId={entry.AcknowledgmentId[..Math.Min(8, entry.AcknowledgmentId.Length)]} {context}"));
 
             _pendingTimeouts.TryRemove(entry.Key, out _);
+            await TryHealAcknowledgmentFailureAsync(entry).ConfigureAwait(false);
             await TryAutoReconnectForAckFailureAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -266,6 +272,48 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
         string UserUID,
         string DataHash,
         DateTimeOffset StartTime);
+
+    /// <summary>
+    /// Active self-healing for timed-out acknowledgments: re-pushes the current
+    /// character data to the affected user instead of only erroring out.
+    /// Bounded per failure chain so a genuinely offline partner does not cause
+    /// an infinite re-push loop; the chain resets when the pair disappears.
+    /// </summary>
+    private Task TryHealAcknowledgmentFailureAsync(AcknowledgmentTimeoutEntry entry)
+    {
+        try
+        {
+            var pair = _pairManager.Value.GetPairByUID(entry.UserData.UID);
+            if (pair == null)
+            {
+                _healAttempts.TryRemove(entry.UserData.UID, out _);
+                return Task.CompletedTask;
+            }
+
+            var attempts = _healAttempts.GetOrAdd(entry.UserData.UID, 0);
+            if (attempts >= MaxHealAttemptsPerChain)
+            {
+                Logger.LogDebug("Ack self-heal skipped for {user}: attempt budget exhausted", entry.UserData.AliasOrUID);
+                return Task.CompletedTask;
+            }
+
+            _healAttempts[entry.UserData.UID] = attempts + 1;
+            Logger.LogInformation("Ack self-heal attempt {attempt}/{max} for {user}: re-pushing character data",
+                attempts + 1, MaxHealAttemptsPerChain, entry.UserData.AliasOrUID);
+            Mediator.Publish(new DebugLogEventMessage(
+                LogLevel.Information,
+                "ACK",
+                "Ack self-heal re-push",
+                Uid: entry.UserData.UID,
+                Details: $"attempt={attempts + 1}/{MaxHealAttemptsPerChain}"));
+            _userDataDistributor.Value.RequestImmediatePushToUser(entry.UserData);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Ack self-heal attempt failed for {user}", entry.UserData.AliasOrUID);
+        }
+        return Task.CompletedTask;
+    }
 
     private bool ShouldPauseTimeoutProcessing()
     {

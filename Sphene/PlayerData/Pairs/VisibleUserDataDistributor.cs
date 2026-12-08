@@ -422,7 +422,7 @@ public class VisibleUserDataDistributor : DisposableMediatorSubscriberBase
         });
     }
 
-    private void RequestImmediatePushToUser(UserData user)
+    public void RequestImmediatePushToUser(UserData user)
     {
         if (!_apiController.IsConnected)
         {
