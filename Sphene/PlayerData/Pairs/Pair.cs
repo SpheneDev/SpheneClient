@@ -572,15 +572,12 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             Logger.LogDebug("Reporting visibility: reporter={uid}, target={target}, proximity={visible}", uid, UserData.AliasOrUID, isProximityVisible);
             _ = _apiController.Value.UserReportVisibility(dto);
 
-            if (isProximityVisible)
+            if (!isProximityVisible && IsMutuallyVisible)
             {
-                if (!IsMutuallyVisible && UserPair.Groups.Any())
-                {
-                    SetMutualVisibility(true);
-                }
-            }
-            else if (UserPair.Groups.Any() && IsMutuallyVisible)
-            {
+                // Losing proximity always revokes locally, for every pair type: a character that
+                // left the render range cannot be displayed anyway, and revocation can never
+                // violate the mutual invariant. The positive direction must only ever come from
+                // the server-confirmed handshake, never from a unilateral local decision.
                 SetMutualVisibility(false);
             }
         }

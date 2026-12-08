@@ -14,6 +14,7 @@ public sealed class PairProximityReporter
 {
     private const int PostZoneCheckSeconds = 20;
     private const int ReaffirmCooldownSeconds = 5;
+    private const int MutualKeepaliveCooldownSeconds = 30;
 
     private DateTime _postZoneCheckUntil = DateTime.MinValue;
     private DateTime _postZoneLastCheck = DateTime.MinValue;
@@ -120,7 +121,12 @@ public sealed class PairProximityReporter
                 return VisibilityReportAction.ReportVisible;
             }
 
-            if (!isMutuallyVisible && (now - _lastReaffirmTime) > TimeSpan.FromSeconds(ReaffirmCooldownSeconds))
+            // While mutual visibility is not yet established, reaffirm quickly as a handshake
+            // retry. Once established, keep reporting periodically as a keepalive: the server
+            // expires visibility state that goes silent, so an established pair must keep
+            // proving its proximity or mutual visibility will be revoked.
+            var cooldownSeconds = isMutuallyVisible ? MutualKeepaliveCooldownSeconds : ReaffirmCooldownSeconds;
+            if ((now - _lastReaffirmTime) > TimeSpan.FromSeconds(cooldownSeconds))
             {
                 _lastReaffirmTime = now;
                 return VisibilityReportAction.ReportVisible;

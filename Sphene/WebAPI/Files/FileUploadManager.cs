@@ -98,8 +98,7 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
                 _speculativeUploadPaths.Clear();
                 await WarmUploadFilePathsAsync(paths, token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) { }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 Logger.LogDebug(ex, "Speculative warm upload batch failed");
             }
