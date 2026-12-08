@@ -231,6 +231,7 @@ public class SpheneConfig : ISpheneConfiguration
     public NotificationSoundConfig SuccessNotificationSound { get; set; } = new();
     public NotificationSoundConfig AreaBoundNotificationSound { get; set; } = new() { SelectedSpheneDefaultSound = "Attention", Volume = 0.3f };
     public NotificationSoundConfig FileTransferNotificationSound { get; set; } = new() { SelectedSpheneDefaultSound = "Attention", Volume = 0.3f };
+    public NotificationSoundConfig ChatNotificationSound { get; set; } = new() { SelectedSpheneDefaultSound = "Wind Bells", Volume = 0.3f };
 
     // Release Changelog
     public string LastSeenVersionChangelog { get; set; } = string.Empty;
@@ -343,6 +344,7 @@ public class SpheneConfig : ISpheneConfiguration
     // personalization; it deliberately does not carry the Sphene identity.
     public bool ChatExternalMediaEnabled { get; set; } = true;
     public bool ChatGifAnimation { get; set; } = true;
+    public bool ChatToastNotificationsEnabled { get; set; } = true;
     public string GifApiKey { get; set; } = string.Empty;
     public string GifCustomerId { get; set; } = string.Empty;
     // Pinned GIF references for the picker's Favorites tab (newest first,

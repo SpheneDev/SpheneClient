@@ -3,9 +3,9 @@
   <PropertyGroup>
     <Authors></Authors>
     <Company></Company>
-    <Version>1.1.16.2911</Version>
-    <AssemblyVersion>1.1.16.2911</AssemblyVersion>
-    <FileVersion>1.1.16.2911</FileVersion>
+    <Version>1.1.16.2917</Version>
+    <AssemblyVersion>1.1.16.2917</AssemblyVersion>
+    <FileVersion>1.1.16.2917</FileVersion>
     <Description>Through the power of Living Memory, this plugin harmonizes your Penumbra modifications and Glamourer configurations across all connected souls, ensuring endless synchronization in your shared digital realm.</Description>
     <Copyright></Copyright>
     <PackageProjectUrl>https://github.com/SpheneDev/client</PackageProjectUrl>
@@ -86,9 +86,9 @@
     <BuildDate>$([System.DateTime]::Now.ToString("ddMM"))</BuildDate>
     <BuildTime>$([System.DateTime]::Now.ToString("HHMM"))</BuildTime>
     <BuildTimestamp>$([System.DateTime]::Now.ToString("dd-MM-yy HH:mm:ss"))</BuildTimestamp>
-    <Version>1.1.16.2911</Version>
-    <AssemblyVersion>1.1.16.2911</AssemblyVersion>
-    <FileVersion>1.1.16.2911</FileVersion>
+    <Version>1.1.16.2917</Version>
+    <AssemblyVersion>1.1.16.2917</AssemblyVersion>
+    <FileVersion>1.1.16.2917</FileVersion>
     <DefineConstants>$(DefineConstants);BUILD_TIMESTAMP</DefineConstants>
   </PropertyGroup>
   
@@ -216,6 +216,7 @@
     <EmbeddedResource Include="Resources/Sounds/not1.wav" />
     <EmbeddedResource Include="Resources/Sounds/not2.wav" />
     <EmbeddedResource Include="Resources/Sounds/not3.wav" />
+    <EmbeddedResource Include="Resources/Sounds/not4.wav" />
     <!-- Precompiled nameplate mask pixel shader (npsh-<sourceHash>.dxbc).
          Refresh by copying the file the runtime writes to the plugin
          config dir; the hash in the filename makes stale blobs a miss. -->

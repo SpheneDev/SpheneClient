@@ -76,7 +76,8 @@ public static class UpdateOptionPanel
         CommunityGathering,
         CharacterInspector,
         CharacterInspectorAppearanceSettings,
-        CrashReportPrompt
+        CrashReportPrompt,
+        ChatNotificationSound
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -138,6 +139,7 @@ public static class UpdateOptionPanel
         new("v.1.1.49", [Link.CharacterInspector]),
         new("v.1.1.50", [Link.CharacterInspectorAppearanceSettings]),
         new("v.1.1.51", [Link.CrashReportPrompt]),
+        new("v.1.1.52", [Link.ChatNotificationSound]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -205,7 +207,8 @@ public static class UpdateOptionPanel
         [Link.CommunityGathering] = "Community overview · your syncshells and Chronicle editor",
         [Link.CharacterInspector] = "Character Data: read-only Character Inspector",
         [Link.CharacterInspectorAppearanceSettings] = "Character Data: Appearance Settings and Diagnostics",
-        [Link.CrashReportPrompt] = "Diagnostics: Dalamud crash report prompt"
+        [Link.CrashReportPrompt] = "Diagnostics: Dalamud crash report prompt",
+        [Link.ChatNotificationSound] = "Chat: Private message sound & notification rules (Default: Wind Bells, focused chats silent)"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -551,6 +554,14 @@ public static class UpdateOptionPanel
         {
             SpheneUI.Text.Wrapped("When a new Dalamud crash log involving Sphene or ShrinkU is detected after a restart, Sphene can politely offer an explicit crash report. Crashes without any involvement are ignored silently so they never nag. The report can include the exact crash log, Sphene trace entries from the 10 minutes before the crash and a short user description. Memory dump files are never uploaded.");
             SpheneUI.Controls.HelpText("Open the crash entry in Sphene notifications, review the privacy disclosure and choose Send Crash Report. Dismissing applies only to that specific crash.");
+        },
+        [Link.ChatNotificationSound] = (configService, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("Private messages now have their own notification sound. The embedded Wind Bells sound is the default, while sound output mode and volume follow the same rules as other Sphene notification sounds.");
+            ChatOptionBlock.DrawNotificationSoundEnabledOption(configService, "UpdateOptionChatNotificationSoundEnabled");
+            ChatOptionBlock.DrawToastNotificationsOption(configService, "UpdateOptionChatToastNotifications");
+            SpheneUI.Controls.HelpText("Focused open conversations stay silent; hidden or unfocused conversations play the configured sound.");
+            SpheneUI.Controls.HelpText("Open Settings > Chat for the full sound picker, test playback, media options and chat rules.");
         }
     };
 

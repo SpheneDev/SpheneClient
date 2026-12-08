@@ -237,7 +237,10 @@ public record OpenSpheneHubMessage(SpheneHubPage? Page = null, string? GroupGid 
     /// profile for this uid (neutral unavailable state when not shared).
     /// Optional <paramref name="ChroniclePostId"/>/<paramref name="FocusCommentId"/>
     /// land inside the public reader.</summary>
-    string? PublicProfileUid = null, bool OpenDiscussion = false, long? NewsArticleId = null) : MessageBase;
+    string? PublicProfileUid = null, bool OpenDiscussion = false, long? NewsArticleId = null,
+    /// <summary>Settings/Supporter deep-link - SettingsUi.SettingsPage as int;
+    /// carried through hub history like every other embedded-section subpage.</summary>
+    int? SettingsSub = null) : MessageBase;
 
 /// <summary>The user opened a DM conversation - unread surfaces (inbox row,
 /// badges) for that peer should clear.</summary>

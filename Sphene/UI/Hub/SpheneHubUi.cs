@@ -474,7 +474,15 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             else if (msg.Page is { } page)
             {
-                SetPage(page);
+                if (msg.SettingsSub is { } settingsSub
+                    && page is SpheneHubPage.Settings or SpheneHubPage.Supporter)
+                {
+                    NavigateTo(new HubLocation(page, null, null, settingsSub));
+                }
+                else
+                {
+                    SetPage(page);
+                }
             }
             if (msg.EditProfile)
             {
@@ -6836,7 +6844,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var uid = pair.UserData.UID;
         var scale = SpheneUI.Scale;
         _chatService.EnsureHistory(uid);
-        _chatService.MarkOpen(uid);
+        _chatService.MarkOpen(uid, ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows));
         ImGui.SetNextFrameWantCaptureKeyboard(true);
 
         var own = _apiController.UID ?? string.Empty;
@@ -6860,7 +6868,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             + (showGif ? gifBadgeW + frameH : 0f);
         var capCount = (emojiHook != null ? 1 : 0) + (showGif ? 2 : 0);
         var capsW = capWidths + capGap * capCount;
-        var composerW = w - SpheneUI.Spacing.X8.Scaled;
+        var settingsButtonSize = frameH;
+        var composerW = MathF.Max(80f,
+            w - SpheneUI.Spacing.X8.Scaled - settingsButtonSize - capGap);
         var composerInnerW = MathF.Max(60f, composerW - composerPadX * 2f - capsW);
         // matches InputComposerMultiline: the inner child insets text by
         // FramePadding, so the wrap width is the field minus that inset
@@ -7373,6 +7383,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 emojiHook.TriggerButton("chat-emoji", _chatEmojiQueue.Enqueue, ghost: true);
             }
         }
+        var settingsButtonPos = new Vector2(frameMin.X + composerW + capGap,
+            frameMin.Y + (inputH - settingsButtonSize) * 0.5f);
+        ImGui.SetCursorScreenPos(settingsButtonPos);
+        if (SpheneUI.Controls.IconButton("##chat-open-settings", FontAwesomeIcon.Cog,
+                size: settingsButtonSize))
+        {
+            NavigateTo(new HubLocation(SpheneHubPage.Settings, null, null,
+                (int)SettingsUi.SettingsPage.Chat));
+        }
+        SpheneUI.AttachTooltip("Open chat settings");
         ImGui.SetCursorScreenPos(frameMax);
         emojiHook?.Draw("chat-emoji");
         if (showGif)

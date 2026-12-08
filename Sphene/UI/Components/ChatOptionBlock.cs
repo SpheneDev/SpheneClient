@@ -30,6 +30,28 @@ public static class ChatOptionBlock
         SpheneUI.Controls.HelpText("Reduced-motion mode: when off, GIFs render their first frame as a static image.");
     }
 
+    public static void DrawToastNotificationsOption(SpheneConfigService configService, string blockId = "ChatToastNotifications")
+    {
+        var enabled = configService.Current.ChatToastNotificationsEnabled;
+        if (SpheneUI.Controls.Toggle("Show a toast for the first unread message##" + blockId, ref enabled))
+        {
+            configService.Current.ChatToastNotificationsEnabled = enabled;
+            configService.Save();
+        }
+        SpheneUI.Controls.HelpText("Unread inbox rows and conversation badges still appear when toast popups are off. The toast uses your Info notification channel settings.");
+    }
+
+    public static void DrawNotificationSoundEnabledOption(SpheneConfigService configService, string blockId = "ChatNotificationSoundEnabled")
+    {
+        var enabled = configService.Current.ChatNotificationSound.Enabled;
+        if (SpheneUI.Controls.Toggle("Enable private message sound##" + blockId, ref enabled))
+        {
+            configService.Current.ChatNotificationSound.Enabled = enabled;
+            configService.Save();
+        }
+        SpheneUI.Controls.HelpText("Master switch for the private-message sound. Choose the sound, output mode and volume in Settings > Chat.");
+    }
+
     /// <summary>Favorite-GIF count plus a clear action. The favorites list is
     /// a metadata reference (provider id + rendition URLs), never media.</summary>
     public static void DrawGifFavoritesOption(SpheneConfigService configService, string blockId = "ChatGifFavorites")

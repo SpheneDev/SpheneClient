@@ -5,6 +5,7 @@ using Sphene.API.Data.Enum;
 using Sphene.API.Dto.User;
 using Sphene.Services.E2ee;
 using Sphene.Services.Mediator;
+using Sphene.SpheneConfiguration;
 using Sphene.WebAPI;
 using System.Collections.Concurrent;
 
@@ -24,6 +25,8 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
 
     private readonly ApiController _apiController;
     private readonly ChatCryptoService _crypto;
+    private readonly SpheneConfigService _configService;
+    private readonly GameSoundManager _gameSoundManager;
     // Mediator callbacks and background tasks mutate this while Draw reads
     // per frame - the dictionary must be concurrent and each list guarded
     // by its own lock.
@@ -45,12 +48,16 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         = new(StringComparer.Ordinal);
     private string? _openConversation;
     private DateTime _openMarkedAt;
+    private bool _openConversationFocused;
 
     public ChatService(ILogger<ChatService> logger, SpheneMediator mediator,
-        ApiController apiController, ChatCryptoService crypto) : base(logger, mediator)
+        ApiController apiController, ChatCryptoService crypto,
+        SpheneConfigService configService, GameSoundManager gameSoundManager) : base(logger, mediator)
     {
         _apiController = apiController;
         _crypto = crypto;
+        _configService = configService;
+        _gameSoundManager = gameSoundManager;
         // Live pushes only reach connected clients - messages that arrived
         // while this client was offline sit in server history. Refreshing
         // loaded conversations picks them up. ConnectedMessage covers full
@@ -98,8 +105,12 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
                     firstUnread = _unread.TryAdd(other, 1);
                 }
             }
+            if (fromOther && ShouldPlayIncomingSound(other))
+            {
+                _gameSoundManager.PlayNotificationSound(_configService.Current.ChatNotificationSound);
+            }
             Mediator.Publish(new ChatMessageReadyMessage(other, entry));
-            if (firstUnread)
+            if (firstUnread && _configService.Current.ChatToastNotificationsEnabled)
             {
                 // first unread for this conversation - surface it once; the
                 // inbox row (stable chat:{uid} entry) carries the rest
@@ -322,11 +333,12 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
     /// <summary>Marks the conversation as on screen: clears the local unread
     /// flag, tells the server the history is read (once per open, not per
     /// frame) and notifies unread surfaces so they can dismiss their row.</summary>
-    public void MarkOpen(string uid)
+    public void MarkOpen(string uid, bool focused = true)
     {
         var openChanged = !string.Equals(_openConversation, uid,
             StringComparison.Ordinal);
         _openConversation = uid;
+        _openConversationFocused = focused;
         // Called every frame while the chat tab renders; when the user
         // navigates away the mark goes stale and unread accrues again.
         _openMarkedAt = DateTime.UtcNow;
@@ -339,7 +351,20 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         Mediator.Publish(new ChatConversationOpenedMessage(uid));
     }
 
-    public void MarkClosed() => _openConversation = null;
+    public void MarkClosed()
+    {
+        _openConversation = null;
+        _openConversationFocused = false;
+    }
+
+    /// <summary>Incoming-chat sound rule: own messages stay silent; the
+    /// default rule also keeps a focused open conversation silent. Hidden and
+    /// unfocused conversations both count as unattended.</summary>
+    private bool ShouldPlayIncomingSound(string uid)
+        => ChatNotificationSoundPolicy.ShouldPlay(ConversationIsFocused(uid));
+
+    private bool ConversationIsFocused(string uid)
+        => ConversationIsOnScreen(uid) && _openConversationFocused;
 
     /// <summary>True while the conversation's chat tab is actually being
     /// rendered - marks are re-stamped per frame and expire quickly.</summary>

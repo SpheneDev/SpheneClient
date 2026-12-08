@@ -6,7 +6,8 @@ public static class SpheneSoundRegistry
     [
         new() { Name = "Default", ResourceName = "Sphene.Resources.Sounds.not1.wav" },
         new() { Name = "Attention", ResourceName = "Sphene.Resources.Sounds.not2.wav" },
-        new() { Name = "Error", ResourceName = "Sphene.Resources.Sounds.not3.wav" }
+        new() { Name = "Error", ResourceName = "Sphene.Resources.Sounds.not3.wav" },
+        new() { Name = "Wind Bells", ResourceName = "Sphene.Resources.Sounds.not4.wav" }
     ];
 
     public static IReadOnlyList<SpheneBuiltinSound> Sounds => _sounds;

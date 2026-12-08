@@ -114,7 +114,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
         SupporterNameplate,
         SupporterListRow,
         ReleaseNotes,
-        Debug
+        Debug,
+        Chat
     }
     private SettingsPage _standaloneSettingsPage = SettingsPage.Home;
     private SettingsPage _embeddedSettingsPage = SettingsPage.Home;
@@ -1795,6 +1796,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         (FontAwesomeIcon.Palette, "Appearance"),
         (FontAwesomeIcon.Brush, "Theme"),
         (FontAwesomeIcon.Bell, "Notifications"),
+        (FontAwesomeIcon.Comments, "Chat"),
         (FontAwesomeIcon.History, "Update"),
         (FontAwesomeIcon.TachometerAlt, "Performance"),
         (FontAwesomeIcon.ExchangeAlt, "Transfers"),
@@ -1924,6 +1926,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         SidebarButton("Account", FontAwesomeIcon.UserCircle, SettingsPage.Account, accentGeneral);
         SidebarButton("Connectivity", FontAwesomeIcon.Wifi, SettingsPage.Connectivity, accentGeneral);
         SidebarButton("Notifications", FontAwesomeIcon.Bell, SettingsPage.Alerts, accentGeneral);
+        SidebarButton("Chat", FontAwesomeIcon.Comments, SettingsPage.Chat, accentGeneral);
         SidebarButton("Update", FontAwesomeIcon.History, SettingsPage.ReleaseNotes, accentGeneral);
         SidebarDivider(accentGeneral, accentAppearance);
 
@@ -2064,6 +2067,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
             SettingsPage.Display => ("Appearance", "Appearance"),
             SettingsPage.Theme => ("Appearance", "Theme"),
             SettingsPage.Alerts => ("General", "Notifications"),
+            SettingsPage.Chat => ("General", "Chat"),
             SettingsPage.Performance => ("Advanced", "Performance"),
             SettingsPage.Transfers => ("Sync & Data", "Transfers"),
             SettingsPage.Storage => ("Sync & Data", "Storage"),
@@ -2142,6 +2146,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     break;
                 case SettingsPage.Alerts:
                     DrawGeneralNotifications();
+                    break;
+                case SettingsPage.Chat:
+                    DrawChatSettings();
                     break;
                 case SettingsPage.Performance:
                     DrawPerformance();
@@ -3133,6 +3140,47 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
     }
 
+    private void DrawChatSettings()
+    {
+        DrawSettingsPageHeader("Chat",
+            "Private-message notifications, message sounds, media behavior and safety rules.");
+
+        DrawSettingsCard("Notification Rules", FontAwesomeIcon.Bell, () =>
+        {
+            ChatOptionBlock.DrawToastNotificationsOption(_configService);
+            SpheneUI.Controls.HelpText("Focused open conversations stay silent. Hidden or unfocused conversations play the configured message sound for incoming messages.");
+        });
+
+        DrawSettingsCard("Message Sound", FontAwesomeIcon.VolumeUp, () =>
+        {
+            var config = _configService.Current.ChatNotificationSound;
+            if (NotificationSoundOptionBlock.DrawNotificationSoundConfig(
+                    _configService, _uiShared, config, _fileDialogManager,
+                    sound => _gameSoundManager.PlayNotificationSoundTest(sound), "ChatSound"))
+            {
+                _configService.Save();
+            }
+        });
+
+        DrawSettingsCard("Direct Message Media", FontAwesomeIcon.Images, () =>
+        {
+            ChatOptionBlock.DrawExternalMediaOption(_configService);
+            ChatOptionBlock.DrawGifAnimationOption(_configService);
+            ChatOptionBlock.DrawGifFavoritesOption(_configService);
+        });
+
+        DrawSettingsCard("Chat Rules & Privacy", FontAwesomeIcon.ShieldAlt, () =>
+        {
+            SpheneUI.Text.Bullet("Be respectful; harassment, spam and disruptive behavior are not tolerated.");
+            SpheneUI.Text.Bullet("Never share passwords, account credentials or private personal data.");
+            SpheneUI.Text.Bullet("No scams, impersonation or unsolicited advertising.");
+            SpheneUI.Text.Bullet("External media loads from third-party services; enable only what you want.");
+            SpheneUI.Text.Bullet("Private messages are end-to-end encrypted; encryption is not account security.");
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
+            SpheneUI.Text.Wrapped("Messages are delivered through Sphene only between your paired connections. Report rule violations through the community moderation channels and block or remove contacts that make you uncomfortable.");
+        });
+    }
+
     private void DrawGeneralNotifications()
     {
         DrawSettingsPageHeader("Notifications", "Configure where notifications appear and which sync events should trigger them.");
@@ -3166,12 +3214,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             NotificationsOptionBlock.DrawCommunityNotificationMutesOption(_apiController);
         });
 
-        DrawSettingsCard("Direct Messages", FontAwesomeIcon.CommentDots, () =>
-        {
-            ChatOptionBlock.DrawExternalMediaOption(_configService);
-            ChatOptionBlock.DrawGifAnimationOption(_configService);
-            ChatOptionBlock.DrawGifFavoritesOption(_configService);
-        });
     }
 
     private void DrawAcknowledgmentSettings()
@@ -4727,6 +4769,12 @@ public class SettingsUi : WindowMediatorSubscriberBase
     internal void ApplySettingsPageQuiet(SettingsPage page)
     {
         _embeddedSettingsPage = page;
+    }
+
+    /// <summary>Applies a page to the standalone settings surface without recording it in history · used by hosted workbench fixtures.</summary>
+    internal void ApplyStandaloneSettingsPageQuiet(SettingsPage page)
+    {
+        _standaloneSettingsPage = page;
     }
 
     /// <summary>
