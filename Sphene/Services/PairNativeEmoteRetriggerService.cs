@@ -32,6 +32,9 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
 {
     private static readonly TimeSpan PendingEmoteMaxAge = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan RetriggerSettleDelay = TimeSpan.FromMilliseconds(3000);
+    // Continuous data changes (e.g. LivePose spam) must not starve the replay forever:
+    // past this age the replay fires even if changes keep arriving.
+    private static readonly TimeSpan RetriggerDebounceCap = TimeSpan.FromSeconds(25);
     private const int PlayEmoteOptionSize = 0x20;
     // Any real movement covers multiple yalms per second; this tolerance only
     // absorbs float noise and terrain settling after redraw respawns.
@@ -62,6 +65,11 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         // at ANY point while armed means the emote was cancelled - net displacement at
         // fire time cannot detect walk-away-and-return movement.
         public bool MovementCancelled;
+        // Debounce: downloads complete in stages, each stage triggers a data change
+        // application. The fire time is the LAST data change plus settle delay, so
+        // late-arriving files (emote sound especially) are on disk when the replay
+        // fires. Null until the first genuine data change.
+        public DateTime? LastDataChangeUtc;
     }
 
     public PairNativeEmoteRetriggerService(
@@ -185,15 +193,46 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         if ((DateTime.UtcNow - _lastMovementSample).TotalMilliseconds < 200) return;
         _lastMovementSample = DateTime.UtcNow;
 
+        var now = DateTime.UtcNow;
         foreach (var kvp in _pendingEmotes)
         {
-            if (kvp.Value.MovementCancelled) continue;
             try
             {
+                var age = now - kvp.Value.StartedAtUtc;
+                if (age > PendingEmoteMaxAge)
+                {
+                    if (_pendingEmotes.TryRemove(kvp.Key, out _))
+                        _logger.LogDebug("Pending emote {emoteId} for {uid} expired without firing", kvp.Value.EmoteId, kvp.Key);
+                    continue;
+                }
+
                 var pair = _pairManager.GetPairByUID(kvp.Key);
                 if (pair == null || !pair.IsVisible) continue;
                 var address = pair.GetPlayerCharacterAddress();
                 if (address == nint.Zero) continue;
+
+                if (!kvp.Value.MovementCancelled && kvp.Value.LastDataChangeUtc.HasValue)
+                {
+                    var sinceChange = now - kvp.Value.LastDataChangeUtc.Value;
+                    if (sinceChange >= RetriggerSettleDelay || age >= RetriggerDebounceCap)
+                    {
+                        if (!_pendingEmotes.TryRemove(kvp.Key, out _)) continue;
+                        var outcome = ReplayEmoteOnFrameworkThread(address, kvp.Value);
+                        if (outcome == ReplayOutcome.Played)
+                        {
+                            _logger.LogInformation("Re-triggered native emote {emoteId} for {user} via EmoteController.PlayEmote ({since:F1}s after last data change)",
+                                kvp.Value.EmoteId, pair.UserData.AliasOrUID, sinceChange.TotalSeconds);
+                        }
+                        else if (outcome == ReplayOutcome.Rejected)
+                        {
+                            _logger.LogInformation("Native emote replay for {user} was rejected by the game (emote {emoteId})",
+                                pair.UserData.AliasOrUID, kvp.Value.EmoteId);
+                        }
+                        continue;
+                    }
+                }
+
+                if (kvp.Value.MovementCancelled) continue;
 
                 var character = (NativeCharacter*)address;
                 var current = character->Position;
@@ -201,16 +240,17 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
                 var dz = current.Z - kvp.Value.ArmPosition.Z;
                 var dist = MathF.Sqrt(dx * dx + dz * dz);
 
+                // The movement-state bitfield at Character+0x600 flashes nonzero whenever
+                // the character moves (verified empirically in test time-series). Unlike
+                // position deltas it catches movement regardless of how small the test
+                // area is or whether the character returns to the original spot.
                 var moveBytes = *(ulong*)((byte*)character + 0x600);
-                _logger.LogInformation(
-                    "MoveSample emote={emote} dx={dx:F2} dz={dz:F2} dist={dist:F2} pos=({px:F2},{pz:F2}) moveState={ms:X16} mode={mode} modeParam={mp} emoteId={eid}",
-                    kvp.Value.EmoteId, dx, dz, dist, current.X, current.Z, moveBytes, character->Mode, character->ModeParam, character->EmoteController.EmoteId);
-
-                if (dist > MovementCancelTolerance)
+                if (moveBytes != 0 || dist > MovementCancelTolerance)
                 {
                     kvp.Value.MovementCancelled = true;
-                    _logger.LogDebug("Movement detected while emote {emoteId} was armed for {uid} - any later retrigger will be skipped",
-                        kvp.Value.EmoteId, kvp.Key);
+                    _logger.LogInformation(
+                        "Movement detected while emote {emoteId} was armed for {uid} (moveState={ms:X16} dist={dist:F2}) - any later retrigger will be skipped",
+                        kvp.Value.EmoteId, kvp.Key, moveBytes, dist);
                 }
             }
             catch (Exception ex)
@@ -244,48 +284,15 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
             return;
         }
 
-        // Consume exactly once: the first data change after the emote start is the one
-        // that activates the modded animation. Later applications must not restart an
-        // already correctly playing emote (owner constraint).
-        if (!_pendingEmotes.TryRemove(uid, out _)) return;
-
-        _logger.LogInformation("Data application for {uid} detected {age:F1}s after emote start, retriggering emote {emoteId} after settle delay",
+        // Debounce instead of consume-once: every genuine data change pushes the fire
+        // time out, so the replay happens after the LAST application once downloads
+        // quiesce - late-arriving emote sound files must exist at replay time or the
+        // timeline sound events fire into nothing.
+        pending.LastDataChangeUtc = DateTime.UtcNow;
+        _logger.LogInformation("Data change application for {uid} detected {age:F1}s after emote start, (re)scheduling emote {emoteId} replay",
             uid, age.TotalSeconds, pending.EmoteId);
-        _ = RetriggerAfterSettleAsync(uid, pending);
     }
 
-    private async Task RetriggerAfterSettleAsync(string uid, PendingEmote pending)
-    {
-        try
-        {
-            await Task.Delay(RetriggerSettleDelay).ConfigureAwait(false);
-            if (_disposed) return;
-
-            var pair = _pairManager.GetPairByUID(uid);
-            if (pair == null || !pair.IsVisible) return;
-
-            // Resolve the address fresh at fire time: the application may have redrawn
-            // the character, which respawns it under a new object address.
-            var address = pair.GetPlayerCharacterAddress();
-            if (address == nint.Zero) return;
-
-            var outcome = await _framework.RunOnFrameworkThread(() => ReplayEmoteOnFrameworkThread(address, pending)).ConfigureAwait(false);
-            if (outcome == ReplayOutcome.Played)
-            {
-                _logger.LogInformation("Re-triggered native emote {emoteId} for {user} via EmoteController.PlayEmote",
-                    pending.EmoteId, pair.UserData.AliasOrUID);
-            }
-            else if (outcome == ReplayOutcome.Rejected)
-            {
-                _logger.LogInformation("Native emote replay for {user} was rejected by the game (emote {emoteId})",
-                    pair.UserData.AliasOrUID, pending.EmoteId);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "PairNativeEmoteRetriggerService: retrigger failed");
-        }
-    }
 
     private enum ReplayOutcome { Played, Rejected, Skipped }
 
@@ -324,11 +331,11 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
             return ReplayOutcome.Skipped;
         }
 
-        if (controller->EmoteId == pending.EmoteId)
-        {
-            _logger.LogInformation("Emote {emoteId} already playing on the character, skipping redundant replay", pending.EmoteId);
-            return ReplayOutcome.Skipped;
-        }
+        // No already-playing skip: reaching the fire point at all means a genuine data
+        // change arrived AFTER the emote started, so the initial playback ran with
+        // incomplete mod data - its timeline sound events fired before the sound files
+        // existed. Restarting the still-playing emote is exactly what refires them.
+        // (No data change after the emote start = no fire = no redundant restart.)
 
         System.Threading.Interlocked.Exchange(ref _replayInProgress, 1);
         try
