@@ -67,7 +67,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private string? _lastAppliedBypassEmoteData;
     private nint _lastAppliedBypassEmoteAddress = nint.Zero;
     private DateTime _lastAppliedBypassEmoteTime = DateTime.MinValue;
-    private static readonly TimeSpan BypassEmoteReapplyDelay = TimeSpan.FromMilliseconds(1200);
     private string? _lastSuccessfullyAppliedPenumbraHash;
     private string? _lastSuccessfullyAppliedGlamourerHash;
     private string? _lastSuccessfullyAppliedRestHash;
@@ -589,51 +588,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Re-applies a freshly received emote state once after a short delay. The first
-    /// application often lands while the actor is still being drawn, which drops the
-    /// emote start sequence (and with it the emote sound) and leaves one-shot emotes
-    /// stopped instead of looping. The second application runs when the actor is fully
-    /// drawn, so the start timeline (sound) plays and the loop engages.
-    /// </summary>
-    private void ScheduleBypassEmoteReapplication(string appliedData, string cleanData, nint address)
-    {
-        var token = _applicationCancellationTokenSource?.Token ?? CancellationToken.None;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(BypassEmoteReapplyDelay, token).ConfigureAwait(false);
-
-                if (_charaHandler == null || _charaHandler.Address == nint.Zero) return;
-                if (_charaHandler.Address != address) return;
-                if (!string.Equals(_lastAppliedBypassEmoteData, appliedData, StringComparison.Ordinal)) return;
-
-                // Upstream ApplyState no-ops when the character is already tracked with
-                // the same state - a plain re-application changes nothing. Clearing first
-                // forces a full playback restart, which is what makes the emote start
-                // sequence (and its sound) run again on the fully drawn, modded actor.
-                await _ipcManager.BypassEmote.SetStateForCharacterAsync(address, string.Empty).ConfigureAwait(false);
-                await Task.Delay(150, token).ConfigureAwait(false);
-                if (_charaHandler == null || _charaHandler.Address != address) return;
-                await _ipcManager.BypassEmote.SetStateForCharacterAsync(address, cleanData).ConfigureAwait(false);
-                Logger.LogDebug("BypassEmote re-application executed (clear+set). addr={addr}, cleanLen={cleanLen}", address, cleanData.Length);
-            }
-            catch (OperationCanceledException)
-            {
-                // superseded by a newer application cycle - nothing to do
-            }
-            catch (ObjectDisposedException)
-            {
-                // handler is being torn down - nothing to do
-            }
-            catch (Exception ex)
-            {
-                Logger.LogDebug(ex, "BypassEmote re-application failed");
-            }
-        });
-    }
-
     public async Task ApplyBypassEmoteDataAsync(string data)
     {
         if (_charaHandler == null || _charaHandler.Address == nint.Zero) return;
@@ -681,11 +635,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             _lastAppliedBypassEmoteData = data;
             _lastAppliedBypassEmoteAddress = _charaHandler.Address;
             _lastAppliedBypassEmoteTime = DateTime.UtcNow;
-
-            if (!string.IsNullOrWhiteSpace(cleanData))
-            {
-                ScheduleBypassEmoteReapplication(data, cleanData, _charaHandler.Address);
-            }
 
             var applyDuration = (DateTime.UtcNow - startApply).TotalMilliseconds;
             if (applyDuration > 100)

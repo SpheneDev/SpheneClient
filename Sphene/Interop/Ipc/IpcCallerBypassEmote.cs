@@ -225,21 +225,21 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         try
         {
             PluginDetected = true;
-            return _getStateForCharacter.InvokeFunc(characterAddress);
+            return _getStateForCharacterV1.InvokeFunc(characterAddress);
         }
         catch (IpcNotReadyError ex)
         {
             PluginDetected = true;
-            _logger.LogDebug(ex, "BypassEmote.GetStateForCharacter failed, trying V1");
+            _logger.LogDebug(ex, "BypassEmote.GetStateForCharacterV1 failed, trying unsuffixed");
             try
             {
                 PluginDetected = true;
-                return _getStateForCharacterV1.InvokeFunc(characterAddress);
+                return _getStateForCharacter.InvokeFunc(characterAddress);
             }
             catch (IpcNotReadyError v1Ex)
             {
                 PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.GetStateForCharacterV1 IPC gate is not available");
+                _logger.LogDebug(v1Ex, "BypassEmote.GetStateForCharacter IPC gate is not available");
                 return string.Empty;
             }
             catch (Exception v1Ex)
@@ -296,43 +296,43 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         try
         {
             PluginDetected = true;
-            _setStateForCharacter.InvokeAction(characterAddress, data);
+            _setStateForCharacterV1.InvokeAction(characterAddress, data);
         }
         catch (IpcNotReadyError ex)
         {
             PluginDetected = true;
-            _logger.LogDebug(ex, "BypassEmote.SetStateForCharacter failed, trying V1");
+            _logger.LogDebug(ex, "BypassEmote.SetStateForCharacterV1 failed, trying unsuffixed");
             try
             {
                 PluginDetected = true;
-                _setStateForCharacterV1.InvokeAction(characterAddress, data);
+                _setStateForCharacter.InvokeAction(characterAddress, data);
             }
             catch (IpcNotReadyError v1Ex)
             {
                 PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.SetStateForCharacterV1 IPC gate is not available");
+                _logger.LogDebug(v1Ex, "BypassEmote.SetStateForCharacter IPC gate is not available");
             }
             catch (Exception v1Ex)
             {
-                _logger.LogWarning(v1Ex, "BypassEmote.SetStateForCharacterV1 failed");
+                _logger.LogWarning(v1Ex, "BypassEmote.SetStateForCharacter failed");
             }
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "BypassEmote.SetStateForCharacter failed, trying V1");
+            _logger.LogDebug(ex, "BypassEmote.SetStateForCharacterV1 failed, trying unsuffixed");
             try
             {
                 PluginDetected = true;
-                _setStateForCharacterV1.InvokeAction(characterAddress, data);
+                _setStateForCharacter.InvokeAction(characterAddress, data);
             }
             catch (IpcNotReadyError v1Ex)
             {
                 PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.SetStateForCharacterV1 IPC gate is not available");
+                _logger.LogDebug(v1Ex, "BypassEmote.SetStateForCharacter IPC gate is not available");
             }
             catch (Exception v1Ex)
             {
-                _logger.LogWarning(v1Ex, "BypassEmote.SetStateForCharacterV1 failed");
+                _logger.LogWarning(v1Ex, "BypassEmote.SetStateForCharacter failed");
             }
         }
     }
@@ -342,21 +342,21 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         try
         {
             PluginDetected = true;
-            _clearStateForCharacter.InvokeAction(characterAddress);
+            _clearStateForCharacterV1.InvokeAction(characterAddress);
         }
         catch (IpcNotReadyError ex)
         {
             PluginDetected = true;
-            _logger.LogDebug(ex, "BypassEmote.ClearStateForCharacter failed, trying V1");
+            _logger.LogDebug(ex, "BypassEmote.ClearStateForCharacterV1 failed, trying unsuffixed");
             try
             {
                 PluginDetected = true;
-                _clearStateForCharacterV1.InvokeAction(characterAddress);
+                _clearStateForCharacter.InvokeAction(characterAddress);
             }
             catch (IpcNotReadyError v1Ex)
             {
                 PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.ClearStateForCharacterV1 IPC gate is not available");
+                _logger.LogDebug(v1Ex, "BypassEmote.ClearStateForCharacter IPC gate is not available");
             }
             catch (Exception v1Ex)
             {
