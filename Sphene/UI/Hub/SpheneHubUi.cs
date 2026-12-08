@@ -1912,7 +1912,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             else
             {
                 SpheneUI.Text.Wrapped("• Status Debug events at Debug level and above, with details and APPLY details included even if those display filters are off.");
-                SpheneUI.Text.Wrapped("• A bounded tail of the recent Sphene trace log, plus client version, server shard, connection state and non-secret diagnostic settings.");
+                SpheneUI.Text.Wrapped("• Sphene trace entries from the current session covering at most the last 60 minutes before sending, plus client version, server shard, connection state and non-secret diagnostic settings. Previous sessions are never included in manual reports.");
                 SpheneUI.Text.Wrapped("• Your optional note below. Chat content, profile media, secret keys, tokens and mod files are not included.");
             }
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);

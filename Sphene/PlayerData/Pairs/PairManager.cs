@@ -339,7 +339,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         var existingPair = _allClientPairs.FirstOrDefault(f => string.Equals(f.Key.UID, user.UID, StringComparison.Ordinal));
         if (Equals(existingPair, default(KeyValuePair<UserData, Pair>))) return;
 
-        var updated = existingPair.Key with { Alias = user.Alias, DisplayName = user.DisplayName };
+        var updated = PairIdentityMerge.Apply(existingPair.Key, user);
         if (!_allClientPairs.Remove(existingPair.Key, out var pair)) return;
         _allClientPairs[updated] = pair;
         pair.UpdateIdentity(updated);
@@ -890,7 +890,11 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
 
     public void UpdateSupporterStyle(UserSupporterStyleDto dto)
     {
-        if (!_allClientPairs.TryGetValue(dto.User, out var pair))
+        // The server embeds a bare UserData(uid) in style pushes; record equality
+        // spans alias/displayname/supporter fields, so a direct dictionary lookup
+        // would silently miss aliased pairs. UID comparison is the stable key here.
+        var pair = GetPairByUID(dto.User.UID);
+        if (pair == null)
         {
             return;
         }

@@ -24,8 +24,8 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
     public const int FormatVersion = 1;
     private const int MaxDebugEvents = 1000;
     private const int MaxDebugJsonBytes = 512 * 1024;
-    private const int MaxTraceFiles = 2;
-    private const int MaxTraceTailBytesPerFile = 128 * 1024;
+    private const int MaxTraceTailBytesPerFile = 192 * 1024;
+    private static readonly TimeSpan ManualTraceLookback = TimeSpan.FromMinutes(60);
     private const int MaxCrashLogBytes = 512 * 1024;
     private const int MaxCrashTraceFiles = 2;
     private const int MaxCrashTraceBytesPerFile = 192 * 1024;
@@ -133,7 +133,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
             };
         }
         var traceFiles = crashArtifact == null
-            ? ReadTraceLogTails(sanitizer, cancellationToken)
+            ? ReadSessionTraceWindow(generatedAt, sanitizer, cancellationToken)
             : [];
         var crashPayload = crashArtifact == null
             ? null
@@ -163,6 +163,8 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
                 IndependentOfInteractiveLogFilters = true,
                 TraceTailFiles = traceFiles.Count,
                 MaxTraceTailBytesPerFile,
+                ManualTraceWindowMinutes = crashArtifact == null ? (int)ManualTraceLookback.TotalMinutes : 0,
+                ManualTraceSessionOnly = crashArtifact == null,
                 CrashLogMaxBytes = crashArtifact == null ? 0 : MaxCrashLogBytes,
                 CrashTraceLookbackMinutes = crashArtifact == null ? 0 : (int)CrashTraceLookback.TotalMinutes,
                 CrashTraceFiles = crashArtifact == null ? 0 : MaxCrashTraceFiles,
@@ -333,28 +335,32 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
         }
     }
 
-    private List<object> ReadTraceLogTails(Func<string, string> sanitizer, CancellationToken cancellationToken)
+    /// <summary>Manual-report trace capture: current session only, at most
+    /// ManualTraceLookback back from report generation. Older sessions never
+    /// leak into manual reports; crash reports keep their own crash-relative
+    /// window because the crash terminates the session being investigated.</summary>
+    private List<object> ReadSessionTraceWindow(DateTimeOffset generatedAtUtc, Func<string, string> sanitizer, CancellationToken cancellationToken)
     {
         var result = new List<object>();
         try
         {
             var directory = Path.Combine(_pluginInterface.ConfigDirectory.FullName, "tracelog");
-            if (!Directory.Exists(directory)) return result;
-            var files = new DirectoryInfo(directory).EnumerateFiles("sphene-trace-*.log")
-                .OrderByDescending(f => f.LastWriteTimeUtc)
-                .ThenByDescending(f => f.Name, StringComparer.Ordinal)
-                .Take(MaxTraceFiles);
-            foreach (var file in files)
+            var capture = SessionTraceWindowCapture.CaptureCurrentSession(
+                directory, generatedAtUtc, ManualTraceLookback, MaxTraceTailBytesPerFile, cancellationToken);
+            if (capture is { MatchedRecords: > 0 })
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var tail = ReadFileTail(file.FullName, MaxTraceTailBytesPerFile);
                 result.Add(new
                 {
-                    file.Name,
-                    file.Length,
-                    file.LastWriteTimeUtc,
-                    TailBytes = Encoding.UTF8.GetByteCount(tail),
-                    Text = sanitizer(tail),
+                    capture.Name,
+                    capture.Length,
+                    capture.LastWriteTimeUtc,
+                    TailBytes = capture.CapturedBytes,
+                    capture.MatchedRecords,
+                    capture.Truncated,
+                    capture.WindowStartUtc,
+                    capture.WindowEndUtc,
+                    SourceKind = "SessionTraceWindow",
+                    Text = sanitizer(capture.Text),
                 });
             }
         }
@@ -364,28 +370,6 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
             result.Add(new { Name = "trace-capture-error", Length = 0L, LastWriteTimeUtc = DateTimeOffset.MinValue, TailBytes = 0, Text = ex.GetType().Name });
         }
         return result;
-    }
-
-    private static string ReadFileTail(string path, int maxBytes)
-    {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var offset = Math.Max(0, stream.Length - maxBytes);
-        stream.Seek(offset, SeekOrigin.Begin);
-        var buffer = new byte[stream.Length - offset];
-        var read = 0;
-        while (read < buffer.Length)
-        {
-            var count = stream.Read(buffer, read, buffer.Length - read);
-            if (count == 0) break;
-            read += count;
-        }
-        var text = Encoding.UTF8.GetString(buffer, 0, read);
-        if (offset > 0)
-        {
-            var firstNewline = text.IndexOf('\n', StringComparison.Ordinal);
-            if (firstNewline >= 0 && firstNewline + 1 < text.Length) text = text[(firstNewline + 1)..];
-        }
-        return text;
     }
 
     private Func<string, string> CreateSanitizer()
