@@ -239,6 +239,7 @@ public class SpheneConfig : ISpheneConfiguration
     public List<string> SeenNewOptionsTags { get; set; } = new();
     public Dictionary<string, DateTime> ReleaseSeenDates { get; set; } = new(StringComparer.Ordinal);
     public List<string> BlockedUserUids { get; set; } = new();
+    public HashSet<string> DeclinedPairRequestUids { get; set; } = new(StringComparer.Ordinal);
     public string ReleaseChangelogUrl { get; set; } = string.Empty;
     public bool ShowTestBuildChangelogs { get; set; } = false;
     public bool ShowTestBuildUpdates { get; set; } = false;

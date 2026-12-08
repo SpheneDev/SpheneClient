@@ -65,7 +65,7 @@ public record HaltScanMessage(string Source) : MessageBase;
 public record ResumeScanMessage(string Source) : MessageBase;
 public record NotificationMessage
     (string Title, string Message, NotificationType Type, TimeSpan? TimeShownOnScreen = null,
-    string? DiagnosticSource = null) : MessageBase;
+    string? DiagnosticSource = null, bool SuppressNotificationSound = false) : MessageBase;
 public record PlayNotificationSoundTestMessage(NotificationSoundConfig Config) : SameThreadMessage;
 public record CreateCacheForObjectMessage(GameObjectHandler ObjectToCreateFor) : SameThreadMessage;
 public record ClearCacheForObjectMessage(GameObjectHandler ObjectToCreateFor) : SameThreadMessage;

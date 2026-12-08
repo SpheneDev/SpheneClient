@@ -118,7 +118,8 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
                 Mediator.Publish(new NotificationMessage("New message",
                     $"{name} sent you a message",
                     SpheneConfiguration.Models.NotificationType.Info,
-                    TimeSpan.FromSeconds(5)));
+                    TimeSpan.FromSeconds(5),
+                    SuppressNotificationSound: true));
             }
         });
         // Device keys restored from the account key backup can open rows
@@ -370,7 +371,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
     /// rendered - marks are re-stamped per frame and expire quickly.</summary>
     private bool ConversationIsOnScreen(string uid)
         => string.Equals(uid, _openConversation, StringComparison.Ordinal)
-            && DateTime.UtcNow - _openMarkedAt < TimeSpan.FromSeconds(2);
+            && DateTime.UtcNow - _openMarkedAt < TimeSpan.FromMilliseconds(250);
 
     /// <summary>Encrypts and sends a DM. There is intentionally no plaintext
     /// fallback - a failure returns <see cref="ChatSealFailure"/> for the UI.</summary>

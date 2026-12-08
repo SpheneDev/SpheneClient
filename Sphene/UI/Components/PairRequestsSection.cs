@@ -100,6 +100,7 @@ internal static class PairRequestsSection
         if (SpheneUI.Icons.Button(FontAwesomeIcon.Check))
         {
             pairManager.MarkInboundIndividualPairRequestSeen(uid);
+            pairManager.AllowFutureInboundPairRequests(uid);
             _ = apiController.UserAddPair(new(new(uid)));
         }
         SpheneUI.AttachTooltip("Accept Pair");
@@ -107,7 +108,7 @@ internal static class PairRequestsSection
 
         if (SpheneUI.Icons.Button(FontAwesomeIcon.Times))
         {
-            pairManager.DeclineInboundIndividualPairRequest(uid);
+            pairManager.SuppressFutureInboundPairRequests(uid);
         }
         SpheneUI.AttachTooltip("Decline Pair");
     }

@@ -17,6 +17,7 @@ namespace Sphene.Helpers.Emoji;
 public sealed class EmojiEditQueue
 {
     private readonly Queue<string> _pending = new();
+    private bool _clearPending;
     private int _caretB = -1;
     private int _selStartB = -1;
     private int _selEndB = -1;
@@ -65,6 +66,15 @@ public sealed class EmojiEditQueue
         Refocus = true;
     }
 
+    /// <summary>Clears the live native edit buffer on the next callback and
+    /// refocuses the composer. External string replacement alone is not
+    /// reliable while ImGui keeps the multiline input active.</summary>
+    public void RequestClear()
+    {
+        _clearPending = true;
+        Refocus = true;
+    }
+
     /// <summary>Consumes the refocus flag (host calls SetKeyboardFocusHere).</summary>
     public bool ConsumeRefocus()
     {
@@ -82,6 +92,18 @@ public sealed class EmojiEditQueue
         // window, so GetScrollY reads its real scroll offset
         ctx.NativeScrollY = ImGui.GetScrollY();
         ctx.NativeScrollMaxY = ImGui.GetScrollMaxY();
+        if (ctx._clearPending)
+        {
+            data.DeleteChars(0, data.BufTextLen);
+            data.SelectionStart = data.SelectionEnd = data.CursorPos = 0;
+            data.BufDirty = 1;
+            ctx._clearPending = false;
+            ctx.WrapSoft.Clear();
+            ctx.WrapCaretTarget = -1;
+            ctx._caretB = 0;
+            ctx._selStartB = 0;
+            ctx._selEndB = 0;
+        }
         if (ctx.WrapCaretTarget >= 0)
         {
             var t = Math.Min(ctx.WrapCaretTarget, data.BufTextLen);

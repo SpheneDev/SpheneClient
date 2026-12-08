@@ -122,7 +122,8 @@ public static partial class SpheneUI
         /// </summary>
         public static bool Button(FontAwesomeIcon icon, float? height = null, float? iconScale = null,
             float? iconPixelSize = null, float? width = null, string? styleKey = null,
-            bool enabled = true)
+            bool enabled = true, bool forceGhost = false, float? iconCenterY = null,
+            bool alignIconRight = false)
         {
             // SegCore dims its draw-list colors explicitly; the legacy frame
             // path relies on BeginDisabled's style-alpha for its widgets.
@@ -162,7 +163,7 @@ public static partial class SpheneUI
             // Outside compact scopes · and when no style override or the
             // style picker applies · icon buttons render through the shared
             // segmented renderer (the zone look shared with the nav rails).
-            if (!SpheneUI.ThemeScopeTracker.InCompactScope && overrideStyle == null
+            if (!forceGhost && !SpheneUI.ThemeScopeTracker.InCompactScope && overrideStyle == null
                 && (string.IsNullOrEmpty(styleKey) || !ButtonStyleManagerUI.IsPickerEnabled))
             {
                 ImGui.PopID();
@@ -180,7 +181,7 @@ public static partial class SpheneUI
             // emanates from the icon shape itself. The style picker keeps the
             // classic frame so edited Button/Hover/Active colors stay visible
             // while they are being configured.
-            var ghost = !ButtonStyleManagerUI.IsPickerEnabled;
+            var ghost = forceGhost || !ButtonStyleManagerUI.IsPickerEnabled;
             bool hovered = false;
             bool held = false;
             if (ghost)
@@ -194,8 +195,11 @@ public static partial class SpheneUI
                 result = DrawButtonFrame(buttonWidth, buttonHeight, overrideStyle, theme);
             }
 
-            var glyphPos = new Vector2(buttonPos.X + (buttonWidth / 2f) - (glyphSize.X / 2f),
-                buttonPos.Y + buttonHeight / 2f - (glyphSize.Y / 2f));
+            var glyphCenterX = alignIconRight
+                ? buttonWidth - glyphSize.X / 2f
+                : buttonWidth / 2f;
+            var glyphPos = new Vector2(buttonPos.X + glyphCenterX - (glyphSize.X / 2f),
+                buttonPos.Y + (iconCenterY ?? buttonHeight / 2f) - (glyphSize.Y / 2f));
             if (overrideStyle != null)
             {
                 glyphPos += overrideStyle.IconOffset;

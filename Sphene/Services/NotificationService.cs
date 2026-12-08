@@ -554,22 +554,34 @@ public class NotificationService : DisposableMediatorSubscriberBase, IHostedServ
         {
             case NotificationType.Info:
                 ShowNotificationLocationBased(msg, _configurationService.Current.InfoNotification);
-                _gameSoundManager.PlayNotificationSound(_configurationService.Current.InfoNotificationSound);
+                if (!msg.SuppressNotificationSound)
+                {
+                    _gameSoundManager.PlayNotificationSound(_configurationService.Current.InfoNotificationSound);
+                }
                 break;
 
             case NotificationType.Warning:
                 ShowNotificationLocationBased(msg, _configurationService.Current.WarningNotification);
-                _gameSoundManager.PlayNotificationSound(_configurationService.Current.WarningNotificationSound);
+                if (!msg.SuppressNotificationSound)
+                {
+                    _gameSoundManager.PlayNotificationSound(_configurationService.Current.WarningNotificationSound);
+                }
                 break;
 
             case NotificationType.Error:
                 ShowNotificationLocationBased(msg, _configurationService.Current.ErrorNotification);
-                _gameSoundManager.PlayNotificationSound(_configurationService.Current.ErrorNotificationSound);
+                if (!msg.SuppressNotificationSound)
+                {
+                    _gameSoundManager.PlayNotificationSound(_configurationService.Current.ErrorNotificationSound);
+                }
                 break;
 
             case NotificationType.Success:
                 ShowNotificationLocationBased(msg, _configurationService.Current.AcknowledgmentNotification);
-                _gameSoundManager.PlayNotificationSound(_configurationService.Current.SuccessNotificationSound);
+                if (!msg.SuppressNotificationSound)
+                {
+                    _gameSoundManager.PlayNotificationSound(_configurationService.Current.SuccessNotificationSound);
+                }
                 break;
         }
     }

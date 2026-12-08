@@ -769,7 +769,10 @@ public static partial class SpheneUI
             }
             var changed = ImGui.InputTextMultiline(label, ref buf,
                 maxLength + soft.Count, size,
-                ImGuiInputTextFlags.CallbackAlways, callback, ref context);
+                ImGuiInputTextFlags.CallbackAlways
+                    | ImGuiInputTextFlags.EnterReturnsTrue
+                    | ImGuiInputTextFlags.CtrlEnterForNewLine,
+                callback, ref context);
             if (hideText)
             {
                 ImGui.PopStyleColor();

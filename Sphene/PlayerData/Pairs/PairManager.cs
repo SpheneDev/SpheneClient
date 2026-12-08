@@ -268,6 +268,29 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         }
     }
 
+    /// <summary>Persists a local unpair/decline decision so a one-sided
+    /// request from the same user does not reappear after every reconnect.</summary>
+    public void SuppressFutureInboundPairRequests(string uid)
+    {
+        if (string.IsNullOrWhiteSpace(uid)) return;
+        if (_configurationService.Current.DeclinedPairRequestUids.Add(uid))
+        {
+            _configurationService.Save();
+        }
+        DeclineInboundIndividualPairRequest(uid);
+    }
+
+    /// <summary>Re-allows requests when the local user deliberately pairs or
+    /// requests this user again.</summary>
+    public void AllowFutureInboundPairRequests(string uid)
+    {
+        if (string.IsNullOrWhiteSpace(uid)) return;
+        if (_configurationService.Current.DeclinedPairRequestUids.Remove(uid))
+        {
+            _configurationService.Save();
+        }
+    }
+
     public void DeclineInboundIndividualPairRequest(string uid)
     {
         if (string.IsNullOrWhiteSpace(uid))
@@ -766,6 +789,11 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         {
             if (shouldTrackInboundRequest)
             {
+                if (_configurationService.Current.DeclinedPairRequestUids.Contains(uid))
+                {
+                    _ignoredInboundIndividualPairRequestUids.Add(uid);
+                    return;
+                }
                 if (_ignoredInboundIndividualPairRequestUids.Contains(uid))
                 {
                     return;

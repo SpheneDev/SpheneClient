@@ -6851,6 +6851,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var canSeal = ChatSealReady(uid);
 
         var w = SpheneUI.Controls.BoundedAvailX();
+        var composerLeftInset = SpheneUI.Layout.ScrollAreaContentInset * SpheneUI.Scale;
         // The composer height is content-driven (1-3 wrapped lines) and has
         // to be known before the scroll area so the field grows upward.
         var emojiHook = SpheneUI.EmojiPickerHook;
@@ -6869,8 +6870,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var capCount = (emojiHook != null ? 1 : 0) + (showGif ? 2 : 0);
         var capsW = capWidths + capGap * capCount;
         var settingsButtonSize = frameH;
+        var settingsGap = composerLeftInset;
         var composerW = MathF.Max(80f,
-            w - SpheneUI.Spacing.X8.Scaled - settingsButtonSize - capGap);
+            w - settingsButtonSize - settingsGap);
         var composerInnerW = MathF.Max(60f, composerW - composerPadX * 2f - capsW);
         // matches InputComposerMultiline: the inner child insets text by
         // FramePadding, so the wrap width is the field minus that inset
@@ -6890,6 +6892,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var composerTop = composerPadY + SpheneUI.Spacing.X4.Scaled * 0.5f;
         var inputH = composerWidgetH + composerTop + composerPadY
             + SpheneUI.Spacing.X4.Scaled * 0.5f;
+        var singleLineInputH = lineH + composerInset.Y * 2f + composerTop
+            + composerPadY + SpheneUI.Spacing.X4.Scaled * 0.5f;
+        var settingsIconCenterY = inputH - singleLineInputH * 0.5f;
         // caps center on the first text band whatever the line count is
         var composerCapY = (lineH + composerInset.Y * 2f - frameH) * 0.5f;
         // The scroll area fills everything above strip + composer - reserving
@@ -7324,20 +7329,32 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         using (ImRaii.Disabled(sealedBlocked))
         {
             ImGui.SetCursorScreenPos(frameMin + new Vector2(composerPadX, composerTop));
-            SpheneUI.Controls.InputComposerMultiline("##chatinput", ref _chatInput,
+            var composerBefore = _chatInput;
+            var composerEdited = SpheneUI.Controls.InputComposerMultiline("##chatinput", ref _chatInput,
                 500, new Vector2(composerInnerW, composerWidgetH),
                 Helpers.Emoji.EmojiEditQueue.OnCallback, ref _chatEmojiQueue);
-            // Enter sends; Shift+Enter keeps the native newline. The check
-            // rides IsItemActive so it only fires while the field has focus.
+            // EnterReturnsTrue deactivates the native item before this point,
+            // so the control's own return value is the reliable submit edge.
             var io = ImGui.GetIO();
-            var enterPressed = (ImGui.IsKeyPressed(ImGuiKey.Enter, false)
-                || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)) && !io.KeyShift;
-            if (ImGui.IsItemActive() && enterPressed)
+            var enterKeyPressed = ImGui.IsKeyPressed(ImGuiKey.Enter, false)
+                || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
+            var shiftEnterPressed = enterKeyPressed && io.KeyShift;
+            var enterPressed = enterKeyPressed && !io.KeyShift && !io.KeyCtrl;
+            if (composerEdited && shiftEnterPressed
+                && CountHardNewlines(_chatInput) == CountHardNewlines(composerBefore))
+            {
+                // Newer ImGui versions already treat Shift+Enter as newline when
+                // CtrlEnterForNewLine is active. Queue the same native-buffer edit
+                // only as a fallback so older runtime versions match Discord.
+                _chatEmojiQueue.Enqueue("\n");
+            }
+            if (composerEdited && enterPressed)
             {
                 if (!string.IsNullOrWhiteSpace(_chatInput))
                 {
                     _ = SendChatAsync(uid, _chatInput.Trim());
                     _chatInput = string.Empty;
+                    _chatEmojiQueue.RequestClear();
                     // An own send always returns the view to the newest
                     // message, even while the user was reading older history.
                     _chatScrollPending = true;
@@ -7383,11 +7400,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 emojiHook.TriggerButton("chat-emoji", _chatEmojiQueue.Enqueue, ghost: true);
             }
         }
-        var settingsButtonPos = new Vector2(frameMin.X + composerW + capGap,
-            frameMin.Y + (inputH - settingsButtonSize) * 0.5f);
-        ImGui.SetCursorScreenPos(settingsButtonPos);
-        if (SpheneUI.Controls.IconButton("##chat-open-settings", FontAwesomeIcon.Cog,
-                size: settingsButtonSize))
+        ImGui.SetCursorScreenPos(new Vector2(frameMin.X + composerW + settingsGap, frameMin.Y));
+        if (SpheneUI.Icons.Button(FontAwesomeIcon.Cog, height: inputH,
+                iconScale: 1.35f, width: settingsButtonSize, enabled: true,
+                forceGhost: true, iconCenterY: settingsIconCenterY,
+                alignIconRight: true))
         {
             NavigateTo(new HubLocation(SpheneHubPage.Settings, null, null,
                 (int)SettingsUi.SettingsPage.Chat));
@@ -7406,6 +7423,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 $"Encryption keys are not available for {pair.UserData.AliasOrUID} yet " +
                 "(they may need to update Sphene). Messages can't be sent without encryption.");
         }
+    }
+
+    private static int CountHardNewlines(string value)
+    {
+        var count = 0;
+        foreach (var c in value)
+        {
+            if (c == '\n') count++;
+        }
+        return count;
     }
 
     /// <summary>Centered day pill between message groups (WhatsApp-style):

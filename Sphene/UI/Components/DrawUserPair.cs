@@ -634,6 +634,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             SpheneUI.AttachTooltip("Choose pair groups for " + entryName);
             if (SpheneUI.Icons.ActionButton(FontAwesomeIcon.Trash, "Unpair Permanently", _menuWidth, ButtonStyleKeys.ContextMenu_Item) && UiSharedService.CtrlPressed())
             {
+                _pairManager.SuppressFutureInboundPairRequests(_pair.UserData.UID);
                 _ = _apiController.UserRemovePair(new(_pair.UserData));
             }
             SpheneUI.AttachTooltip("Hold CTRL and click to unpair permanently from " + entryName);
@@ -642,6 +643,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         {
             if (!_pair.UserPair.IsOutgoingIndividualPair && SpheneUI.Icons.ActionButton(FontAwesomeIcon.Plus, "Pair individually", _menuWidth, ButtonStyleKeys.ContextMenu_Item))
             {
+                _pairManager.AllowFutureInboundPairRequests(_pair.UserData.UID);
                 _ = _apiController.UserAddPair(new(_pair.UserData));
             }
             if (!_pair.UserPair.IsOutgoingIndividualPair)
@@ -651,6 +653,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
 
             if (SpheneUI.Icons.ActionButton(FontAwesomeIcon.Trash, "Unpair Permanently", _menuWidth, ButtonStyleKeys.ContextMenu_Item) && UiSharedService.CtrlPressed())
             {
+                _pairManager.SuppressFutureInboundPairRequests(_pair.UserData.UID);
                 _ = _apiController.UserRemovePair(new(_pair.UserData));
             }
             SpheneUI.AttachTooltip("Hold CTRL and click to unpair permanently from " + entryName);
@@ -659,6 +662,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         {
             if (SpheneUI.Icons.ActionButton(FontAwesomeIcon.Plus, "Pair individually", _menuWidth, ButtonStyleKeys.ContextMenu_Item))
             {
+                _pairManager.AllowFutureInboundPairRequests(_pair.UserData.UID);
                 _ = _apiController.UserAddPair(new(_pair.UserData));
             }
             SpheneUI.AttachTooltip("Pair individually with " + entryName);
@@ -1413,6 +1417,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             ImGui.SameLine(currentRightSide);
             if (SpheneUI.Icons.Button(FontAwesomeIcon.Plus))
             {
+                _pairManager.AllowFutureInboundPairRequests(_pair.UserData.UID);
                 _ = _apiController.UserAddPair(new(_pair.UserData));
             }
             SpheneUI.AttachTooltip("Pair individually with " + _pair.UserData.PreferredName);
@@ -1425,6 +1430,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             ImGui.SameLine(currentRightSide);
             if (SpheneUI.Icons.Button(FontAwesomeIcon.Trash) && UiSharedService.CtrlPressed())
             {
+                _pairManager.SuppressFutureInboundPairRequests(_pair.UserData.UID);
                 _ = _apiController.UserRemovePair(new(_pair.UserData));
             }
             SpheneUI.AttachTooltip("Hold CTRL and click to unpair permanently from " + _pair.UserData.PreferredName);
