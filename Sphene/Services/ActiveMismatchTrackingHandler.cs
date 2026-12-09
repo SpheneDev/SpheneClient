@@ -20,6 +20,8 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
     private readonly SpheneConfigService _configService;
     private DateTimeOffset _lastRefreshTime;
     private const int RefreshIntervalSeconds = 10;
+    private const int RequiredCriticalBoneDeformerScans = 2;
+    private readonly Dictionary<string, int> _criticalBoneDeformerMismatchScans = new(StringComparer.OrdinalIgnoreCase);
     
     // Critical files that require redraw when mismatched
     private static readonly HashSet<string> CriticalBoneDeformerFiles = new(StringComparer.OrdinalIgnoreCase)
@@ -137,6 +139,7 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
             var mismatchCount = 0;
             var hasCriticalBoneDeformerMismatch = false;
             var hasAnyMismatch = false;
+            var currentCriticalMismatchKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var kvp in deliveredByPath)
             {
@@ -170,12 +173,27 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
                     // Check if this is a critical bone deformer file
                     if (CriticalBoneDeformerFiles.Contains(gamePath) && !isMinionOrMountPath && !isPetPath)
                     {
-                        hasCriticalBoneDeformerMismatch = true;
-                        _logger.LogWarning("[MismatchTracker] Critical bone deformer mismatch detected for {uid}: {path}", uid, gamePath);
+                        var mismatchKey = uid + "|" + gamePath;
+                        currentCriticalMismatchKeys.Add(mismatchKey);
+                        var consecutiveScans = _criticalBoneDeformerMismatchScans.TryGetValue(mismatchKey, out var existingCount)
+                            ? existingCount + 1
+                            : 1;
+                        _criticalBoneDeformerMismatchScans[mismatchKey] = consecutiveScans;
+                        hasCriticalBoneDeformerMismatch |= consecutiveScans >= RequiredCriticalBoneDeformerScans;
+                        _logger.LogWarning("[MismatchTracker] Critical bone deformer mismatch detected for {uid}: {path} (scan {scan}/{required})",
+                            uid, gamePath, consecutiveScans, RequiredCriticalBoneDeformerScans);
                     }
                 }
                 
                 _tracker.RecordCheck(uid, gamePath, isMismatch, state.Sources, state.ObjectKinds);
+            }
+
+            var staleCriticalKeys = _criticalBoneDeformerMismatchScans.Keys
+                .Where(key => key.StartsWith(uid + "|", StringComparison.OrdinalIgnoreCase) && !currentCriticalMismatchKeys.Contains(key))
+                .ToList();
+            foreach (var staleKey in staleCriticalKeys)
+            {
+                _criticalBoneDeformerMismatchScans.Remove(staleKey);
             }
 
             // Record one scan for this pair with mismatch status
@@ -189,7 +207,11 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
             // Trigger redraw if critical bone deformer mismatch detected
             if (hasCriticalBoneDeformerMismatch)
             {
-                _logger.LogInformation("[MismatchTracker] Triggering redraw for {uid} due to bone deformer mismatch", uid);
+                _logger.LogInformation("[MismatchTracker] Triggering redraw for {uid} due to persistent bone deformer mismatch", uid);
+                foreach (var key in currentCriticalMismatchKeys)
+                {
+                    _criticalBoneDeformerMismatchScans.Remove(key);
+                }
                 _ = TriggerRedrawForPairAsync(pair);
             }
         }

@@ -49,7 +49,6 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
     private readonly GetPlayerMetaManipulations _penumbraGetMetaManipulations;
     private readonly RedrawObject _penumbraRedraw;
     private readonly DeleteTemporaryCollection _penumbraRemoveTemporaryCollection;
-    private readonly RemoveTemporaryMod _penumbraRemoveTemporaryMod;
     private readonly GetModDirectory _penumbraResolveModDir;
     private readonly ResolvePlayerPathsAsync _penumbraResolvePaths;
     private readonly GetGameObjectResourcePaths _penumbraResourcePaths;
@@ -71,7 +70,6 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         _penumbraRedraw = new RedrawObject(pi);
         _penumbraObjectIsRedrawn = GameObjectRedrawn.Subscriber(pi, RedrawEvent);
         _penumbraGetMetaManipulations = new GetPlayerMetaManipulations(pi);
-        _penumbraRemoveTemporaryMod = new RemoveTemporaryMod(pi);
         _penumbraAddTemporaryMod = new AddTemporaryMod(pi);
         _penumbraCreateNamedTemporaryCollection = new CreateTemporaryCollection(pi);
         _penumbraRemoveTemporaryCollection = new DeleteTemporaryCollection(pi);
@@ -362,13 +360,13 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         }, token);
     }
 
-    public async Task<Guid> CreateTemporaryCollectionAsync(ILogger logger, string uid)
+    public async Task<Guid> CreateTemporaryCollectionAsync(ILogger logger, string uid, string? collectionPurpose = null)
     {
         if (!APIAvailable || _isDisposed) return Guid.Empty;
 
         return await _dalamudUtil.RunOnFrameworkThread(() =>
         {
-            var collName = "Sphene_" + uid;
+            var collName = "Sphene_" + uid + (string.IsNullOrEmpty(collectionPurpose) ? string.Empty : "_" + collectionPurpose);
             _penumbraCreateNamedTemporaryCollection.Invoke("Sphene", collName, out var actualCollId);
             logger.LogTrace("Creating Temp Collection {collName}, GUID: {collId}", collName, actualCollId);
             if (actualCollId != Guid.Empty)
@@ -498,8 +496,6 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
             {
                 logger.LogTrace("[{applicationId}] Change: {from} => {to}", applicationId, mod.Key, mod.Value);
             }
-            var retRemove = _penumbraRemoveTemporaryMod.Invoke("SpheneChara_Files", collId, 0);
-            logger.LogTrace("[{applicationId}] Removing temp files mod for {collId}, Success: {ret}", applicationId, collId, retRemove);
             var retAdd = _penumbraAddTemporaryMod.Invoke("SpheneChara_Files", collId, modPaths, string.Empty, 0);
             logger.LogTrace("[{applicationId}] Setting temp files mod for {collId}, Success: {ret}", applicationId, collId, retAdd);
         }).ConfigureAwait(false);
