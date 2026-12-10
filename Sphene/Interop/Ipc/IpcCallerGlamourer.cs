@@ -112,7 +112,12 @@ public sealed class IpcCallerGlamourer : DisposableMediatorSubscriberBase, IIpcC
 
     public async Task ApplyAllAsync(ILogger logger, GameObjectHandler handler, string? customization, Guid applicationId, CancellationToken token, bool fireAndForget = false)
     {
-        if (!APIAvailable || string.IsNullOrEmpty(customization) || _dalamudUtil.IsZoning) return;
+        if (!APIAvailable || string.IsNullOrEmpty(customization) || _dalamudUtil.IsZoning)
+        {
+            logger.LogDebug("[GlamRx] [{appid}] ApplyAll skipped for {handler}: apiAvailable={api} emptyCustomization={empty} zoning={zoning}",
+                applicationId, handler, APIAvailable, string.IsNullOrEmpty(customization), _dalamudUtil.IsZoning);
+            return;
+        }
 
         await _redrawManager.RedrawSemaphore.WaitAsync(token).ConfigureAwait(false);
 
@@ -128,7 +133,7 @@ public sealed class IpcCallerGlamourer : DisposableMediatorSubscriberBase, IIpcC
                 }
                 catch (Exception ex)
                 {
-                    logger.LogWarning(ex, "[{appid}] Failed to apply Glamourer data", applicationId);
+                    logger.LogWarning(ex, "[GlamRx] [{appid}] Failed to apply Glamourer data", applicationId);
                 }
             }, token, waitForRedrawEvent: false).ConfigureAwait(false);
         }

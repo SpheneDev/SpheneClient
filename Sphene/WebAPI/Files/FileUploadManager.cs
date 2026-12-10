@@ -297,7 +297,18 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
 
         _uploadCancellationTokenSource = new CancellationTokenSource();
         var uploadToken = _uploadCancellationTokenSource.Token;
-        Logger.LogDebug("Sending Character data {hash} to service {url}", data.DataHash.Value, _serverManager.CurrentApiUrl);
+        var effectiveServiceUrl = _serverManager.CurrentApiUrl;
+#if IS_TEST_BUILD
+        try
+        {
+            if (_SpheneConfigService.Current.UseTestServerOverride && !string.IsNullOrWhiteSpace(_SpheneConfigService.Current.TestServerApiUrl))
+            {
+                effectiveServiceUrl = _SpheneConfigService.Current.TestServerApiUrl.TrimEnd('/');
+            }
+        }
+        catch { }
+#endif
+        Logger.LogDebug("Sending Character data {hash} to service {url}", data.DataHash.Value, effectiveServiceUrl);
 
         HashSet<string> unverifiedUploads = GetUnverifiedFiles(data);
         if (unverifiedUploads.Any())

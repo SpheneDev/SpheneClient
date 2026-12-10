@@ -24,6 +24,7 @@ public class PairHandlerFactory
     private readonly PlayerPerformanceService _playerPerformanceService;
     private readonly ServerConfigurationManager _serverConfigManager;
     private readonly SpheneConfigService _configService;
+    private readonly PairCharacterCacheConfigService _pairCharacterCacheConfigService;
     private readonly PluginWarningNotificationService _pluginWarningNotificationManager;
     private readonly VisibilityGateService _visibilityGateService;
 
@@ -31,7 +32,8 @@ public class PairHandlerFactory
         FileDownloadManagerFactory fileDownloadManagerFactory, DalamudUtilService dalamudUtilService,
         PluginWarningNotificationService pluginWarningNotificationManager, IHostApplicationLifetime hostApplicationLifetime,
         FileCacheManager fileCacheManager, SpheneMediator spheneMediator, PlayerPerformanceService playerPerformanceService,
-        ServerConfigurationManager serverConfigManager, SpheneConfigService configService, VisibilityGateService visibilityGateService)
+        ServerConfigurationManager serverConfigManager, SpheneConfigService configService, VisibilityGateService visibilityGateService,
+        PairCharacterCacheConfigService pairCharacterCacheConfigService)
     {
         _loggerFactory = loggerFactory;
         _gameObjectHandlerFactory = gameObjectHandlerFactory;
@@ -46,12 +48,14 @@ public class PairHandlerFactory
         _serverConfigManager = serverConfigManager;
         _configService = configService;
         _visibilityGateService = visibilityGateService;
+        _pairCharacterCacheConfigService = pairCharacterCacheConfigService;
     }
 
     public PairHandler Create(Pair pair)
     {
         return new PairHandler(_loggerFactory.CreateLogger<PairHandler>(), pair, _gameObjectHandlerFactory,
             _ipcManager, _fileDownloadManagerFactory.Create(), _pluginWarningNotificationManager, _dalamudUtilService, _hostApplicationLifetime,
-            _fileCacheManager, _spheneMediator, _playerPerformanceService, _serverConfigManager, _configService, _visibilityGateService);
+            _fileCacheManager, _spheneMediator, _playerPerformanceService, _serverConfigManager, _configService, _visibilityGateService,
+            _pairCharacterCacheConfigService);
     }
 }

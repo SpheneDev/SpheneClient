@@ -2523,7 +2523,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
             SpheneUI.AttachTooltip("When enabled, the client ignores the configured service and connects to the test server address. Toggling this setting switches between the main and test server and triggers an immediate reconnect. The address can be changed via the menu button left of the switch. Only available in Dev/Test builds (disabled on release builds).");
             if (string.IsNullOrWhiteSpace(_configService.Current.TestServerApiUrl))
             {
-                _configService.Current.TestServerApiUrl = "ws://test.sphene.online:6000";
+                _configService.Current.TestServerApiUrl = "wss://test.sphene.online";
                 _configService.Save();
             }
 

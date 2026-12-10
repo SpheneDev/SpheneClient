@@ -576,7 +576,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     {
         if (string.IsNullOrWhiteSpace(_configService.Current.TestServerApiUrl))
         {
-            _configService.Current.TestServerApiUrl = "ws://test.sphene.online:6000";
+            _configService.Current.TestServerApiUrl = "wss://test.sphene.online";
         }
 
         _configService.Current.UseTestServerOverride = true;

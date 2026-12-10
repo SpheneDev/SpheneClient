@@ -8,6 +8,7 @@ using Sphene.Services.Events;
 using Sphene.Services.Mediator;
 using Sphene.Services.ServerConfiguration;
 using Sphene.SpheneConfiguration;
+using Sphene.SpheneConfiguration.Configurations;
 using Sphene.Utils;
 using Sphene.WebAPI.Files;
 using Microsoft.Extensions.Hosting;
@@ -36,6 +37,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private readonly PlayerPerformanceService _playerPerformanceService;
     private readonly ServerConfigurationManager _serverConfigManager;
     private readonly SpheneConfigService _configService;
+    private readonly PairCharacterCacheConfigService _pairCharacterCacheConfigService;
     private volatile bool _localVisibilityGateActive = false;
     private readonly PluginWarningNotificationService _pluginWarningNotificationManager;
     private CancellationTokenSource? _applicationCancellationTokenSource = new();
@@ -85,11 +87,14 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private string _lastObservedMinionName = string.Empty;
     private string? _minionContentHashAtTypeChange;
     private bool _awaitingMinionTypeData;
+    private DateTime _minionTypeDataWaitStartUtc = DateTime.MinValue;
     private DateTime _minionPositionWatchStartUtc = DateTime.MinValue;
     private DateTime _lastMinionPositionWatchLogUtc = DateTime.MinValue;
     private Vector3? _lastMinionPositionWatchPosition;
     private string _minionPositionWatchName = string.Empty;
     private bool _minionReapplyInProgress = false;
+    private int _persistentMinionCacheLoadStarted;
+    private const int MaxPersistentMinionTypesPerPair = 24;
     private bool _initIdentMissingLogged = false;
     private readonly PairProximityReporter _proximityReporter = new();
     private bool _forceHonorificReapply = false;
@@ -110,6 +115,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private const int MinionReapplyRetryDelayMs = 500;
     private const int MinionCollectionBindRetryDelayMs = 1500;
     private const int MinionTempModsCooldownMs = 2000;
+    private const int MinionFastBindRetryDelayMs = 250;
+    private nint _lastMinionFastBindAttemptAddress = nint.Zero;
+    private DateTime _lastMinionFastBindAttemptUtc = DateTime.MinValue;
 
     private bool ShouldDestroyTemporaryCollectionOnInvisible()
         => !Pair.IsDirectlyPaired || Pair.IsOneSidedPair;
@@ -195,7 +203,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         PlayerPerformanceService playerPerformanceService,
         ServerConfigurationManager serverConfigManager,
         SpheneConfigService configService,
-        VisibilityGateService visibilityGateService) : base(logger, mediator)
+        VisibilityGateService visibilityGateService,
+        PairCharacterCacheConfigService pairCharacterCacheConfigService) : base(logger, mediator)
     {
         Pair = pair;
         _gameObjectHandlerFactory = gameObjectHandlerFactory;
@@ -208,6 +217,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _playerPerformanceService = playerPerformanceService;
         _serverConfigManager = serverConfigManager;
         _configService = configService;
+        _pairCharacterCacheConfigService = pairCharacterCacheConfigService;
         _localVisibilityGateActive = visibilityGateService.IsGateActive;
         // Initialize Penumbra collection asynchronously to avoid blocking constructor
         _ = Task.Run(async () => 
@@ -1036,8 +1046,39 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 await _dalamudUtil.WaitWhileCharacterIsDrawing(Logger, handler, applicationId, 30000, token).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
+
+            // Minion/mount file replacements must be written to the isolated collection
+            // whenever updated data arrives - including for an already spawned object. The
+            // spawn reapply chain only covers new object addresses, and the sender's file
+            // detection fills in lazily after the first summon, so without this the minion
+            // keeps the initial incomplete file set until it is manually re-summoned.
+            var skipForcedRedraw = false;
+            if (changes.Key == ObjectKind.MinionOrMount
+                && (changes.Value.Contains(PlayerChanges.ModFiles) || changes.Value.Contains(PlayerChanges.ForcedRedraw))
+                && charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var pipelineMinionReplacements)
+                && pipelineMinionReplacements.Count > 0)
+            {
+                var filesApplied = await TryApplyMinionFileReplacementsAsync(handler.Address, charaData, token).ConfigureAwait(false);
+                // The temp mod application already redraws exactly when the written content
+                // changed or validation fails - a second forced redraw in the same pass
+                // would only add flicker.
+                skipForcedRedraw = filesApplied;
+                if (filesApplied && ShouldLogMinionReapplyDebug("minion-files:pipeline-applied"))
+                {
+                    Logger.LogDebug("{tag} Minion file replacements applied through main pipeline for {user}: address={address:X} entries={entries}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, handler.Address, pipelineMinionReplacements.Count);
+                    PublishMinionDebug("Minion file replacements applied through main pipeline",
+                        $"address={handler.Address:X} entries={pipelineMinionReplacements.Count}");
+                }
+            }
+
             foreach (var change in changes.Value.OrderBy(p => (int)p))
             {
+                if (skipForcedRedraw && change == PlayerChanges.ForcedRedraw)
+                {
+                    continue;
+                }
+
                 Logger.LogDebug("[{applicationId}] Processing {change} for {handler}", applicationId, change, handler);
                 switch (change)
                 {
@@ -1071,7 +1112,19 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                             {
                                 await EnsureMinionCollectionBindingsAsync(handler.Address).ConfigureAwait(false);
                             }
+                            var glamHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(glamourerData ?? string.Empty)))[..8];
+                            Logger.LogDebug("[GlamRx] [{applicationId}] Applying glamourer for {user} {kind}: len={len} hash={hash}",
+                                applicationId, Pair.UserData.AliasOrUID, changes.Key, glamourerData?.Length ?? 0, glamHash);
+                            Mediator.Publish(new DebugLogEventMessage(LogLevel.Debug, "GLAM", $"Applying glamourer: {changes.Key}",
+                                Uid: Pair.UserData.UID, Details: $"len={glamourerData?.Length ?? 0} hash={glamHash}"));
                             await _ipcManager.Glamourer.ApplyAllAsync(Logger, handler, glamourerData, applicationId, token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            Logger.LogDebug("[GlamRx] [{applicationId}] Glamourer change flagged for {user} {kind} but no glamourer data present",
+                                applicationId, Pair.UserData.AliasOrUID, changes.Key);
+                            Mediator.Publish(new DebugLogEventMessage(LogLevel.Debug, "GLAM", $"Glamourer change but no data: {changes.Key}",
+                                Uid: Pair.UserData.UID));
                         }
                         break;
 
@@ -1373,9 +1426,240 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
     }
 
-    private void RememberObservedMinionData(CharacterData data, string reason)
+    private async Task<string> GetPersistentMinionCacheOwnerKeyAsync()
     {
-        var minionName = _lastObservedMinionName;
+        return await _dalamudUtil.RunOnFrameworkThread(() =>
+            _dalamudUtil.GetPlayerName() + "_" + _dalamudUtil.GetHomeWorldId().ToString(System.Globalization.CultureInfo.InvariantCulture)).ConfigureAwait(false);
+    }
+
+    private bool ArePersistentMinionFilesAvailable(CharacterData data)
+    {
+        if (!data.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var replacements) || replacements.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (var replacement in replacements)
+        {
+            if (!string.IsNullOrEmpty(replacement.Hash)
+                && _fileDbManager.GetFileCacheByHash(replacement.Hash) == null)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void StartPersistentMinionCacheLoad()
+    {
+        if (Interlocked.Exchange(ref _persistentMinionCacheLoadStarted, 1) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ownerKey = await GetPersistentMinionCacheOwnerKeyAsync().ConfigureAwait(false);
+                var storedEntries = await _dalamudUtil.RunOnFrameworkThread(() =>
+                {
+                    if (!_pairCharacterCacheConfigService.Current.PairMinionMountDataCache.TryGetValue(ownerKey, out var ownerCache)
+                        || !ownerCache.TryGetValue(Pair.UserData.UID, out var typedCache))
+                    {
+                        return null;
+                    }
+
+                    return typedCache.ToList();
+                }).ConfigureAwait(false);
+                if (storedEntries == null)
+                {
+                    return;
+                }
+
+                var loaded = 0;
+                var skippedMissingFiles = 0;
+                foreach (var entry in storedEntries)
+                {
+                    if (string.IsNullOrEmpty(entry.Key)
+                        || entry.Key.StartsWith("object:", StringComparison.Ordinal)
+                        || entry.Value.CharacterData == null
+                        || !HasMinionData(entry.Value.CharacterData))
+                    {
+                        continue;
+                    }
+
+                    if (!ArePersistentMinionFilesAvailable(entry.Value.CharacterData))
+                    {
+                        skippedMissingFiles++;
+                        continue;
+                    }
+
+                    _minionDataByObservedName[entry.Key] = CreateMinionOnlyPersistentSnapshot(entry.Value.CharacterData);
+                    loaded++;
+                }
+
+                Logger.LogDebug("{tag} Persistent minion/mount cache loaded for {user}: loaded={loaded} skippedMissingFiles={skipped} stored={stored}",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, loaded, skippedMissingFiles, storedEntries.Count);
+                PublishMinionDebug("Persistent minion/mount cache loaded",
+                    $"loaded={loaded} skippedMissingFiles={skippedMissingFiles} stored={storedEntries.Count}");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Persistent minion/mount cache load failed for {user}", Pair.UserData.AliasOrUID);
+            }
+        });
+    }
+
+    private static CharacterData CreateMinionOnlyPersistentSnapshot(CharacterData data)
+    {
+        var snapshot = data.DeepClone();
+        foreach (var key in snapshot.CustomizePlusData.Keys.Where(k => k != ObjectKind.MinionOrMount).ToList())
+        {
+            snapshot.CustomizePlusData.Remove(key);
+        }
+        foreach (var key in snapshot.GlamourerData.Keys.Where(k => k != ObjectKind.MinionOrMount).ToList())
+        {
+            snapshot.GlamourerData.Remove(key);
+        }
+        foreach (var key in snapshot.FileReplacements.Keys.Where(k => k != ObjectKind.MinionOrMount).ToList())
+        {
+            snapshot.FileReplacements.Remove(key);
+        }
+
+        snapshot.HeelsData = string.Empty;
+        snapshot.HonorificData = string.Empty;
+        snapshot.MoodlesData = string.Empty;
+        snapshot.PetNamesData = string.Empty;
+        snapshot.HasBypassEmote = false;
+        return snapshot;
+    }
+
+    private static bool IsMinionOnlyPersistentSnapshot(CharacterData data)
+    {
+        return SnapshotKeysAreMinionOnly(data);
+
+        static bool SnapshotKeysAreMinionOnly(CharacterData snapshot)
+        {
+            return snapshot.CustomizePlusData.Keys.All(k => k == ObjectKind.MinionOrMount)
+                && snapshot.GlamourerData.Keys.All(k => k == ObjectKind.MinionOrMount)
+                && snapshot.FileReplacements.Keys.All(k => k == ObjectKind.MinionOrMount)
+                && string.IsNullOrEmpty(snapshot.HeelsData)
+                && string.IsNullOrEmpty(snapshot.HonorificData)
+                && string.IsNullOrEmpty(snapshot.MoodlesData)
+                && string.IsNullOrEmpty(snapshot.PetNamesData)
+                && !snapshot.HasBypassEmote;
+        }
+    }
+
+    private enum PersistentMinionCacheStoreStatus
+    {
+        Stored,
+        Unchanged,
+        Outdated
+    }
+
+    private void PersistObservedMinionData(string minionName, CharacterData data)
+    {
+        if (string.IsNullOrEmpty(minionName)
+            || minionName.StartsWith("object:", StringComparison.Ordinal)
+            || !HasMinionData(data))
+        {
+            return;
+        }
+
+        var contentHash = ComputeMinionContentHash(data);
+        if (contentHash == null)
+        {
+            return;
+        }
+
+        var snapshot = CreateMinionOnlyPersistentSnapshot(data);
+        var confirmedAtUtc = DateTimeOffset.UtcNow;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ownerKey = await GetPersistentMinionCacheOwnerKeyAsync().ConfigureAwait(false);
+                var result = await _dalamudUtil.RunOnFrameworkThread(() =>
+                {
+                    var root = _pairCharacterCacheConfigService.Current.PairMinionMountDataCache;
+                    if (!root.TryGetValue(ownerKey, out var ownerCache))
+                    {
+                        root[ownerKey] = ownerCache = new Dictionary<string, Dictionary<string, PairCharacterCacheConfig.CachedMinionMountData>>(StringComparer.Ordinal);
+                    }
+                    if (!ownerCache.TryGetValue(Pair.UserData.UID, out var typedCache))
+                    {
+                        ownerCache[Pair.UserData.UID] = typedCache = new Dictionary<string, PairCharacterCacheConfig.CachedMinionMountData>(StringComparer.Ordinal);
+                    }
+
+                    if (typedCache.TryGetValue(minionName, out var existing))
+                    {
+                        if (string.Equals(existing.ContentHash, contentHash, StringComparison.Ordinal)
+                            && existing.CharacterData != null
+                            && IsMinionOnlyPersistentSnapshot(existing.CharacterData))
+                        {
+                            return (PersistentMinionCacheStoreStatus.Unchanged, typedCache.Count);
+                        }
+
+                        if (existing.LastConfirmedUtc > confirmedAtUtc)
+                        {
+                            return (PersistentMinionCacheStoreStatus.Outdated, typedCache.Count);
+                        }
+                    }
+
+                    typedCache[minionName] = new PairCharacterCacheConfig.CachedMinionMountData
+                    {
+                        CharacterData = snapshot,
+                        ContentHash = contentHash,
+                        LastConfirmedUtc = confirmedAtUtc
+                    };
+
+                    if (typedCache.Count > MaxPersistentMinionTypesPerPair)
+                    {
+                        foreach (var key in typedCache.OrderBy(kvp => kvp.Value.LastConfirmedUtc).Take(typedCache.Count - MaxPersistentMinionTypesPerPair).Select(kvp => kvp.Key).ToList())
+                        {
+                            typedCache.Remove(key);
+                        }
+                    }
+
+                    return (PersistentMinionCacheStoreStatus.Stored, typedCache.Count);
+                }).ConfigureAwait(false);
+
+                if (result.Item1 == PersistentMinionCacheStoreStatus.Unchanged)
+                {
+                    if (ShouldLogMinionReapplyDebug("minion-persistent-cache:unchanged"))
+                    {
+                        Logger.LogDebug("{tag} Persistent minion/mount cache unchanged for {user}: name={name} contentHash={contentHash}",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, minionName, contentHash);
+                        PublishMinionDebug("Persistent minion/mount cache unchanged", $"name={minionName} contentHash={contentHash}");
+                    }
+                    return;
+                }
+
+                if (result.Item1 == PersistentMinionCacheStoreStatus.Outdated)
+                {
+                    Logger.LogDebug("{tag} Persistent minion/mount cache store skipped for {user}: name={name} contentHash={contentHash} newerEntryExists=true",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, minionName, contentHash);
+                    return;
+                }
+
+                _pairCharacterCacheConfigService.Save();
+                Logger.LogDebug("{tag} Persistent minion/mount cache stored for {user}: name={name} contentHash={contentHash} entries={entries}",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, minionName, contentHash, result.Item2);
+                PublishMinionDebug("Persistent minion/mount cache stored", $"name={minionName} contentHash={contentHash} entries={result.Item2}");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Persistent minion/mount cache store failed for {user}", Pair.UserData.AliasOrUID);
+            }
+        });
+    }
+
+    private void RememberObservedMinionData(CharacterData data, string reason, string? observedMinionNameOverride = null)
+    {
+        var minionName = observedMinionNameOverride ?? _lastObservedMinionName;
         if (string.IsNullOrEmpty(minionName) || !HasMinionData(data))
         {
             return;
@@ -1394,7 +1678,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        _minionDataByObservedName[minionName] = data;
+        _minionDataByObservedName[minionName] = CreateMinionOnlyPersistentSnapshot(data);
+        PersistObservedMinionData(minionName, data);
         _awaitingMinionTypeData = false;
         _minionContentHashAtTypeChange = null;
         if (ShouldLogMinionReapplyDebug("minion-reapply-data:remember-" + reason))
@@ -1425,17 +1710,28 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             var currentContentHash = ComputeMinionContentHash(_cachedData);
             if (string.Equals(currentContentHash, _minionContentHashAtTypeChange, StringComparison.Ordinal))
             {
-                if (ShouldLogMinionReapplyDebug("minion-reapply-data:waiting-type-data"))
+                if (DateTime.UtcNow - _minionTypeDataWaitStartUtc < TimeSpan.FromSeconds(6))
                 {
-                    Logger.LogDebug("{tag} Waiting for type-matching minion data for {user}: name={name} currentHash={hash}",
-                        SyncProgressTag, Pair.UserData.AliasOrUID, minionName, _cachedData?.DataHash?.Value ?? "none");
-                    PublishMinionDebug("Waiting for type-matching minion data", $"name={minionName} currentHash={_cachedData?.DataHash?.Value ?? "none"}");
+                    if (ShouldLogMinionReapplyDebug("minion-reapply-data:waiting-type-data"))
+                    {
+                        Logger.LogDebug("{tag} Waiting for type-matching minion data for {user}: name={name} currentHash={hash}",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, minionName, _cachedData?.DataHash?.Value ?? "none");
+                        PublishMinionDebug("Waiting for type-matching minion data", $"name={minionName} currentHash={_cachedData?.DataHash?.Value ?? "none"}");
+                    }
+                    return null;
                 }
-                return null;
+
+                if (ShouldLogMinionReapplyDebug("minion-reapply-data:type-data-timeout"))
+                {
+                    Logger.LogDebug("{tag} Type-matching minion data wait timed out for {user}: name={name} currentHash={hash}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, minionName, _cachedData?.DataHash?.Value ?? "none");
+                    PublishMinionDebug("Type-matching minion data wait timed out", $"name={minionName} currentHash={_cachedData?.DataHash?.Value ?? "none"}");
+                }
             }
 
             _awaitingMinionTypeData = false;
             _minionContentHashAtTypeChange = null;
+            _minionTypeDataWaitStartUtc = DateTime.MinValue;
         }
 
         if (_cachedData != null && HasMinionData(_cachedData))
@@ -2071,6 +2367,17 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                                 if (playerIndex.HasValue)
                                 {
                                     await _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraCollection, playerIndex.Value).ConfigureAwait(false);
+
+                                    // The companion object (minion/mount) always spawns at playerIndex + 1.
+                                    // Pre-binding the isolated minion collection to that slot while it is
+                                    // still empty means a later spawning minion/mount resolves modded files
+                                    // from its very first frame instead of loading vanilla first.
+                                    if (_penumbraMinionCollection != Guid.Empty
+                                        && _lastLoadedMinionCollectionPathsCollection == _penumbraMinionCollection
+                                        && _lastLoadedMinionCollectionPaths.Count > 0)
+                                    {
+                                        await _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraMinionCollection, playerIndex.Value + 1).ConfigureAwait(false);
+                                    }
                                 }
                             }
                             catch (Exception ex)
@@ -2182,14 +2489,28 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraCollection, _charaHandler.GetGameObject()!.ObjectIndex).GetAwaiter().GetResult();
     }
 
-    private static unsafe string GetObjectName(nint address)
+    private unsafe string GetMinionOrMountTypeIdentity(nint address)
     {
-        if (address == nint.Zero)
+        var gameObject = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address;
+        var objectName = gameObject->NameString;
+        if (!string.IsNullOrEmpty(objectName))
         {
-            return string.Empty;
+            return objectName;
         }
 
-        return ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address)->NameString;
+        if (PlayerCharacter != nint.Zero)
+        {
+            var owner = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)PlayerCharacter;
+            var mountId = owner->Mount.MountId;
+            var mountObject = (nint)owner->Mount.MountObject;
+            var childObject = (nint)owner->ChildObject;
+            if (mountId != 0 && (mountObject == address || childObject == address))
+            {
+                return "mount:" + mountId;
+            }
+        }
+
+        return $"object:{gameObject->GetNameId()}:{gameObject->BaseId}:{(byte)gameObject->ObjectKind}:{gameObject->SubKind}";
     }
 
     private static unsafe Vector3 GetObjectPosition(nint address)
@@ -2257,6 +2578,59 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             position.X, position.Y, position.Z, delta, _awaitingMinionTypeData, _minionReapplyInProgress, _lastAppliedMinionAddress);
     }
 
+    /// <summary>
+    /// Binds the isolated minion collection to a freshly spawned minion/mount object index
+    /// within the first frames after spawn. The modded files are already on disk and the
+    /// collection already holds them from the original application, so this single early
+    /// assignment is the difference between the object loading modded resources on its very
+    /// first render and the vanilla model becoming visible until the throttled reapply chain
+    /// finishes and forces a corrective redraw. Runs before every other minion work because
+    /// model loading starts immediately after object creation.
+    /// </summary>
+    private static unsafe int GetObjectIndexUnsafe(nint address)
+        => ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address)->ObjectIndex;
+
+    private void TryFastBindMinionCollection(nint minionAddress)
+    {
+        if (_penumbraMinionCollection == Guid.Empty) return;
+        if (_lastLoadedMinionCollectionPathsCollection != _penumbraMinionCollection) return;
+        if (_lastLoadedMinionCollectionPaths.Count == 0) return;
+        if (minionAddress == _lastBoundMinionAddress) return;
+        if (!_ipcManager.Penumbra.APIAvailable) return;
+        if (_dalamudUtil.IsInCutscene || _dalamudUtil.IsInGpose) return;
+
+        if (minionAddress == _lastMinionFastBindAttemptAddress
+            && DateTime.UtcNow - _lastMinionFastBindAttemptUtc < TimeSpan.FromMilliseconds(MinionFastBindRetryDelayMs))
+        {
+            return;
+        }
+
+        var objectIndex = GetObjectIndexUnsafe(minionAddress);
+
+        _lastMinionFastBindAttemptAddress = minionAddress;
+        _lastMinionFastBindAttemptUtc = DateTime.UtcNow;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraMinionCollection, objectIndex).ConfigureAwait(false);
+                if (minionAddress != _lastBoundMinionAddress)
+                {
+                    _lastBoundMinionAddress = minionAddress;
+                    Logger.LogDebug("{tag} Minion fast bind for {user}: index={index} address={address:X} collection={collection}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, objectIndex, minionAddress, _penumbraMinionCollection);
+                    PublishMinionDebug("Minion fast bind on spawn",
+                        $"index={objectIndex} address={minionAddress:X} collection={_penumbraMinionCollection}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Minion fast bind failed for {this}", this);
+            }
+        });
+    }
+
     private void TryQueueMinionReapply()
     {
         if (_minionReapplyInProgress || _charaHandler == null || _charaHandler.Address == nint.Zero)
@@ -2277,7 +2651,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             _lastSuccessfullyAppliedMinionName = string.Empty;
             _lastSuccessfullyAppliedMinionContentHash = null;
             _lastBoundMinionAddress = nint.Zero;
-            _lastMinionTempModsAddress = nint.Zero;
             _lastObservedMinionName = string.Empty;
             _minionContentHashAtTypeChange = null;
             _awaitingMinionTypeData = false;
@@ -2287,20 +2660,26 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        var minionName = GetObjectName(minionAddress);
+        TryFastBindMinionCollection(minionAddress);
+
+        StartPersistentMinionCacheLoad();
+        var minionName = GetMinionOrMountTypeIdentity(minionAddress);
+        if (minionName.StartsWith("object:", StringComparison.Ordinal))
+        {
+            if (ShouldLogMinionReapplyDebug("minion-reapply-unresolved-object"))
+            {
+                Logger.LogDebug("{tag} Ignoring unresolved minion/mount transition object for {user}: identity={identity} address={address:X}",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, minionName, minionAddress);
+                PublishMinionDebug("Ignoring unresolved minion/mount transition object", $"identity={minionName} address={minionAddress:X}");
+            }
+            return;
+        }
+
         if (!string.Equals(minionName, _lastObservedMinionName, StringComparison.Ordinal))
         {
-            var hadPreviousMinionType = !string.IsNullOrEmpty(_lastObservedMinionName);
-            if (hadPreviousMinionType)
-            {
-                _minionContentHashAtTypeChange = ComputeMinionContentHash(_cachedData);
-                _awaitingMinionTypeData = true;
-            }
-            else
-            {
-                _minionContentHashAtTypeChange = null;
-                _awaitingMinionTypeData = false;
-            }
+            _minionContentHashAtTypeChange = ComputeMinionContentHash(_cachedData);
+            _awaitingMinionTypeData = true;
+            _minionTypeDataWaitStartUtc = DateTime.UtcNow;
 
             if (ShouldLogMinionReapplyDebug("minion-reapply-type-change"))
             {
@@ -2315,7 +2694,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             _lastSuccessfullyAppliedMinionName = string.Empty;
             _lastSuccessfullyAppliedMinionContentHash = null;
             _lastBoundMinionAddress = nint.Zero;
-            _lastMinionTempModsAddress = nint.Zero;
             _lastObservedMinionName = minionName;
         }
 
@@ -2433,7 +2811,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     MarkMinionApplicationCurrent(minionAddress, minionName, minionData, "reapply");
                     if (!string.IsNullOrEmpty(minionName))
                     {
-                        RememberObservedMinionData(minionData, "reapply");
+                        RememberObservedMinionData(minionData, "reapply", minionName);
                     }
                 }
                 else if (ShouldLogMinionReapplyDebug("minion-reapply-result:files-failed"))

@@ -1635,13 +1635,34 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             return;
         }
 
+        var removed = false;
         var cache = GetCurrentPairCharacterCache(createIfMissing: false);
-        if (cache == null)
+        if (cache != null)
         {
-            return;
+            removed = cache.Remove(user.UID);
         }
 
-        if (cache.Remove(user.UID))
+        try
+        {
+            var playerName = _dalamudUtilService.GetPlayerNameAsync().GetAwaiter().GetResult();
+            var worldId = _dalamudUtilService.GetHomeWorldIdAsync().GetAwaiter().GetResult();
+            var cacheKey = playerName + "_" + worldId.ToString(CultureInfo.InvariantCulture);
+            var typedRoot = _pairCharacterCacheConfigService.Current.PairMinionMountDataCache;
+            if (typedRoot.TryGetValue(cacheKey, out var typedOwnerCache))
+            {
+                removed |= typedOwnerCache.Remove(user.UID);
+                if (typedOwnerCache.Count == 0)
+                {
+                    typedRoot.Remove(cacheKey);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Failed to remove typed minion/mount cache for {user}", user.UID);
+        }
+
+        if (removed)
         {
             _pairCharacterCacheConfigService.Save();
         }

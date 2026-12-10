@@ -24,6 +24,7 @@ public sealed class CacheCreationService : DisposableMediatorSubscriberBase
     private bool _haltCharaDataCreation;
     private bool _isZoning = false;
     private string? _lastDataHash = null;
+    private API.Data.CharacterData? _lastCreatedDataSnapshot;
 
     public CacheCreationService(ILogger<CacheCreationService> logger, SpheneMediator mediator, GameObjectHandlerFactory gameObjectHandlerFactory,
         PlayerDataFactory characterDataFactory, DalamudUtilService dalamudUtil) : base(logger, mediator)
@@ -335,8 +336,16 @@ public sealed class CacheCreationService : DisposableMediatorSubscriberBase
                     
                     if (!string.Equals(newHash, _lastDataHash, StringComparison.Ordinal))
                     {
-                        Logger.LogDebug("Character data changed, publishing update. Old hash: {oldHash}, New hash: {newHash}", _lastDataHash ?? "null", newHash ?? "null");
+                        var diffDescription = DescribeDataDiff(_lastCreatedDataSnapshot, newData);
+                        Logger.LogDebug("[SyncTx] Character data changed, publishing update. Old hash: {oldHash}, New hash: {newHash}, changed components: {components}",
+                            _lastDataHash ?? "null", newHash ?? "null", diffDescription);
+                        Mediator.Publish(new DebugLogEventMessage(LogLevel.Debug, "SYNC_TX",
+                            "Local data changed",
+                            Details: $"old={(_lastDataHash ?? "null")[..Math.Min(8, (_lastDataHash ?? "null").Length)]} new={(newHash ?? "null")[..Math.Min(8, (newHash ?? "null").Length)]} components={diffDescription}"));
+                        var glamSummary = DescribeGlamourerHashes(newData);
+                        Logger.LogDebug("[GlamTx] Glamourer state of published data {hash}: {glam}", newHash ?? "null", glamSummary);
                         _lastDataHash = newHash;
+                        _lastCreatedDataSnapshot = newData;
                         Mediator.Publish(new CharacterDataCreatedMessage(newData));
                     }
                     else
@@ -362,4 +371,95 @@ public sealed class CacheCreationService : DisposableMediatorSubscriberBase
             }
         });
     }
+
+        private static string DescribeGlamourerHashes(API.Data.CharacterData data)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var kind in Enum.GetValues<API.Data.Enum.ObjectKind>())
+        {
+            if (data.GlamourerData.TryGetValue(kind, out var glam) && !string.IsNullOrEmpty(glam))
+            {
+                var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(glam)))[..8];
+                if (sb.Length > 0) sb.Append(' ');
+                sb.Append(kind).Append("(len=").Append(glam.Length).Append(",hash=").Append(hash).Append(')');
+            }
+        }
+        return sb.Length > 0 ? sb.ToString() : "none";
+    }
+
+private static string DescribeDataDiff(API.Data.CharacterData? oldData, API.Data.CharacterData newData)
+    {
+        if (oldData == null) return "all(initial)";
+        var parts = new System.Text.StringBuilder();
+
+        if (!string.Equals(oldData.PenumbraHash.Value, newData.PenumbraHash.Value, StringComparison.Ordinal))
+        {
+            var kinds = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var kind in newData.FileReplacements.Keys) kinds.Add(kind.ToString());
+            foreach (var kind in oldData.FileReplacements.Keys) kinds.Add(kind.ToString());
+            var changed = new List<string>();
+            foreach (var kind in kinds)
+            {
+                var kindEnum = Enum.Parse<API.Data.Enum.ObjectKind>(kind);
+                oldData.FileReplacements.TryGetValue(kindEnum, out var oldList);
+                newData.FileReplacements.TryGetValue(kindEnum, out var newList);
+                var oldCount = oldList?.Count ?? 0;
+                var newCount = newList?.Count ?? 0;
+                var oldPaths = oldList == null ? string.Empty : string.Join(",", oldList.SelectMany(f => f.GamePaths ?? System.Array.Empty<string>()).OrderBy(p => p, StringComparer.Ordinal));
+                var newPaths = newList == null ? string.Empty : string.Join(",", newList.SelectMany(f => f.GamePaths ?? System.Array.Empty<string>()).OrderBy(p => p, StringComparer.Ordinal));
+                if (!string.Equals(oldPaths, newPaths, StringComparison.Ordinal))
+                {
+                    changed.Add($"{kind}({oldCount}->{newCount})");
+                }
+            }
+            if (!string.Equals(oldData.ManipulationData, newData.ManipulationData, StringComparison.Ordinal))
+            {
+                changed.Add("Manipulation");
+            }
+            parts.Append("Penumbra[").Append(string.Join(",", changed)).Append("] ");
+        }
+
+        if (!string.Equals(oldData.GlamourerHash.Value, newData.GlamourerHash.Value, StringComparison.Ordinal))
+        {
+            var kinds = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var kind in newData.GlamourerData.Keys) kinds.Add(kind.ToString());
+            foreach (var kind in oldData.GlamourerData.Keys) kinds.Add(kind.ToString());
+            var changed = new List<string>();
+            foreach (var kind in kinds)
+            {
+                var kindEnum = Enum.Parse<API.Data.Enum.ObjectKind>(kind);
+                oldData.GlamourerData.TryGetValue(kindEnum, out var oldValue);
+                newData.GlamourerData.TryGetValue(kindEnum, out var newValue);
+                if (!string.Equals(oldValue ?? string.Empty, newValue ?? string.Empty, StringComparison.Ordinal))
+                {
+                    changed.Add(kind);
+                }
+            }
+            parts.Append("Glamourer[").Append(string.Join(",", changed)).Append("] ");
+        }
+
+        if (!string.Equals(oldData.RestHash.Value, newData.RestHash.Value, StringComparison.Ordinal))
+        {
+            var rest = new List<string>();
+            foreach (var kind in newData.CustomizePlusData.Keys.Union(oldData.CustomizePlusData.Keys).Distinct())
+            {
+                oldData.CustomizePlusData.TryGetValue(kind, out var oldValue);
+                newData.CustomizePlusData.TryGetValue(kind, out var newValue);
+                if (!string.Equals(oldValue ?? string.Empty, newValue ?? string.Empty, StringComparison.Ordinal))
+                {
+                    rest.Add($"Customize.{kind}");
+                }
+            }
+            if (!string.Equals(oldData.HeelsData, newData.HeelsData, StringComparison.Ordinal)) rest.Add("Heels");
+            if (!string.Equals(oldData.HonorificData, newData.HonorificData, StringComparison.Ordinal)) rest.Add("Honorific");
+            if (!string.Equals(oldData.MoodlesData, newData.MoodlesData, StringComparison.Ordinal)) rest.Add("Moodles");
+            if (!string.Equals(oldData.PetNamesData, newData.PetNamesData, StringComparison.Ordinal)) rest.Add("PetNames");
+            if (oldData.HasBypassEmote != newData.HasBypassEmote) rest.Add("BypassEmoteState");
+            parts.Append("Rest[").Append(string.Join(",", rest)).Append("] ");
+        }
+
+        var result = parts.ToString().Trim();
+        return string.IsNullOrEmpty(result) ? "unknown(hash-only)" : result;
+    }
 }
+

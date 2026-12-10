@@ -39,6 +39,14 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
     // Any real movement covers multiple yalms per second; this tolerance only
     // absorbs float noise and terrain settling after redraw respawns.
     private const float MovementCancelTolerance = 0.5f;
+    // Emote continuity across redraws/respawns: a redraw destroys the character object and
+    // the game does not re-replicate in-progress emotes for a purely client-side respawn.
+    // The settle delay lets the new object finish spawning before the playback state is judged.
+    private static readonly TimeSpan RestoreSettleDelay = TimeSpan.FromMilliseconds(750);
+    private static readonly TimeSpan RestoreMaxWindow = TimeSpan.FromSeconds(45);
+    // The emote must have been observed active within this window before the object vanished,
+    // otherwise its end is treated as natural playback completion.
+    private static readonly TimeSpan EmoteSeenFreshness = TimeSpan.FromMilliseconds(600);
 
     private readonly ILogger<PairNativeEmoteRetriggerService> _logger;
     private readonly PairManager _pairManager;
@@ -74,6 +82,35 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         // fires. Null until the first genuine data change.
         public DateTime? LastDataChangeUtc;
     }
+
+    // Continuously sampled playback state for one pair character. While the same object
+    // stays alive this tracks the live emote. Object recreation is detected through the
+    // draw object pointer: a redraw only destroys the draw object for a handful of frames,
+    // far shorter than the sampling interval, but the recreated model virtually always
+    // lives at a new address - and even if the allocation is reused, the emote state of
+    // the recreated object no longer matches the tracked one.
+    private sealed class EmoteContinuityState
+    {
+        public nint Address;
+        public nint DrawObject;
+        public uint EmoteId;
+        public Vector3 Position;
+        public DateTime LastSeenEmotingUtc = DateTime.MinValue;
+        public bool PendingRestore;
+        public DateTime LostAtUtc;
+        public nint RespawnDrawObject;
+        public DateTime RespawnFirstSeenUtc;
+
+        public void Reset()
+        {
+            EmoteId = 0;
+            LastSeenEmotingUtc = DateTime.MinValue;
+            PendingRestore = false;
+            RespawnDrawObject = nint.Zero;
+        }
+    }
+
+    private readonly ConcurrentDictionary<string, EmoteContinuityState> _continuityStates = new(StringComparer.Ordinal);
 
     public PairNativeEmoteRetriggerService(
         ILogger<PairNativeEmoteRetriggerService> logger,
@@ -201,11 +238,14 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
 
     private unsafe void OnFrameworkUpdate(IFramework framework)
     {
-        if (_pendingEmotes.IsEmpty) return;
         if ((DateTime.UtcNow - _lastMovementSample).TotalMilliseconds < 200) return;
         _lastMovementSample = DateTime.UtcNow;
 
         var now = DateTime.UtcNow;
+        SampleEmoteContinuity(now);
+
+        if (_pendingEmotes.IsEmpty) return;
+
         foreach (var kvp in _pendingEmotes)
         {
             try
@@ -269,6 +309,213 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
             {
                 _logger.LogDebug(ex, "PairNativeEmoteRetriggerService: movement sampling failed");
             }
+        }
+    }
+
+    private unsafe void SampleEmoteContinuity(DateTime now)
+    {
+        var seenUids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var pair in _pairManager.PairsWithGroups.Keys)
+        {
+            if (!pair.IsVisible) continue;
+            var uid = pair.UserData.UID;
+            if (string.IsNullOrEmpty(uid)) continue;
+            seenUids.Add(uid);
+
+            try
+            {
+                var address = pair.GetPlayerCharacterAddress();
+                nint drawObject = nint.Zero;
+                uint liveEmote = 0;
+                Vector3 position = default;
+                if (address != nint.Zero)
+                {
+                    var gameObject = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address;
+                    drawObject = (nint)gameObject->DrawObject;
+                    var character = (NativeCharacter*)address;
+                    liveEmote = character->EmoteController.EmoteId;
+                    position = character->Position;
+                }
+
+                var state = _continuityStates.GetOrAdd(uid, _ => new EmoteContinuityState());
+
+                if (state.PendingRestore)
+                {
+                    EvaluatePendingRestore(uid, state, address, drawObject, position, now);
+                    continue;
+                }
+
+                if (state.EmoteId == 0)
+                {
+                    // Nothing tracked yet: adopt whatever the object is currently doing.
+                    state.Address = address;
+                    state.DrawObject = drawObject;
+                    state.Position = position;
+                    if (liveEmote != 0)
+                    {
+                        state.EmoteId = liveEmote;
+                        state.LastSeenEmotingUtc = now;
+                    }
+                    continue;
+                }
+
+                if (liveEmote != 0)
+                {
+                    // Playback continues. If the object was recreated in the meantime the
+                    // game has restored the emote by itself - adopt the new object identity
+                    // and keep tracking instead of treating it as an interruption.
+                    // A zero draw object is never adopted: during the first destruction
+                    // frames the game object (and its emote controller) briefly outlives the
+                    // model, and keeping the last live draw object identity is what lets the
+                    // recreation check below recognize the respawned replacement.
+                    state.Address = address;
+                    if (drawObject != nint.Zero)
+                    {
+                        state.DrawObject = drawObject;
+                    }
+                    state.EmoteId = liveEmote;
+                    state.LastSeenEmotingUtc = now;
+                    state.Position = position;
+                    continue;
+                }
+
+                // No live emote on the current object. Whether the playback was interrupted
+                // or ended naturally is decided by object continuity: same object AND same
+                // draw object means the character simply finished or cancelled the emote.
+                var objectRecreated = address == nint.Zero
+                    || drawObject == nint.Zero
+                    || address != state.Address
+                    || (state.DrawObject != nint.Zero && drawObject != state.DrawObject);
+
+                if (!objectRecreated)
+                {
+                    state.EmoteId = 0;
+                    state.LastSeenEmotingUtc = DateTime.MinValue;
+                    continue;
+                }
+
+                if (now - state.LastSeenEmotingUtc <= EmoteSeenFreshness)
+                {
+                    state.PendingRestore = true;
+                    state.LostAtUtc = now;
+                    state.RespawnDrawObject = nint.Zero;
+                    _logger.LogInformation(
+                        "Native emote {emoteId} for {uid} was interrupted by object recreation (redraw/respawn) - will restore on respawn",
+                        state.EmoteId, uid);
+                }
+                else
+                {
+                    state.EmoteId = 0;
+                    state.LastSeenEmotingUtc = DateTime.MinValue;
+                    state.Address = address;
+                    state.DrawObject = drawObject;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "PairNativeEmoteRetriggerService: continuity sampling failed");
+            }
+        }
+
+        // Drop stale tracking for pairs that are no longer visible and carry no pending restore.
+        foreach (var kvp in _continuityStates)
+        {
+            if (!seenUids.Contains(kvp.Key) && !kvp.Value.PendingRestore)
+            {
+                _continuityStates.TryRemove(kvp.Key, out _);
+            }
+        }
+    }
+
+    private unsafe void EvaluatePendingRestore(string uid, EmoteContinuityState state, nint address, nint drawObject, Vector3 position, DateTime now)
+    {
+        if (now - state.LostAtUtc > RestoreMaxWindow)
+        {
+            _logger.LogDebug("Emote restore for {uid} expired: no respawn within {window}s (emote {emoteId})",
+                uid, RestoreMaxWindow.TotalSeconds, state.EmoteId);
+            state.Reset();
+            return;
+        }
+
+        // The respawn only counts once the replacement model exists - replaying into a
+        // draw-less object would be swallowed before becoming visible.
+        if (address == nint.Zero || drawObject == nint.Zero) return;
+
+        if (state.RespawnDrawObject != drawObject)
+        {
+            state.RespawnDrawObject = drawObject;
+            state.RespawnFirstSeenUtc = now;
+            return;
+        }
+
+        if (now - state.RespawnFirstSeenUtc < RestoreSettleDelay) return;
+
+        var character = (NativeCharacter*)address;
+        var liveEmote = (uint)character->EmoteController.EmoteId;
+
+        if (liveEmote != 0)
+        {
+            // Either the game re-replicated the emote itself (e.g. genuine server-side
+            // respawn after zoning) or the remote player started a different emote in the
+            // meantime. Both cases make the restore unnecessary or unwanted.
+            _logger.LogDebug("Emote restore for {uid} not needed: object is already emoting ({liveEmote}, wanted {emoteId})",
+                uid, liveEmote, state.EmoteId);
+            state.Reset();
+            state.Address = address;
+            state.DrawObject = drawObject;
+            state.Position = position;
+            state.EmoteId = liveEmote;
+            state.LastSeenEmotingUtc = now;
+            return;
+        }
+
+        var dx = position.X - state.Position.X;
+        var dz = position.Z - state.Position.Z;
+        var dist = MathF.Sqrt(dx * dx + dz * dz);
+        if (dist > MovementCancelTolerance)
+        {
+            _logger.LogInformation("Emote restore for {uid} skipped: character moved {dist:F2} yalms since the emote was interrupted", uid, dist);
+            state.Reset();
+            state.Address = address;
+            state.DrawObject = drawObject;
+            return;
+        }
+
+        var emoteId = state.EmoteId;
+        var lostAt = state.LostAtUtc;
+        state.Reset();
+        state.Address = address;
+        state.DrawObject = drawObject;
+
+        var outcome = ReplayEmoteDirect(address, emoteId);
+        if (outcome == ReplayOutcome.Played)
+        {
+            _logger.LogInformation("Restored native emote {emoteId} for {uid} after object respawn ({since:F1}s after interruption)",
+                emoteId, uid, (now - lostAt).TotalSeconds);
+            state.EmoteId = emoteId;
+            state.LastSeenEmotingUtc = now;
+            state.Position = position;
+        }
+        else
+        {
+            _logger.LogInformation("Emote restore replay for {uid} was rejected by the game (emote {emoteId})", uid, emoteId);
+        }
+    }
+
+    private unsafe ReplayOutcome ReplayEmoteDirect(nint address, uint emoteId)
+    {
+        if (_disposed || address == nint.Zero) return ReplayOutcome.Skipped;
+        var character = (NativeCharacter*)address;
+        var controller = &character->EmoteController;
+
+        System.Threading.Interlocked.Exchange(ref _replayInProgress, 1);
+        try
+        {
+            return controller->PlayEmote(emoteId, null) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
+        }
+        finally
+        {
+            System.Threading.Interlocked.Exchange(ref _replayInProgress, 0);
         }
     }
 

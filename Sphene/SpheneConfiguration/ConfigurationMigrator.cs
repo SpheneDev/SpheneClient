@@ -7,13 +7,15 @@ using System.Text.Json;
 namespace Sphene.SpheneConfiguration;
 
 public class ConfigurationMigrator(ILogger<ConfigurationMigrator> logger, TransientConfigService transientConfigService,
-    ServerConfigService serverConfigService, PairCharacterCacheConfigService pairCharacterCacheConfigService) : IHostedService
+    ServerConfigService serverConfigService, PairCharacterCacheConfigService pairCharacterCacheConfigService,
+    SpheneConfigService spheneConfigService) : IHostedService
 {
     private readonly ILogger<ConfigurationMigrator> _logger = logger;
 
     public void Migrate()
     {
         MigratePairCharacterCache();
+        MigrateTestServerUrl();
 
         if (transientConfigService.Current.Version == 0)
         {
@@ -53,8 +55,35 @@ public class ConfigurationMigrator(ILogger<ConfigurationMigrator> logger, Transi
         }
     }
 
+    private void MigrateTestServerUrl()
+    {
+        // Test server moved behind a reverse proxy: the direct-port endpoint is replaced
+        // by the proxied TLS endpoint. Only rewrite the known legacy defaults, never custom URLs.
+        var url = spheneConfigService.Current.TestServerApiUrl;
+        if (string.IsNullOrWhiteSpace(url)) return;
+        var normalized = url.TrimEnd('/');
+        if (string.Equals(normalized, "ws://test.sphene.online:6000", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "http://test.sphene.online:6000", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "wss://test.sphene.online:6000", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "https://test.sphene.online:6000", StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogInformation("Migrating test server URL to reverse proxy endpoint (was: {oldUrl})", url);
+            spheneConfigService.Current.TestServerApiUrl = "wss://test.sphene.online";
+            spheneConfigService.Save();
+        }
+    }
+
     private void MigratePairCharacterCache()
     {
+        if (pairCharacterCacheConfigService.Current.Version < 2)
+        {
+            pairCharacterCacheConfigService.Current.PairCharacterDataCache ??= [];
+            pairCharacterCacheConfigService.Current.PairMinionMountDataCache ??= [];
+            pairCharacterCacheConfigService.Current.Version = 2;
+            pairCharacterCacheConfigService.Save();
+            _logger.LogInformation("Migrated pair character cache config to V2");
+        }
+
         if (pairCharacterCacheConfigService.Current.PairCharacterDataCache.Count > 0)
         {
             return;
