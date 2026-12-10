@@ -1326,12 +1326,10 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         var containerWidth = SpheneUI.Controls.BoundedAvailX();
         var actualWindowEndX = ImGui.GetCursorPosX() + containerWidth;
         
-        // Adjust button positioning for grouped syncshell folders
-        var buttonOffset = (_currentGroup != null && _configService.Current.GroupUpSyncshells) ? 20f : 0f;
         // mirror the avatar's left inset so the rightmost button sits at the
         // same distance from the row edge
         var rowInset = SpheneTheme.Current.CompactPairRowContentPadding + 1f * SpheneUI.Scale;
-        float currentRightSide = actualWindowEndX - rightmostButtonSize.X - buttonOffset - rowInset;
+        float currentRightSide = actualWindowEndX - rightmostButtonSize.X - rowInset;
 
         // Rightmost action button
         ImGui.SameLine(currentRightSide);
@@ -1585,23 +1583,16 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         {
             var icon = FontAwesomeIcon.None;
             var text = string.Empty;
-            if (string.Equals(_currentGroup.OwnerUID, _pair.UserData.UID, StringComparison.Ordinal))
+            // Owner/staff identity already rides as the avatar's bottom-edge pip
+            // (crown/shield) - repeating it here would duplicate the same glyph in
+            // one row. Pinned has no avatar marker, so it keeps the inline icon.
+            if (!string.Equals(_currentGroup.OwnerUID, _pair.UserData.UID, StringComparison.Ordinal)
+                && _currentGroup.GroupPairUserInfos.TryGetValue(_pair.UserData.UID, out var userinfo)
+                && !userinfo.IsModerator()
+                && userinfo.IsPinned())
             {
-                icon = FontAwesomeIcon.Crown;
-                text = "User is owner of this syncshell";
-            }
-            else if (_currentGroup.GroupPairUserInfos.TryGetValue(_pair.UserData.UID, out var userinfo))
-            {
-                if (userinfo.IsModerator())
-                {
-                    icon = FontAwesomeIcon.UserShield;
-                    text = "User is staff in this syncshell";
-                }
-                else if (userinfo.IsPinned())
-                {
-                    icon = FontAwesomeIcon.Thumbtack;
-                    text = "User is pinned in this syncshell";
-                }
+                icon = FontAwesomeIcon.Thumbtack;
+                text = "User is pinned in this syncshell";
             }
 
             if (!string.IsNullOrEmpty(text))
