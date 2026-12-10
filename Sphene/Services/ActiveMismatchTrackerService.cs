@@ -168,7 +168,6 @@ public sealed class ActiveMismatchTrackerService : IDisposable
             File.Move(tempPath, filePath, overwrite: true);
             
             _dirty = false;
-            _logger.LogDebug("Saved {count} active mismatch records to {path}", dtos.Count, filePath);
         }
         catch (UnauthorizedAccessException ex)
         {

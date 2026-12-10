@@ -203,7 +203,6 @@ public class ServerConfigurationManager
 
             if (currentServer.SecretKeys.TryGetValue(matchedAuth.SecretKeyIdx, out var secretKey))
             {
-                _logger.LogTrace("GetSecretKey accessed via CID, returning {key} ({keyValue}) for {chara} on {world}", secretKey.FriendlyName, string.Join("", secretKey.Key.Take(10)), charaName, worldId);
                 return secretKey.Key;
             }
 

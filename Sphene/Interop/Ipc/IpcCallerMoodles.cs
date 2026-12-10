@@ -116,6 +116,14 @@ public sealed class IpcCallerMoodles : IIpcCaller
 
     private async Task<string> UpdateApplierToLocalPlayerAsync(string status)
     {
+        // Current Moodles versions serialize the status manager as a base64-encoded
+        // binary payload, not JSON - the Applier rewrite only applies to the legacy
+        // JSON format, anything else passes through untouched.
+        var trimmed = status.AsSpan().TrimStart();
+        if (trimmed.IsEmpty || trimmed[0] != '{')
+        {
+            return status;
+        }
         try
         {
             var jsonNode = JsonNode.Parse(status);

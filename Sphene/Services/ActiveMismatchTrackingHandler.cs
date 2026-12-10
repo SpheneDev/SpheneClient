@@ -92,10 +92,6 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
             }
 
             var visiblePairs = pairsToCheck.Where(p => p.IsVisible).ToList();
-            if (visiblePairs.Count > 0)
-            {
-                _logger.LogDebug("[MismatchTracker] Checking {visible}/{total} visible pairs", visiblePairs.Count, pairsToCheck.Count);
-            }
 
             foreach (var pair in visiblePairs)
             {
@@ -199,7 +195,7 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
             // Record one scan for this pair with mismatch status
             _tracker.RecordScan(uid, hasAnyMismatch);
 
-            if (activeDeliveredCount > 0)
+            if (mismatchCount > 0)
             {
                 _logger.LogDebug("[MismatchTracker] {uid}: {active} active delivered, {mismatch} mismatches found", uid, activeDeliveredCount, mismatchCount);
             }

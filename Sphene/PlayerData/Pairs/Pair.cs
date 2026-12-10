@@ -109,6 +109,7 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
         }
     }
     private bool _isMutuallyVisible;
+    private bool? _lastReportedProximity;
     public bool IsMutuallyVisible
     {
         get
@@ -569,7 +570,11 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
                 return;
             }
             var dto = new UserVisibilityReportDto(new(uid), UserData, isProximityVisible, DateTime.UtcNow);
-            Logger.LogDebug("Reporting visibility: reporter={uid}, target={target}, proximity={visible}", uid, UserData.AliasOrUID, isProximityVisible);
+            if (_lastReportedProximity != isProximityVisible)
+            {
+                _lastReportedProximity = isProximityVisible;
+                Logger.LogDebug("Reporting visibility: reporter={uid}, target={target}, proximity={visible}", uid, UserData.AliasOrUID, isProximityVisible);
+            }
             _ = _apiController.Value.UserReportVisibility(dto);
 
             if (!isProximityVisible && IsMutuallyVisible)

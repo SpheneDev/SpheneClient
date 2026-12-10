@@ -278,7 +278,8 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         await _dalamudUtil.RunOnFrameworkThread(() =>
         {
             var retAssign = _penumbraAssignTemporaryCollection.Invoke(collName, idx, forceAssignment: true);
-            logger.LogTrace("Assigning Temp Collection {collName} to index {idx}, Success: {ret}", collName, idx, retAssign);
+            if (retAssign is not (PenumbraApiEc.Success or PenumbraApiEc.NothingChanged))
+                logger.LogWarning("Assigning Temp Collection {collName} to index {idx} failed: {ret}", collName, idx, retAssign);
             return collName;
         }).ConfigureAwait(false);
     }
@@ -387,7 +388,6 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
 
         return await _dalamudUtil.RunOnFrameworkThread(() =>
         {
-            logger.LogTrace("Calling On IPC: Penumbra.GetGameObjectResourcePaths");
             var idx = handler.GetGameObject()?.ObjectIndex;
             if (idx == null) return null;
             return _penumbraResourcePaths.Invoke(idx.Value)[0];

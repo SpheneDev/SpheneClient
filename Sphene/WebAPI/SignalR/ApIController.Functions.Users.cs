@@ -42,7 +42,6 @@ public partial class ApiController
         try
         {
             await _spheneHub!.InvokeAsync(nameof(UserReportVisibility), dto).ConfigureAwait(false);
-            Logger.LogDebug("Sent visibility report to server for reporter={reporter}, target={target}, proximity={visible}", dto.Reporter.UID, dto.Target.AliasOrUID, dto.IsVisible);
         }
         catch (Exception ex)
         {

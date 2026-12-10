@@ -557,7 +557,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         }
     }
 
-    private unsafe bool ValidateReplayTarget(nint address, uint emoteId, string path, out string reason)
+    private unsafe bool ValidateReplayTarget(nint address, uint emoteId, out string reason)
     {
         reason = string.Empty;
         if (_replayDisabled)
@@ -640,7 +640,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
     private unsafe ReplayOutcome ReplayEmoteDirect(nint address, uint emoteId)
     {
         if (_disposed || address == nint.Zero) return ReplayOutcome.Skipped;
-        if (!ValidateReplayTarget(address, emoteId, "restore", out var reason))
+        if (!ValidateReplayTarget(address, emoteId, out var reason))
         {
             _logger.LogInformation("Emote restore replay skipped: {reason} (emote {emoteId}, address {addr:X})", reason, emoteId, address);
             return ReplayOutcome.Skipped;
@@ -697,7 +697,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
     {
         if (_disposed || address == nint.Zero) return ReplayOutcome.Skipped;
 
-        if (!ValidateReplayTarget(address, pending.EmoteId, "retrigger", out var validationReason))
+        if (!ValidateReplayTarget(address, pending.EmoteId, out var validationReason))
         {
             _logger.LogInformation("Emote retrigger skipped: {reason} (emote {emoteId}, address {addr:X})", validationReason, pending.EmoteId, address);
             return ReplayOutcome.Skipped;
