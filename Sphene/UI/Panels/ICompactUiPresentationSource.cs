@@ -34,6 +34,9 @@ public interface ICompactUiPresentationSource
     bool IsTransientDisconnectInProgress { get; }
     bool IsCurrentVersion { get; }
     Version CurrentClientVersion { get; }
+    ClientVersionStatus VersionStatus { get; }
+    Version InstalledClientVersion { get; }
+    int ServerApiVersion { get; }
     string AuthFailureMessage { get; }
     string UID { get; }
     string? OwnAlias { get; }

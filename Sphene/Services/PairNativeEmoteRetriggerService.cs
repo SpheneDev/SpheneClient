@@ -2,12 +2,14 @@ using System.Collections.Concurrent;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Dalamud.Hooking;
+using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Sphene.PlayerData.Pairs;
 using Sphene.Services.Mediator;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 
 namespace Sphene.Services;
@@ -52,6 +54,8 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
     private readonly PairManager _pairManager;
     private readonly IGameInteropProvider _gameInterop;
     private readonly IFramework _framework;
+    private readonly IDataManager _gameData;
+    private readonly IDalamudPluginInterface _pluginInterface;
     private readonly ConcurrentDictionary<string, PendingEmote> _pendingEmotes = new(StringComparer.Ordinal);
     private readonly Lock _hookLock = new();
     private Hook<EmoteController.Delegates.PlayEmote>? _onEmoteHook;
@@ -61,6 +65,12 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
     // so without this the retrigger would re-arm itself and every later data change
     // would restart the correctly playing emote.
     private int _replayInProgress;
+    // Native crash-loop circuit breaker: PlayEmote is a native function whose access
+    // violations kill the process before any managed catch can run. Before every replay
+    // the attempt is persisted to a sentinel file which is deleted only when the call
+    // returns - if the process dies inside the native call, the file survives and the
+    // next startup permanently disables replaying for this client version.
+    private volatile bool _replayDisabled;
 
     private sealed class PendingEmote
     {
@@ -117,12 +127,18 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         PairManager pairManager,
         IGameInteropProvider gameInterop,
         IFramework framework,
+        IDataManager gameData,
+        IDalamudPluginInterface pluginInterface,
         SpheneMediator mediator) : base(logger, mediator)
     {
         _logger = logger;
         _pairManager = pairManager;
         _gameInterop = gameInterop;
         _framework = framework;
+        _gameData = gameData;
+        _pluginInterface = pluginInterface;
+
+        EvaluateReplayCrashBreadcrumb();
 
         _framework.Update += OnFrameworkUpdate;
 
@@ -502,21 +518,137 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         }
     }
 
-    private unsafe ReplayOutcome ReplayEmoteDirect(nint address, uint emoteId)
+    private string ReplaySentinelPath => Path.Combine(_pluginInterface.ConfigDirectory.FullName, "emote-replay-inflight");
+    private string ReplayDisabledPath => Path.Combine(_pluginInterface.ConfigDirectory.FullName, "emote-replay-crashed-version");
+
+    private void EvaluateReplayCrashBreadcrumb()
     {
-        if (_disposed || address == nint.Zero) return ReplayOutcome.Skipped;
+        try
+        {
+            var currentVersion = (System.Reflection.Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0, 0)).ToString();
+            if (File.Exists(ReplaySentinelPath))
+            {
+                var attempt = File.ReadAllText(ReplaySentinelPath);
+                _logger.LogWarning("Native emote replay crashed the game process in a previous session (attempt: {attempt}) - native emote replay is DISABLED for version {version}. Report this with a support report.",
+                    attempt.Trim(), currentVersion);
+                File.WriteAllText(ReplayDisabledPath, currentVersion);
+                try { File.Delete(ReplaySentinelPath); } catch { /* deletion is best-effort */ }
+                _replayDisabled = true;
+                return;
+            }
+
+            if (File.Exists(ReplayDisabledPath))
+            {
+                var crashedVersion = File.ReadAllText(ReplayDisabledPath).Trim();
+                if (string.Equals(crashedVersion, currentVersion, StringComparison.Ordinal))
+                {
+                    _logger.LogWarning("Native emote replay remains disabled: it crashed the game on this client version ({version}) before", currentVersion);
+                    _replayDisabled = true;
+                }
+                else
+                {
+                    try { File.Delete(ReplayDisabledPath); } catch { /* deletion is best-effort */ }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "PairNativeEmoteRetriggerService: replay crash breadcrumb evaluation failed");
+        }
+    }
+
+    private unsafe bool ValidateReplayTarget(nint address, uint emoteId, string path, out string reason)
+    {
+        reason = string.Empty;
+        if (_replayDisabled)
+        {
+            reason = "replay disabled by crash circuit breaker";
+            return false;
+        }
+
+        if (emoteId == 0)
+        {
+            reason = "emote id is zero";
+            return false;
+        }
+
+        // An invalid emote row makes the native function dereference a null row wrapper -
+        // validate through the managed excel sheet where a miss is safe.
+        try
+        {
+            if (_gameData.GetExcelSheet<Lumina.Excel.Sheets.Emote>()?.GetRowOrDefault(emoteId) == null)
+            {
+                reason = $"emote {emoteId} has no excel row";
+                return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            reason = $"emote row validation failed: {ex.Message}";
+            return false;
+        }
+
+        var gameObject = (GameObject*)address;
+        if (gameObject->ObjectKind != ObjectKind.Pc)
+        {
+            reason = $"object kind {gameObject->ObjectKind} is not a player character";
+            return false;
+        }
+
+        // Memory coherence proof: a live character's emote controller back-references its
+        // owner object. A freed or repurposed object virtually never satisfies this.
         var character = (NativeCharacter*)address;
-        var controller = &character->EmoteController;
+        if ((nint)character->EmoteController.OwnerObject != address)
+        {
+            reason = "emote controller owner mismatch - object memory is not coherent";
+            return false;
+        }
+
+        return true;
+    }
+
+    private unsafe ReplayOutcome InvokePlayEmoteGuarded(EmoteController* controller, uint emoteId, string path, string context)
+    {
+        // Never pass a null options pointer: the native function is only ever exercised
+        // by the game with a real options struct, and a null deref inside it crashes the
+        // process uncatchably. A zeroed struct is the valid-memory equivalent of no options.
+        var fallbackOption = new EmoteController.PlayEmoteOption();
+
+        var sentinelContent = $"{path}:{emoteId}:{context}";
+        try
+        {
+            File.WriteAllText(ReplaySentinelPath, sentinelContent);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "PairNativeEmoteRetriggerService: cannot write replay sentinel - refusing unguarded native call");
+            return ReplayOutcome.Skipped;
+        }
 
         System.Threading.Interlocked.Exchange(ref _replayInProgress, 1);
         try
         {
-            return controller->PlayEmote(emoteId, null) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
+            return controller->PlayEmote(emoteId, &fallbackOption) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
         }
         finally
         {
             System.Threading.Interlocked.Exchange(ref _replayInProgress, 0);
+            try { File.Delete(ReplaySentinelPath); } catch { /* deletion is best-effort */ }
         }
+    }
+
+    private unsafe ReplayOutcome ReplayEmoteDirect(nint address, uint emoteId)
+    {
+        if (_disposed || address == nint.Zero) return ReplayOutcome.Skipped;
+        if (!ValidateReplayTarget(address, emoteId, "restore", out var reason))
+        {
+            _logger.LogInformation("Emote restore replay skipped: {reason} (emote {emoteId}, address {addr:X})", reason, emoteId, address);
+            return ReplayOutcome.Skipped;
+        }
+
+        var character = (NativeCharacter*)address;
+        var controller = &character->EmoteController;
+        return InvokePlayEmoteGuarded(controller, emoteId, "restore", $"addr={address:X}");
     }
 
     private void OnCharacterDataApplied(PairCharacterDataAppliedMessage msg)
@@ -565,6 +697,12 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
     {
         if (_disposed || address == nint.Zero) return ReplayOutcome.Skipped;
 
+        if (!ValidateReplayTarget(address, pending.EmoteId, "retrigger", out var validationReason))
+        {
+            _logger.LogInformation("Emote retrigger skipped: {reason} (emote {emoteId}, address {addr:X})", validationReason, pending.EmoteId, address);
+            return ReplayOutcome.Skipped;
+        }
+
         var character = (NativeCharacter*)address;
         var controller = &character->EmoteController;
 
@@ -603,6 +741,16 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         // existed. Restarting the still-playing emote is exactly what refires them.
         // (No data change after the emote start = no fire = no redundant restart.)
 
+        try
+        {
+            File.WriteAllText(ReplaySentinelPath, $"retrigger:{pending.EmoteId}:addr={address:X}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "PairNativeEmoteRetriggerService: cannot write replay sentinel - refusing unguarded native call");
+            return ReplayOutcome.Skipped;
+        }
+
         System.Threading.Interlocked.Exchange(ref _replayInProgress, 1);
         try
         {
@@ -622,11 +770,14 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
                 return controller->PlayEmote(pending.EmoteId, &option) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
             }
 
-            return controller->PlayEmote(pending.EmoteId, null) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
+            // Never pass a null options pointer - see InvokePlayEmoteGuarded.
+            var fallbackOption = new EmoteController.PlayEmoteOption();
+            return controller->PlayEmote(pending.EmoteId, &fallbackOption) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
         }
         finally
         {
             System.Threading.Interlocked.Exchange(ref _replayInProgress, 0);
+            try { File.Delete(ReplaySentinelPath); } catch { /* deletion is best-effort */ }
         }
     }
 

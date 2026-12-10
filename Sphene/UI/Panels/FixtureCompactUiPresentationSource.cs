@@ -32,6 +32,9 @@ public sealed class FixtureCompactUiPresentationSource : ICompactUiPresentationS
     public bool IsTransientDisconnectInProgress { get; init; }
     public required bool IsCurrentVersion { get; init; }
     public required Version CurrentClientVersion { get; init; }
+    public ClientVersionStatus VersionStatus { get; init; } = ClientVersionStatus.Current;
+    public Version InstalledClientVersion { get; init; } = new Version(0, 0, 0);
+    public int ServerApiVersion { get; init; }
     public string AuthFailureMessage { get; init; } = string.Empty;
     public required string UID { get; init; }
     public string? OwnAlias { get; init; }

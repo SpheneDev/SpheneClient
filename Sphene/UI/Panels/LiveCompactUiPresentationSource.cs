@@ -43,6 +43,9 @@ public sealed class LiveCompactUiPresentationSource : ICompactUiPresentationSour
     public bool IsTransientDisconnectInProgress => _apiController.IsTransientDisconnectInProgress;
     public bool IsCurrentVersion => _apiController.IsCurrentVersion;
     public Version CurrentClientVersion => _apiController.CurrentClientVersion;
+    public ClientVersionStatus VersionStatus => _apiController.VersionStatus;
+    public Version InstalledClientVersion => _apiController.InstalledClientVersion;
+    public int ServerApiVersion => _apiController.ServerApiVersion;
     public string AuthFailureMessage => _apiController.AuthFailureMessage;
     public string UID => _apiController.UID;
     public string? OwnAlias => _apiController.OwnAlias;

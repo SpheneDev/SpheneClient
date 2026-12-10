@@ -6,6 +6,7 @@ using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Utility;
 using Sphene.API.Data.Extensions;
+using Sphene.API.SignalR;
 using Sphene.API.Dto.Group;
 using ObjectKind = Sphene.API.Data.Enum.ObjectKind;
 using Sphene.Interop.Ipc;
@@ -830,6 +831,150 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 #endif
 
+    private void DrawVersionStatusCard()
+    {
+        var status = _presentation.VersionStatus;
+        var installed = _presentation.InstalledClientVersion;
+        var expected = _presentation.CurrentClientVersion;
+        var installedText = $"{installed.Major}.{installed.Minor}.{installed.Build}.{installed.Revision}";
+        var expectedText = $"{expected.Major}.{expected.Minor}.{expected.Build}.{expected.Revision}";
+        var clientApi = ISpheneHub.ApiVersion;
+        var serverApi = _presentation.ServerApiVersion;
+        // The server only reports a meaningful expected client version when its
+        // config carries one - 0.0.0.x means "not enforced" and must not be shown.
+        var expectedMeaningful = expected.Major > 0;
+
+        FontAwesomeIcon icon;
+        Vector4 accent;
+        string title;
+        string body;
+        string action;
+        string versions;
+
+        switch (status)
+        {
+            case ClientVersionStatus.ClientIncompatible:
+                icon = FontAwesomeIcon.ExclamationTriangle;
+                accent = SpheneTheme.Current.CompactServerStatusError;
+                title = "Client update required";
+                body = "The server uses a newer Sphene protocol than this client, so the connection was refused. " +
+                    "Updating Sphene is the only way to connect again.";
+                action = "Action needed: open /xlplugins, update Sphene and reload the plugin.";
+                versions = serverApi > 0
+                    ? $"Server protocol: API {serverApi}  ·  your client: API {clientApi}"
+                    : $"Your client uses an incompatible protocol (API {clientApi})";
+                if (expectedMeaningful)
+                {
+                    versions += $"\nRequired client version: {expectedText}  ·  yours: {installedText}";
+                }
+                break;
+            case ClientVersionStatus.ServerOutdated:
+                icon = FontAwesomeIcon.Server;
+                accent = SpheneTheme.Current.CompactServerStatusWarning;
+                title = "Server update required";
+                body = "This server runs an older Sphene protocol than your client, so the connection was refused. " +
+                    "Your client is fine - there is nothing wrong on your side.";
+                action = "No action needed from you: the server maintainer must update the server before you can connect.";
+                versions = serverApi > 0
+                    ? $"Server protocol: API {serverApi}  ·  your client: API {clientApi}"
+                    : $"Your client uses a newer protocol (API {clientApi}) than the server";
+                break;
+            default:
+                icon = FontAwesomeIcon.ArrowUp;
+                accent = SpheneTheme.Current.CompactServerStatusWarning;
+                title = "Client update available";
+                body = "A newer Sphene client is available. You can keep using this version for now, " +
+                    "but features may misbehave until you update.";
+                action = "Recommended: open /xlplugins and update Sphene when convenient.";
+                versions = expectedMeaningful
+                    ? $"Your client: {installedText}  ·  current: {expectedText}"
+                    : $"Your client: {installedText}";
+                break;
+        }
+
+        // Symmetric window-edge inset: the accent card otherwise hugs the
+        // window frame while every other compact element keeps its padding.
+        var scale = SpheneUI.Scale;
+        var inset = SpheneUI.Layout.ScrollAreaContentInset * scale;
+        var startScreenX = ImGui.GetCursorScreenPos().X;
+        var rightEdge = ImGui.GetWindowPos().X + ImGui.GetWindowSize().X - inset;
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + inset);
+        SpheneUI.ContentBounds.Push(new Vector2(startScreenX + inset, rightEdge));
+        try
+        {
+            SpheneUI.Layout.AccentCard(() =>
+            {
+                var drawList = ImGui.GetWindowDrawList();
+                var rowMin = ImGui.GetCursorScreenPos();
+                var iconSize = SpheneUI.Icons.Size(icon);
+                var slotW = 20f * scale;
+                var gapX = SpheneUI.Spacing.X8.Scaled;
+
+                // Title metrics measured inside the heading font scope, mirroring
+                // the canonical card-header geometry so glyph and title share one line.
+                float titleH;
+                var hf = SpheneUI.HeadingFont;
+                if (hf != null)
+                {
+                    using (hf.Push())
+                    {
+                        titleH = ImGui.GetFontSize();
+                    }
+                }
+                else
+                {
+                    titleH = ImGui.GetFontSize();
+                }
+
+                var rowH = MathF.Max(iconSize.Y, titleH);
+                var accentU32 = ImGui.ColorConvertFloat4ToU32(accent);
+
+                // Bare accent glyph centered inside the fixed invisible slot -
+                // horizontally within the slot, vertically against the title line.
+                var glyphX = rowMin.X + MathF.Max(0f, (slotW - iconSize.X) * 0.5f);
+                var glyphY = rowMin.Y + (rowH - titleH) * 0.5f + (titleH - iconSize.Y) * 0.5f;
+                using (SpheneUI.Icons.PushFont())
+                {
+                    drawList.AddText(new Vector2(glyphX, glyphY), accentU32, icon.ToIconString());
+                }
+
+                var textX = rowMin.X + slotW + gapX;
+                var titleY = rowMin.Y + (rowH - titleH) * 0.5f;
+                if (hf != null)
+                {
+                    using (hf.Push())
+                    {
+                        drawList.AddText(new Vector2(textX, titleY), accentU32, title);
+                    }
+                }
+                else
+                {
+                    drawList.AddText(new Vector2(textX, titleY), accentU32, title);
+                }
+
+                // Advance the flow below the manually drawn header row.
+                ImGui.SetCursorScreenPos(rowMin + new Vector2(0f, rowH + SpheneUI.Spacing.X4.Scaled));
+
+                // Body block aligned under the title, not the icon.
+                var indentX = slotW + gapX;
+                ImGui.Indent(indentX);
+                SpheneUI.Text.Wrapped(body);
+                if (versions != null)
+                {
+                    SpheneUI.Text.ColoredWrapped(versions, SpheneUI.Colors.TextSecondary);
+                }
+                SpheneUI.Text.ColoredWrapped(action, accent);
+                ImGui.Unindent(indentX);
+            }, accent, animatedBackdrop: false, id: "version-status-card");
+        }
+        finally
+        {
+            SpheneUI.ContentBounds.Pop();
+        }
+
+        ImGui.Spacing();
+    }
+
     private void DrawInternalBody()
     {
         // The profile bar doubles as the title bar in custom-header mode
@@ -848,19 +993,12 @@ public class CompactUi : WindowMediatorSubscriberBase
             ImGui.GetStyle().Alpha * (1f - MathF.Min(1f, foldAmount * 1.4f)), foldAmount > 0f);
         DrawHyperSyncPopups();
 
-        if (!_presentation.IsCurrentVersion)
+        if (_presentation.VersionStatus != ClientVersionStatus.Current
+            && _presentation.DisplayServerState != ServerState.VersionMisMatch)
         {
-            var ver = _presentation.CurrentClientVersion;
-            var unsupported = "UNSUPPORTED VERSION";
-            using (SpheneUI.UidFont.Push())
-            {
-                var uidTextSize = ImGui.CalcTextSize(unsupported);
-                ImGui.SetCursorPosX((ImGui.GetWindowContentRegionMax().X + ImGui.GetWindowContentRegionMin().X) / 2 - uidTextSize.X / 2);
-                ImGui.AlignTextToFramePadding();
-                ImGui.TextColored(SpheneTheme.Current.CompactServerStatusWarning, unsupported);
-            }
-            SpheneUI.Text.ColoredWrapped($"Your Network client is outdated, current version is {ver.Major}.{ver.Minor}.{ver.Build}. " +
-            $"Please update your client to maintain Network compatibility. Open /xlplugins and update the plugin.", SpheneTheme.Current.CompactServerStatusError);
+            // In the hard mismatch state the card is already drawn in the error-text
+            // position above - rendering it here as well would duplicate it.
+            DrawVersionStatusCard();
         }
 
         var ipcInitialized = _presentation.SuppressLiveServicePresentation || _ipcManager.Initialized;
@@ -1092,6 +1230,11 @@ public class CompactUi : WindowMediatorSubscriberBase
                  ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, (avail - textSize.X) * 0.5f));
                  ImGui.AlignTextToFramePadding();
                  ImGui.TextDisabled(text);
+             }
+             else if (_presentation.DisplayServerState == ServerState.VersionMisMatch
+                      && _presentation.VersionStatus != ClientVersionStatus.Current)
+             {
+                 DrawVersionStatusCard();
              }
              else
              {

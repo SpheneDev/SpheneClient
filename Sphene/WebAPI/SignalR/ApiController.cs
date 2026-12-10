@@ -134,6 +134,36 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
 
     public bool IsCurrentVersion => (Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0, 0)) >= (_connectionDto?.CurrentClientVersion ?? new Version(0, 0, 0, 0));
 
+    public Version InstalledClientVersion => Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0, 0);
+
+    private int? _lastKnownServerApiVersion;
+    private Version? _lastKnownExpectedClientVersion;
+
+    /// <summary>Server-side hub API version from the last received connection DTO, 0 when never connected.</summary>
+    public int ServerApiVersion => _connectionDto?.ServerVersion ?? _lastKnownServerApiVersion ?? 0;
+
+    public ClientVersionStatus VersionStatus
+    {
+        get
+        {
+            // Uses cached values from the last received connection DTO so the direction
+            // stays computable after the mismatch disconnect tore down the session.
+            var serverApi = _connectionDto?.ServerVersion ?? _lastKnownServerApiVersion;
+            var installed = InstalledClientVersion;
+            if (serverApi.HasValue && serverApi.Value != ISpheneHub.ApiVersion)
+            {
+                // Server runs a newer API than this client understands: the user must update.
+                // Server runs an older API than this client: the server maintainer must update.
+                return serverApi.Value > ISpheneHub.ApiVersion
+                    ? ClientVersionStatus.ClientIncompatible
+                    : ClientVersionStatus.ServerOutdated;
+            }
+            var expected = _connectionDto?.CurrentClientVersion ?? _lastKnownExpectedClientVersion;
+            if (expected != null && installed < expected) return ClientVersionStatus.ClientOutdated;
+            return ClientVersionStatus.Current;
+        }
+    }
+
     public bool IsAdmin => _connectionDto?.IsAdmin ?? false;
 
     public bool IsModerator => _connectionDto?.IsModerator ?? false;
@@ -447,6 +477,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
 
                     var currentClientVer = Assembly.GetExecutingAssembly().GetName().Version!;
 
+                    _lastKnownServerApiVersion = _connectionDto.ServerVersion;
+                    _lastKnownExpectedClientVersion = _connectionDto.CurrentClientVersion;
                     if (_connectionDto.ServerVersion != ISpheneHub.ApiVersion)
                     {
                         if (_connectionDto.CurrentClientVersion > currentClientVer)
@@ -597,8 +629,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
     public async Task<ConnectionDto> GetConnectionDtoAsync(bool publishConnected, bool forceCharacterDataReload = false)
     {
         var dto = await _spheneHub!.InvokeAsync<ConnectionDto>(nameof(GetConnectionDto)).ConfigureAwait(false);
-        Logger.LogDebug("ConnectionDto received - FileServerAddress: {fileServerAddress}, ServerVersion: {serverVersion}, User: {user}", 
-            dto.ServerInfo.FileServerAddress, dto.ServerVersion, dto.User.AliasOrUID);
+        Logger.LogInformation("ConnectionDto received - FileServerAddress: {fileServerAddress}, ServerVersion: {serverVersion}, ExpectedClientVersion: {expectedClientVersion}, User: {user}",
+            dto.ServerInfo.FileServerAddress, dto.ServerVersion, dto.CurrentClientVersion, dto.User.AliasOrUID);
         Logger.LogInformation("[Supporter] trial state: start={start} supporter={supporter}",
             dto.SupporterTrialStartUtc, dto.IsSupporter);
         if (publishConnected) 

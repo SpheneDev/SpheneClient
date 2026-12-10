@@ -63,9 +63,7 @@ public class ConfigurationMigrator(ILogger<ConfigurationMigrator> logger, Transi
         if (string.IsNullOrWhiteSpace(url)) return;
         var normalized = url.TrimEnd('/');
         if (string.Equals(normalized, "ws://test.sphene.online:6000", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(normalized, "http://test.sphene.online:6000", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(normalized, "wss://test.sphene.online:6000", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(normalized, "https://test.sphene.online:6000", StringComparison.OrdinalIgnoreCase))
+            || string.Equals(normalized, "http://test.sphene.online:6000", StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogInformation("Migrating test server URL to reverse proxy endpoint (was: {oldUrl})", url);
             spheneConfigService.Current.TestServerApiUrl = "wss://test.sphene.online";
