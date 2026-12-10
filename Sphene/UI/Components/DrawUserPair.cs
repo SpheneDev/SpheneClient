@@ -17,6 +17,7 @@ using Sphene.Services.ServerConfiguration;
 using Sphene.SpheneConfiguration;
 using Sphene.UI.Handlers;
 using Sphene.UI.Design;
+using Sphene.UI.Syncshell;
 using Sphene.WebAPI;
 using Sphene.FileCache;
 using Sphene.WebAPI.Files;
@@ -49,6 +50,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
 #endif
     private readonly SpheneProfileManager _spheneProfileManager;
     private readonly ChatService _chatService;
+    private object? _staffRoleStateSource;
+    private List<SyncshellStaffRoleDto>? _staffRoleCache;
     private byte[] _avatarBytes = [];
     private byte[] _rowImageBytes = [];
     private byte[] _bannerBytes = [];
@@ -98,6 +101,33 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
     
     public SpheneMediator Mediator => _mediator;
     
+    private IReadOnlyList<SyncshellStaffRoleDto> GetStaffRolesForCurrentGroup()
+    {
+        var state = _currentGroup?.StaffState;
+        if (state == null) return [];
+        if (ReferenceEquals(state, _staffRoleStateSource) && _staffRoleCache != null)
+        {
+            return _staffRoleCache;
+        }
+
+        _staffRoleCache = SyncshellStaffRoleResolver.ResolveMemberRoles(
+            state.StaffRoles, state.StaffAssignments, _pair.UserData.UID);
+        _staffRoleStateSource = state;
+        return _staffRoleCache;
+    }
+
+    private bool HasStaffAssignmentInCurrentGroup()
+    {
+        var assignments = _currentGroup?.StaffState?.StaffAssignments;
+        if (assignments == null) return false;
+        var uid = _pair.UserData.UID;
+        foreach (var assignment in assignments)
+        {
+            if (string.Equals(assignment.UserUID, uid, StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
     private void OnPenumbraModTransferAvailable(PenumbraModTransferAvailableMessage message)
     {
         var senderUid = message.Notification.Sender?.UID ?? string.Empty;
@@ -810,21 +840,33 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         }
 
         // Staff identity rides as a centered bottom-edge pip between the gpose
-        // and presence markers - crown for the shell owner, shield for staff.
+        // and presence markers - crown for the shell owner, the highest-rank
+        // custom role icon/color for staffed members, shield as the fallback.
         var pairUidForStaff = _pair.UserData.UID;
+        var staffRoles = GetStaffRolesForCurrentGroup();
+        var primaryStaffRole = staffRoles.Count > 0 ? staffRoles[0] : null;
         var isGroupOwner = _currentGroup != null
             && string.Equals(_currentGroup.OwnerUID, pairUidForStaff, StringComparison.Ordinal);
-        var isGroupStaff = isGroupOwner || (_currentGroup != null
+        var hasStaffFlag = _currentGroup != null
             && _currentGroup.GroupPairUserInfos.TryGetValue(pairUidForStaff, out var staffFlags)
-            && staffFlags.IsModerator());
+            && (staffFlags.IsStaff() || staffFlags.IsModerator());
+        var isGroupStaff = isGroupOwner || hasStaffFlag || HasStaffAssignmentInCurrentGroup();
         if (isGroupStaff)
         {
             var staffPipRadius = MathF.Max(4.5f * scale, avatarSize * 0.16f);
             var staffPipCenter = avatarPos + new Vector2(avatarSize * 0.5f, avatarSize * 0.8536f);
-            var staffPipColor = isGroupOwner ? SpheneUI.Palette.SpheneGold : accent;
+            var primaryRoleColor = primaryStaffRole != null
+                ? SyncshellRoster.StaffRoleColor(primaryStaffRole.ColorArgb, accent)
+                : accent;
+            var staffPipColor = isGroupOwner ? SpheneUI.Palette.SpheneGold : primaryRoleColor;
             drawList.AddCircleFilled(staffPipCenter, staffPipRadius + 1.5f * scale,
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(Vector4.Zero, 0.75f)));
-            var staffGlyph = (isGroupOwner ? FontAwesomeIcon.Crown : FontAwesomeIcon.UserShield).ToIconString();
+            var staffIcon = isGroupOwner
+                ? FontAwesomeIcon.Crown
+                : primaryStaffRole != null
+                    ? StaffRoleIcons.Parse(primaryStaffRole.Icon)
+                    : FontAwesomeIcon.UserShield;
+            var staffGlyph = staffIcon.ToIconString();
             using (SpheneUI.Icons.PushFont())
             {
                 ImGui.SetWindowFontScale(0.52f);
@@ -981,6 +1023,13 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             tooltipLines.Insert(1, new(isGroupOwner ? FontAwesomeIcon.Crown : FontAwesomeIcon.UserShield,
                 isGroupOwner ? "Owner" : "Staff",
                 _currentGroup!.GroupAliasOrGID, isGroupOwner ? SpheneUI.Palette.SpheneGold : accent));
+            for (var i = 0; i < staffRoles.Count; i++)
+            {
+                var role = staffRoles[i];
+                tooltipLines.Insert(2 + i, new(StaffRoleIcons.Parse(role.Icon),
+                    isGroupOwner ? "Owner role" : "Staff role", role.Name,
+                    SyncshellRoster.StaffRoleColor(role.ColorArgb, accent)));
+            }
         }
         var handleText = string.IsNullOrWhiteSpace(_pair.UserData.Alias) ? null : "@" + _pair.UserData.Alias;
         DrawTooltipForHoveredItem(showUserPairTooltip, avatarWrap, PairBanner(profile),

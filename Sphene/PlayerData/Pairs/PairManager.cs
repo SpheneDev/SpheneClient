@@ -956,6 +956,42 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         pair.SetIsUploading(isUploading: false);
     }
 
+    internal void SetGroupStaffState(GroupData group, SyncshellStaffStateDto staffState)
+    {
+        if (!_allGroups.TryGetValue(group, out var info)) return;
+
+        info.StaffState = staffState;
+        var assignedUids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var assignment in staffState.StaffAssignments)
+        {
+            assignedUids.Add(assignment.UserUID);
+        }
+
+        foreach (var entry in info.GroupPairUserInfos.ToList())
+        {
+            var flags = entry.Value;
+            var hadStaffFlag = flags.IsStaff();
+            flags.SetStaff(assignedUids.Contains(entry.Key));
+            if (flags == API.Data.Enum.GroupPairUserInfo.None && hadStaffFlag)
+            {
+                info.GroupPairUserInfos.Remove(entry.Key);
+            }
+            else if (flags != entry.Value)
+            {
+                info.GroupPairUserInfos[entry.Key] = flags;
+            }
+        }
+
+        foreach (var uid in assignedUids)
+        {
+            if (!info.GroupPairUserInfos.ContainsKey(uid))
+            {
+                info.GroupPairUserInfos[uid] = API.Data.Enum.GroupPairUserInfo.IsStaff;
+            }
+        }
+        RecreateLazy();
+    }
+
     internal void SetGroupPairStatusInfo(GroupPairUserInfoDto dto)
     {
         _allGroups[dto.Group].GroupPairUserInfos[dto.UID] = dto.GroupUserInfo;

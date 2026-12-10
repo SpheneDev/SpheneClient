@@ -706,7 +706,14 @@ public partial class ApiController
     /// <summary>A syncshell's community content changed · the hub invalidates that shell's cache.</summary>
     public Task Client_CommunityChanged(CommunityChangedDto dto)
     {
-        ExecuteSafely(() => Mediator.Publish(new CommunityChangedMessage(dto)));
+        ExecuteSafely(() =>
+        {
+            if (dto.Section == SyncshellCommunitySection.Staff && dto.StaffState != null)
+            {
+                _pairManager.SetGroupStaffState(dto.Group, dto.StaffState);
+            }
+            Mediator.Publish(new CommunityChangedMessage(dto));
+        });
         return Task.CompletedTask;
     }
 

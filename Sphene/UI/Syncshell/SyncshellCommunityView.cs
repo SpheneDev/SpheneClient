@@ -1285,26 +1285,8 @@ internal static partial class SyncshellCommunityView
     /// pills and staff cards display.
     /// </summary>
     internal static List<SyncshellStaffRoleDto> MemberRoles(SyncshellCommunityDto? community, string uid)
-    {
-        var result = new List<SyncshellStaffRoleDto>();
-        var assignments = community?.StaffAssignments;
-        var roles = community?.StaffRoles;
-        if (assignments == null || roles == null)
-        {
-            return result;
-        }
-        foreach (var a in assignments)
-        {
-            if (!string.Equals(a.UserUID, uid, StringComparison.Ordinal)) continue;
-            var role = roles.FirstOrDefault(r => r.Id == a.RoleId);
-            if (role != null)
-            {
-                result.Add(role);
-            }
-        }
-        result.Sort((x, y) => x.SortOrder.CompareTo(y.SortOrder));
-        return result;
-    }
+        => SyncshellStaffRoleResolver.ResolveMemberRoles(
+            community?.StaffRoles, community?.StaffAssignments, uid);
 
     /// <summary>
     /// Effective permission bits of a member - the union over every assigned
