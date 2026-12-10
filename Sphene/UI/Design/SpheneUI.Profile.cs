@@ -3,6 +3,7 @@ using Dalamud.Interface;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility.Raii;
+using Sphene.API.Data;
 using Sphene.Services;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -74,7 +75,7 @@ public static partial class SpheneUI
             /// <summary>Set when the name input opens so the hero can focus it once.</summary>
             public bool NameFocusPending { get; set; }
             /// <summary>Input cap for the display name buffer.</summary>
-            public int DisplayNameMaxLength { get; set; } = 64;
+            public int DisplayNameMaxLength { get; set; } = Constants.DisplayNameMaxLength;
 
             /// <summary>Own-profile: click the "@" meta line to rename the handle in place.</summary>
             public string HandleBuffer { get; set; } = string.Empty;

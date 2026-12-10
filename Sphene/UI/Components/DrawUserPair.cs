@@ -234,8 +234,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             DrawLeftSide(profile, accent, rowHeight, hasOfflineGrace);
             ImGui.SameLine();
             var posX = ImGui.GetCursorPosX();
-            DrawRightSide();
-            DrawName(posX);
+            var actionClusterLeft = DrawRightSide();
+            DrawName(posX, actionClusterLeft);
         }
         _wasHovered = ImGui.IsItemHovered();
         // a right-click anywhere on the row activates the profile popout; the
@@ -1276,11 +1276,11 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         return triangleCount.ToString();
     }
 
-    private void DrawName(float leftSide)
+    private void DrawName(float leftSide, float actionClusterLeft)
     {
         var accent = _spheneProfileManager.GetSpheneProfile(_pair.UserData)
             .ProfileTheme.Value.AccentColor(SpheneUI.Palette.SpheneGold);
-        _displayHandler.DrawPairText(_id, _pair, leftSide, accent);
+        _displayHandler.DrawPairText(_id, _pair, leftSide, accent, actionClusterLeft);
     }
 
     private void DrawPairedClientMenu()
@@ -1308,7 +1308,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         }
     }
 
-    private void DrawRightSide()
+    private float DrawRightSide()
     {
         var pauseIcon = _pair.UserPair!.OwnPermissions.IsPaused() ? FontAwesomeIcon.Play : FontAwesomeIcon.Pause;
         var pauseButtonSize = SpheneUI.Icons.ButtonSize(pauseIcon);
@@ -1321,7 +1321,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         var reloadButtonSize = _pair.IsVisible ? SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Sync) : Vector2.Zero;
         var pairButtonSize = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Plus);
         var unpairButtonSize = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Trash);
-        var spacingX = ImGui.GetStyle().ItemSpacing.X;
+        var spacingX = SpheneUI.Spacing.X2.Scaled;
         // Use container-relative positioning for buttons
         var containerWidth = SpheneUI.Controls.BoundedAvailX();
         var actualWindowEndX = ImGui.GetCursorPosX() + containerWidth;
@@ -1623,6 +1623,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             }
         }
 
+        return currentRightSide;
     }
 
     private void DrawSyncshellMenu(GroupFullInfoDto group, bool selfIsOwner, bool selfIsModerator, bool userIsPinned, bool userIsModerator)

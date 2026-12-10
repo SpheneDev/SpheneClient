@@ -475,7 +475,7 @@ public partial class ApiController
         try
         {
             await _spheneHub!.InvokeAsync(nameof(UserSetDisplayName), displayName).ConfigureAwait(false);
-            var normalized = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
+            var normalized = DisplayNameNormalizer.Normalize(displayName);
             _connectionDto = _connectionDto with { User = _connectionDto.User with { DisplayName = normalized } };
         }
         catch (Exception ex)

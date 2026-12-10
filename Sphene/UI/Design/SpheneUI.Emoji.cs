@@ -349,6 +349,30 @@ public static partial class SpheneUI
         }
 
         /// <summary>
+        /// Measures one unwrapped mixed text/emoji line using the same emoji
+        /// slot widths as <see cref="DrawLineAt"/>. Use this for fixed row
+        /// hit-testing instead of ambient-font <c>CalcTextSize</c>.
+        /// </summary>
+        public static Vector2 MeasureLine(string text)
+        {
+            var lineHeight = ImGui.GetTextLineHeight();
+            if (string.IsNullOrEmpty(text))
+            {
+                return new Vector2(0f, lineHeight);
+            }
+            EnsureIndex();
+            var line = FirstLine(text);
+            var width = 0f;
+            foreach (var run in EmojiCore.Segment(line, _index?.Bases))
+            {
+                width += run.Kind == EmojiCore.RunKind.Emoji
+                    ? EmojiSize
+                    : ImGui.CalcTextSize(line.Substring(run.Start, run.Length)).X;
+            }
+            return new Vector2(width, lineHeight);
+        }
+
+        /// <summary>
         /// Draws one unwrapped mixed text/emoji line into a draw list at an
         /// explicit origin. Emoji sequences render as atlas sprites; ordinary
         /// text keeps the font path and color. The caller owns horizontal
