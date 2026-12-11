@@ -82,7 +82,9 @@ public static class UpdateOptionPanel
         NotificationInboxTabs,
         HubDebugSection,
         HubOnlyWindows,
-        HubSettingsMenu
+        HubSettingsMenu,
+        SyncshellHubTabs,
+        SupportReportHubPage
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -148,6 +150,7 @@ public static class UpdateOptionPanel
         new("v.1.1.53", [Link.FriendListRowUnpair, Link.NotificationInboxTabs]),
         new("v.1.1.54", [Link.HubDebugSection, Link.HubOnlyWindows]),
         new("v.1.1.55", [Link.HubSettingsMenu]),
+        new("v.1.1.56", [Link.SyncshellHubTabs, Link.SupportReportHubPage]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -221,7 +224,9 @@ public static class UpdateOptionPanel
         [Link.NotificationInboxTabs] = "Notifications: Tabbed inbox with per-tab counts",
         [Link.HubDebugSection] = "Hub: Debug section - status, diagnostics, nameplates & design checks in one place",
         [Link.HubOnlyWindows] = "Hub: Settings, Character Data, Data Analysis, Mod Sharing & Status Debug now open inside the Hub",
-        [Link.HubSettingsMenu] = "Hub: title bar gear opens a settings flyout anchored under the button"
+        [Link.HubSettingsMenu] = "Hub: title bar gear opens a settings flyout anchored under the button",
+        [Link.SyncshellHubTabs] = "Syncshells: overview split into Your Syncshells, Discover and Following tabs",
+        [Link.SupportReportHubPage] = "Support: report form is now a Hub page with a 3-step summary and collapsible details"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -600,6 +605,16 @@ public static class UpdateOptionPanel
         {
             SpheneUI.Text.Wrapped("The Sphene Hub title bar gear now opens a slim settings flyout anchored directly under the button - the same anchored panel style as the notification inbox. It holds Open Settings and the Reopen Hub on startup toggle; Pair Requests and Edit Profile moved out of the list.");
             SpheneUI.Controls.HelpText("Debug tooling stays reachable under Settings > Advanced - the main rail no longer carries a Debug entry.");
+        },
+        [Link.SyncshellHubTabs] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("The Syncshells page now opens with a tab strip - Your Syncshells, Discover and Following each get their own tab with a live count instead of one long scroll. Your joined shells render as compact avatar rows in the same list language as the friends list; the public directory keeps its cover cards under Discover.");
+            SpheneUI.Controls.HelpText("Open Sphene Hub > Syncshells and use the tabs on top. Join and Create keep their own pages behind the entry tiles on Your Syncshells.");
+        },
+        [Link.SupportReportHubPage] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("Sending a support or crash report now opens a dedicated Sphene Hub page instead of a floating dialog. It explains in three short steps what gets collected, how redaction works and which reference you receive - the exact payload and privacy details sit behind a single 'What exactly is included' expander.");
+            SpheneUI.Controls.HelpText("Reach it from the bug button in the Hub footer or when a crash prompt offers a report; Cancel or Done returns to the page you came from.");
         }
     };
 

@@ -61,7 +61,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly StatusDebugUi _statusDebugUi;
     private readonly CommunityMediaClientService _communityMedia;
     private readonly ISupportReportSubmitter _supportReportService;
-    private bool _supportReportOpen;
     private bool _supportReportBusy;
     private bool _supportReportSuccess;
     private string _supportReportNote = string.Empty;
@@ -1134,8 +1133,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         DrawHubHeaderBand(bandMin, bandHeight, railRightX, accentMe);
 
-        DrawSupportReportDialog();
-
         // the perks preview window draws while the hub is open
         _supporterStudio.DrawUnlockWindow();
 
@@ -1263,6 +1260,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 case SpheneHubPage.Supporter:
                     _settingsUi.DrawEmbeddedSupporterContent();
                     break;
+                case SpheneHubPage.SupportReport:
+                    DrawSupportReportPage();
+                    break;
             }
         }
         SpheneUI.Layout.EndNavContent();
@@ -1348,6 +1348,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             releaseVersion, announcementId, announcementEdit, communitySectionName,
             communityItemId, chroniclePostId, publicUid, openDiscussion, contentScrollY,
             studioScrollY);
+
+    /// <summary>Deterministic workbench probes read the applied location
+    /// here - same shape the interaction report publishes.</summary>
+    internal (string Page, int? SubPage) DevLocationSnapshot
+        => (CurrentLocation.Page.ToString(), CurrentLocation.SubPage);
 
     /// <summary>Workbench live mirror entry point - applies the same hub
     /// location shape the production navigation uses instead of mutating
@@ -1921,7 +1926,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private void OpenSupportReportDialog(CrashArtifactInfo? crashArtifact, int additionalCrashCount)
     {
-        _supportReportOpen = true;
         _supportReportBusy = false;
         _supportReportSuccess = false;
         _supportReportReference = null;
@@ -1929,61 +1933,87 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _supportReportNote = string.Empty;
         _supportReportCrashArtifact = crashArtifact;
         _supportReportAdditionalCrashCount = additionalCrashCount;
+        NavigateTo(new HubLocation(SpheneHubPage.SupportReport, null, null));
     }
 
     private void CloseSupportReportDialog()
     {
-        _supportReportOpen = false;
         _supportReportCrashArtifact = null;
         _supportReportAdditionalCrashCount = 0;
+        if (_navBack.Count > 0)
+        {
+            NavigateBack();
+        }
+        else
+        {
+            NavigateTo(new HubLocation(SpheneHubPage.Home, null, null));
+        }
     }
 
     /// <summary>Explicit user-consent support-report dialog. The first click
     /// only explains the bounded package; submission happens on the separate
     /// confirmation action inside this dialog.</summary>
-    private void DrawSupportReportDialog()
+    /// <summary>The support/crash report lives as a Hub page instead of a
+    /// floating dialog: a short three-step explanation up front, the exact
+    /// payload and privacy wording folded behind one expander so the page
+    /// stays readable without hiding the details entirely.</summary>
+    private void DrawSupportReportPage()
     {
-        if (!_supportReportOpen) return;
-        var scale = SpheneUI.Scale;
-        var width = (_supportReportCrashArtifact == null ? 560f : 620f) * scale;
-        var viewport = ImGui.GetMainViewport();
-        ImGui.SetNextWindowPos(viewport.WorkPos + (viewport.WorkSize - new Vector2(width, 420f * scale)) * 0.5f, ImGuiCond.Appearing);
-        ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0f), new Vector2(width, float.MaxValue));
-        var open = _supportReportOpen;
-        using var themeScope = SpheneUI.Theme.ContextMenuScope();
-        if (ImGui.Begin((_supportReportCrashArtifact == null ? "Send Support Report" : "Send Crash Report") + "###sphene-support-report", ref open,
-                ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking
-                | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize
-                | ImGuiWindowFlags.NoScrollbar))
+        var theme = SpheneTheme.Current;
+        var crashArtifact = _supportReportCrashArtifact;
+        var isCrashReport = crashArtifact != null;
+
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
+        SpheneUI.Text.PageIntro(isCrashReport
+            ? "Send the detected crash log plus the Sphene trace around it - privacy-redacted, you get a reference to quote."
+            : "Send a small privacy-redacted diagnostics package so support can investigate - nothing public is posted.");
+
+        if (crashArtifact != null)
         {
-            using var bound = SpheneUI.Layout.SuppressBound();
-            var crashArtifact = _supportReportCrashArtifact;
-            var isCrashReport = crashArtifact != null;
-            if (isCrashReport)
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            var crashSummary = string.IsNullOrWhiteSpace(crashArtifact.Summary)
+                ? "The crash log was created by Dalamud's crash handler."
+                : crashArtifact.Summary;
+            SpheneUI.Layout.Callout(crashSummary, FontAwesomeIcon.Bug, SpheneUI.Colors.Warning, "Detected crash");
+            SpheneUI.Text.MutedWrapped("Crash time: " + SpheneUI.Text.FormatDateTime(crashArtifact.CrashTimeUtc.ToLocalTime(), true)
+                + " · " + crashArtifact.FileName
+                + (string.IsNullOrWhiteSpace(crashArtifact.ExceptionCode) ? string.Empty : " · code " + crashArtifact.ExceptionCode));
+            if (_supportReportAdditionalCrashCount > 0)
             {
-                SpheneUI.Text.Wrapped("A Dalamud/game crash log was detected and Sphene or ShrinkU code appears in the crashed thread's call stack. You can help improve stability by sending the exact crash log together with the Sphene trace leading up to it. Crashes without any involvement are never reported here.");
+                SpheneUI.Text.Muted("This is the newest of " + (_supportReportAdditionalCrashCount + 1) + " unreported crash logs. Older logs can be reviewed after this one.");
             }
-            else
-            {
-                SpheneUI.Text.Wrapped("Send a bounded diagnostics package to the Sphene server so support can investigate connection, synchronization and client issues.");
-            }
-            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-            if (crashArtifact != null)
-            {
-                var crashSummary = string.IsNullOrWhiteSpace(crashArtifact.Summary)
-                    ? "The crash log was created by Dalamud's crash handler."
-                    : crashArtifact.Summary;
-                SpheneUI.Layout.Callout(crashSummary, FontAwesomeIcon.Bug, SpheneUI.Colors.Warning, "Detected crash");
-                SpheneUI.Text.MutedWrapped("Crash time: " + SpheneUI.Text.FormatDateTime(crashArtifact.CrashTimeUtc.ToLocalTime(), true)
-                    + " · " + crashArtifact.FileName
-                    + (string.IsNullOrWhiteSpace(crashArtifact.ExceptionCode) ? string.Empty : " · code " + crashArtifact.ExceptionCode));
-                if (_supportReportAdditionalCrashCount > 0)
-                {
-                    SpheneUI.Text.Muted("This is the newest of " + (_supportReportAdditionalCrashCount + 1) + " unreported crash logs. Older logs can be reviewed after this one.");
-                }
-                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-            }
-            SpheneUI.Text.Colored("Included in the report", SpheneUI.Colors.TextPrimary);
+        }
+
+        // Three steps say what happens without a wall of text - the exact
+        // payload wording stays behind the details expander below.
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Section);
+        SpheneUI.Layout.AccentCard(() =>
+        {
+            SupportReportStep(FontAwesomeIcon.BoxOpen,
+                "We collect", isCrashReport
+                    ? "the crash log and the Sphene events around it"
+                    : "recent diagnostics events and connection state");
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SupportReportStep(FontAwesomeIcon.UserSecret,
+                "We redact", "names, UIDs, paths and secrets are pseudonymized before upload");
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SupportReportStep(FontAwesomeIcon.Hashtag,
+                "You get a reference", "a code staff can look up - nothing public is posted");
+        }, accentColor: theme.AccentBlue, animatedBackdrop: false, id: "support-report-steps");
+
+        var detailsOpen = SpheneUI.Layout.IsExpanderOpen("support-report-details");
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+        if (HubRow("sr-details", FontAwesomeIcon.InfoCircle, theme.AccentBlue,
+                "What exactly is included",
+                detailsOpen ? "less" : "more", SpheneUI.Colors.TextMuted))
+        {
+            SpheneUI.Layout.ToggleExpander("support-report-details");
+        }
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("support-report-details", "clickable");
+#endif
+        if (SpheneUI.Layout.BeginExpander("support-report-details"))
+        {
             if (isCrashReport)
             {
                 SpheneUI.Text.Wrapped("• The detected Dalamud crash log. Very large crash logs are bounded with the middle omitted; the memory dump (.dmp) is never uploaded.");
@@ -1996,84 +2026,109 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneUI.Text.Wrapped("• Sphene trace entries from the current session covering at most the last 60 minutes before sending, plus client version, server shard, connection state and non-secret diagnostic settings. Previous sessions are never included in manual reports.");
                 SpheneUI.Text.Wrapped("• Your optional note below. Chat content, profile media, secret keys, tokens and mod files are not included.");
             }
-            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
             SpheneUI.Text.Colored("Privacy", SpheneUI.Colors.TextPrimary);
             SpheneUI.Text.Wrapped("Known UIDs, aliases, character and pair names, credentials and local user paths are pseudonymized or redacted on this client before upload. Staff see a reference code, not your account identity. The server keeps an internal account link only for abuse prevention and rate limiting.");
-            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-
-            if (_supportReportSuccess)
-            {
-                SpheneUI.Text.ColoredWrapped("Report sent successfully. Reference: " + (_supportReportReference ?? "unknown"), SpheneUI.Colors.Success);
-                if (SpheneUI.Controls.PrimaryButton("Close##support-report-close", FontAwesomeIcon.Check))
-                {
-                    CloseSupportReportDialog();
-                }
-                ImGui.SameLine();
-                if (SpheneUI.Controls.Button("Copy Reference##support-report-copy"))
-                {
-                    ImGui.SetClipboardText(_supportReportReference ?? string.Empty);
-                }
-            }
-            else
-            {
-                SpheneUI.Controls.InputTextMultiline("##support-report-note", ref _supportReportNote, 1000,
-                    new Vector2(width - 32f * scale, 82f * scale),
-                    ImGuiInputTextFlags.None, preferredWidth: width - 32f * scale);
-                SpheneUI.Text.Wrapped(isCrashReport
-                    ? "Optional but very helpful: briefly describe what you were doing when the crash happened. Do not include passwords, secret keys or private chat content."
-                    : "Optional: describe what happened and when. Do not include passwords, secret keys or private chat content.");
-                if (!string.IsNullOrWhiteSpace(_supportReportError))
-                {
-                    SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-                    SpheneUI.Text.ColoredWrapped("The report could not be sent: " + _supportReportError, SpheneUI.Colors.Danger);
-                }
-                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-                if (SpheneUI.Controls.PrimaryButton(
-                        _supportReportBusy ? "Sending...##support-report-send" : (isCrashReport ? "Send Crash Report##support-report-send" : "Send Report##support-report-send"),
-                        FontAwesomeIcon.PaperPlane, enabled: !_supportReportBusy && _apiController.IsConnected))
-                {
-                    _supportReportBusy = true;
-                    _supportReportError = null;
-                    var note = _supportReportNote;
-                    var submittedCrash = crashArtifact;
-                    _ = Task.Run(async () =>
-                    {
-                        var result = await _supportReportService.SubmitAsync(note, submittedCrash).ConfigureAwait(false);
-                        _supportReportBusy = false;
-                        if (result.Accepted)
-                        {
-                            _supportReportSuccess = true;
-                            _supportReportReference = result.ReferenceCode;
-                            if (submittedCrash != null)
-                            {
-                                Mediator.Publish(new CrashReportSubmittedMessage(submittedCrash.Key));
-                            }
-                        }
-                        else
-                        {
-                            _supportReportError = result.Error ?? "unknown-error";
-                        }
-                    });
-                }
-                ImGui.SameLine();
-                if (!_supportReportBusy && SpheneUI.Controls.Button("Cancel##support-report-cancel"))
-                {
-                    CloseSupportReportDialog();
-                }
-                if (isCrashReport && !_supportReportBusy)
-                {
-                    ImGui.SameLine();
-                    if (SpheneUI.Controls.SegmentButton("Don't ask again##support-report-dismiss-crash", FontAwesomeIcon.BellSlash))
-                    {
-                        Mediator.Publish(new CrashReportDismissedMessage(crashArtifact!.Key));
-                        CloseSupportReportDialog();
-                    }
-                    SpheneUI.AttachTooltip("Dismiss only this detected crash. Future new crash logs can still be reported.");
-                }
-            }
+            SpheneUI.Layout.EndExpander();
         }
-        ImGui.End();
-        if (!open) CloseSupportReportDialog();
+
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Section);
+        if (_supportReportSuccess)
+        {
+            SpheneUI.Layout.Callout("Report sent successfully. Reference: " + (_supportReportReference ?? "unknown"),
+                FontAwesomeIcon.Check, SpheneUI.Colors.Success);
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            if (SpheneUI.Controls.PrimaryButton("Done##support-report-done", FontAwesomeIcon.Check))
+            {
+                CloseSupportReportDialog();
+            }
+#if SPHENE_UI_WORKBENCH
+            WorkbenchLayoutProbeSink.ProbeCurrentItem("support-report-done", "clickable");
+#endif
+            ImGui.SameLine();
+            if (SpheneUI.Controls.Button("Copy Reference##support-report-copy"))
+            {
+                ImGui.SetClipboardText(_supportReportReference ?? string.Empty);
+            }
+            return;
+        }
+
+        SpheneUI.Controls.InputTextMultiline("##support-report-note", ref _supportReportNote, 1000,
+            new Vector2(-1f, 82f * SpheneUI.Scale),
+            ImGuiInputTextFlags.None, preferredWidth: -1f);
+        SpheneUI.Text.MutedWrapped(isCrashReport
+            ? "Optional but very helpful: briefly describe what you were doing when the crash happened. Do not include passwords, secret keys or private chat content."
+            : "Optional: describe what happened and when. Do not include passwords, secret keys or private chat content.");
+        if (!string.IsNullOrWhiteSpace(_supportReportError))
+        {
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SpheneUI.Text.ColoredWrapped("The report could not be sent: " + _supportReportError, SpheneUI.Colors.Danger);
+        }
+        if (!_apiController.IsConnected)
+        {
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SpheneUI.Text.Muted("Connect to Sphene before sending a support report.");
+        }
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+        if (SpheneUI.Controls.PrimaryButton(
+                _supportReportBusy ? "Sending...##support-report-send" : (isCrashReport ? "Send Crash Report##support-report-send" : "Send Report##support-report-send"),
+                FontAwesomeIcon.PaperPlane, enabled: !_supportReportBusy && _apiController.IsConnected))
+        {
+            _supportReportBusy = true;
+            _supportReportError = null;
+            var note = _supportReportNote;
+            var submittedCrash = crashArtifact;
+            _ = Task.Run(async () =>
+            {
+                var result = await _supportReportService.SubmitAsync(note, submittedCrash).ConfigureAwait(false);
+                _supportReportBusy = false;
+                if (result.Accepted)
+                {
+                    _supportReportSuccess = true;
+                    _supportReportReference = result.ReferenceCode;
+                    if (submittedCrash != null)
+                    {
+                        Mediator.Publish(new CrashReportSubmittedMessage(submittedCrash.Key));
+                    }
+                }
+                else
+                {
+                    _supportReportError = result.Error ?? "unknown-error";
+                }
+            });
+        }
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("support-report-send", "clickable");
+#endif
+        ImGui.SameLine();
+        if (!_supportReportBusy && SpheneUI.Controls.Button("Cancel##support-report-cancel"))
+        {
+            CloseSupportReportDialog();
+        }
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("support-report-cancel", "clickable");
+#endif
+        if (isCrashReport && !_supportReportBusy)
+        {
+            ImGui.SameLine();
+            if (SpheneUI.Controls.SegmentButton("Don't ask again##support-report-dismiss-crash", FontAwesomeIcon.BellSlash))
+            {
+                Mediator.Publish(new CrashReportDismissedMessage(crashArtifact!.Key));
+                CloseSupportReportDialog();
+            }
+            SpheneUI.AttachTooltip("Dismiss only this detected crash. Future new crash logs can still be reported.");
+        }
+    }
+
+    private static void SupportReportStep(FontAwesomeIcon icon,
+        string title, string description)
+    {
+        ImGui.AlignTextToFramePadding();
+        SpheneUI.Icons.Icon(icon, SpheneUI.Palette.CrystalBlue);
+        ImGui.SameLine();
+        SpheneUI.Text.Colored(title, SpheneUI.Colors.TextPrimary);
+        ImGui.SameLine();
+        SpheneUI.Text.Muted("·  " + description);
     }
 
     private void DrawHubHeaderBand(Vector2 bandMin, float bandHeight, float railRightX, Vector4 accent)
@@ -2632,6 +2687,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneHubPage.Supporter => "Supporter",
         SpheneHubPage.ProfileStyle => "Style",
         SpheneHubPage.News => "News",
+        SpheneHubPage.SupportReport => "Support Report",
         _ => "Hub",
     };
 
@@ -5976,13 +6032,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var columns = Math.Clamp((int)((width + gap) / (SpheneUI.Metrics.GridMinCell + gap)), 1, 2);
             var shown = Math.Min(columns, _communityShells.Count);
             var cellWidth = MathF.Max(1f, (width - gap * (shown - 1)) / shown);
-            var height = MathF.Max(ImGui.GetTextLineHeightWithSpacing() * 4.5f,
-                SpheneUI.Metrics.GridMinCell * 0.54f);
             for (var i = 0; i < shown; i++)
             {
                 if (i > 0) ImGui.SameLine(0f, gap);
                 var shell = _communityShells[i];
-                DrawShellCard(shell.Group, shell.Members, new Vector2(cellWidth, height), areaBound: false);
+                DrawShellRow(shell.Group, shell.Members, cellWidth, areaBound: false);
             }
         }, title: "Your communities", icon: FontAwesomeIcon.Users, accentColor: accent,
             actions: (FontAwesomeIcon.ArrowRight, "View all syncshells",
@@ -9930,6 +9984,51 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var shells = _pairManager.GroupPairs;
         var shellCount = shells.Count;
         var maxShells = _apiController.ServerInfo.MaxGroupsJoinedByUser;
+
+        // Lazy fetches arm here so the tab counts resolve while the user
+        // still sits on the default tab.
+        EnsureAreaBoundShellsLoaded();
+        EnsureDirectoryLoaded();
+        EnsureFavoritesLoaded();
+
+        // Top tab strip · same aether-trace language as the overview feed and
+        // the inbox. Tabs are real sub-pages (history + deep links), not a
+        // local mode switch.
+        var discoverCount = _discover.Entries?.Count;
+        var followingCount = _favoriteEntries?.Count;
+        var tabs = new SpheneUI.Controls.TabItem[]
+        {
+            new(FontAwesomeIcon.Users, $"Your Syncshells {shellCount}"),
+            new(FontAwesomeIcon.Compass, discoverCount is { } dc ? $"Discover {dc}" : "Discover"),
+            new(FontAwesomeIcon.Bookmark, followingCount is { } fc ? $"Following {fc}" : "Following"),
+        };
+        var activeTab = _syncshellSubPage == SyncshellHubSubPage.Discover ? 1
+            : _syncshellSubPage == SyncshellHubSubPage.Following ? 2 : 0;
+        var hit = SpheneUI.Controls.TabBar("syncshells", tabs, activeTab, theme.AccentBlue);
+        if (hit >= 0 && hit != activeTab)
+        {
+            NavigateTo(new HubLocation(SpheneHubPage.Syncshells, null, null,
+                hit switch
+                {
+                    1 => (int)SyncshellHubSubPage.Discover,
+                    2 => (int)SyncshellHubSubPage.Following,
+                    _ => (int)SyncshellHubSubPage.List,
+                }));
+            return;
+        }
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
+
+        if (_syncshellSubPage == SyncshellHubSubPage.Discover)
+        {
+            DrawDiscoverSection();
+            return;
+        }
+        if (_syncshellSubPage == SyncshellHubSubPage.Following)
+        {
+            DrawFollowedSection();
+            return;
+        }
+
         var (totalMembers, onlineMembers) = TotalPresence();
         var managedCount = 0;
         foreach (var kv in shells)
@@ -9945,7 +10044,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var atCap = shellCount >= maxShells;
 
         // Dense overview strip · one accent-tinted line, not a stat tile grid.
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
         SpheneUI.Layout.AccentCard(() =>
         {
             ImGui.AlignTextToFramePadding();
@@ -10001,7 +10099,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         // Joined area-bound shells are grouped into their own section below  · 
         // "Your Syncshells" stays classic member-driven shells only.
-        EnsureAreaBoundShellsLoaded();
         var areaJoinedGids = new HashSet<string>(StringComparer.Ordinal);
         if (_areaBoundShells != null)
         {
@@ -10020,28 +10117,28 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             .ToList();
         // Managed shells lead · ownership must never drown inside the member
         // list, no matter whether the shell is classic or area-bound.
-        var managedCards = new List<(GroupFullInfoDto Group, List<Pair> Members, bool AreaBound)>();
+        var managedShells = new List<(GroupFullInfoDto Group, List<Pair> Members, bool AreaBound)>();
         var managedAreaGids = new HashSet<string>(StringComparer.Ordinal);
         var memberShells = new List<(GroupFullInfoDto, List<Pair>, bool)>();
         foreach (var kv in classicShells)
         {
-            (IsManaged(kv.Key) ? managedCards : memberShells).Add((kv.Key, kv.Value, false));
+            (IsManaged(kv.Key) ? managedShells : memberShells).Add((kv.Key, kv.Value, false));
         }
         foreach (var kv in shells)
         {
             if (kv.Key.Group != null && areaJoinedGids.Contains(kv.Key.Group.GID)
                 && IsManaged(kv.Key))
             {
-                managedCards.Add((kv.Key, kv.Value, true));
+                managedShells.Add((kv.Key, kv.Value, true));
                 managedAreaGids.Add(kv.Key.Group.GID);
             }
         }
-        if (managedCards.Count > 0)
+        if (managedShells.Count > 0)
         {
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Section);
             SpheneUI.Text.SectionHeader("Managed by you");
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-            DrawShellCardGrid(managedCards);
+            DrawShellRowList(managedShells);
         }
         if (memberShells.Count > 0)
         {
@@ -10049,12 +10146,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Text.SectionHeader(memberShells.Count == classicShells.Count
                 ? "Your Syncshells" : "Member of");
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-            DrawShellCardGrid(memberShells);
+            DrawShellRowList(memberShells);
         }
 
         DrawAreaBoundSection(areaJoinedGids, managedAreaGids);
-        DrawFollowedSection();
-        DrawDiscoverSection();
     }
 
     /// <summary>Bookmarked shells stay reachable without membership - one
@@ -10063,14 +10158,23 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private void DrawFollowedSection()
     {
         EnsureFavoritesLoaded();
-        if (_favoriteEntries == null || _favoriteEntries.Count == 0)
+        if (_favoriteEntries == null)
         {
+            SpheneUI.Text.Muted("Loading followed communities...");
+            return;
+        }
+        if (_favoriteEntries.Count == 0)
+        {
+            SpheneUI.Layout.EmptyState(FontAwesomeIcon.Bookmark,
+                "No followed communities",
+                "Star a community page to pin it here - membership is not required.");
             return;
         }
 
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Section);
-        SpheneUI.Text.SectionHeader("Followed Communities");
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+        SpheneUI.Text.PageIntro(
+            "Communities you bookmarked · open a card to visit their public page.");
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
         SpheneUI.Layout.CardGrid(_favoriteEntries, 150f * SpheneUI.Scale, (entry, _) =>
         {
             var accent = SyncshellCommunityView.ParseAccent(entry.AccentColor)
@@ -10121,8 +10225,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     {
         EnsureDirectoryLoaded();
 
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Section);
-        SpheneUI.Text.SectionHeader("Discover Communities");
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         SpheneUI.Text.PageIntro(
             "Clubs, venues and groups that listed themselves publicly · open a card to see their community page.");
@@ -10518,35 +10620,20 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             || group.GroupUserInfo.IsModerator()
             || group.GroupUserInfo.IsStaff();
 
-    /// <summary>Two-column cover-card grid · banner art carries the card.</summary>
-    private void DrawShellCardGrid(List<(GroupFullInfoDto Group, List<Pair> Members, bool AreaBound)> cards)
+    /// <summary>Joined shells render as avatar rows in the same list language
+    /// the friends page uses - one line per shell, role/area tag as the third
+    /// line; cover cards stay reserved for browsing unjoined communities.</summary>
+    private void DrawShellRowList(List<(GroupFullInfoDto Group, List<Pair> Members, bool AreaBound)> shells)
     {
-        var gap = SpheneUI.Spacing.CardGap.Scaled;
-        // Fixed card width · the grid wraps into however many columns fit
-        // instead of stretching covers with the window.
-        var cardW = 296f * ImGuiHelpers.GlobalScale;
-        var cols = Math.Max(1, (int)MathF.Floor(
-            (ImGui.GetContentRegionAvail().X + gap) / (cardW + gap)));
-        var cardSize = new Vector2(cardW, MathF.Floor(cardW * 0.46f));
-        for (var i = 0; i < cards.Count; i++)
+        var width = ImGui.GetContentRegionAvail().X;
+        foreach (var entry in shells)
         {
-            if (i > 0)
-            {
-                if (i % cols != 0)
-                {
-                    ImGui.SameLine(0f, gap);
-                }
-                else
-                {
-                    SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.CardGap);
-                }
-            }
-            DrawShellCard(cards[i].Group, cards[i].Members, cardSize, cards[i].AreaBound);
+            DrawShellRow(entry.Group, entry.Members, width, entry.AreaBound);
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         }
     }
 
-    /// <summary>One cover card: banner cover, role pill, name + member line.</summary>
-    private void DrawShellCard(GroupFullInfoDto group, List<Pair> members, Vector2 size,
+    private void DrawShellRow(GroupFullInfoDto group, List<Pair> members, float width,
         bool areaBound)
     {
         if (group.Group == null)
@@ -10567,34 +10654,18 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ? group.MemberCount
             : ShellPresence(group, members).Members;
         var onlineCount = ShellPresence(group, members).Online;
-        var stat = areaBound
-            ? "Area-bound"
-            : $"{memberCount} members · {onlineCount} online";
+        var stat = $"{memberCount} members · {onlineCount} online";
+        var tag = role ?? (areaBound ? "Area-bound" : null);
 
-        var media = ShellMedia(group.Group.GID);
-        IDalamudTextureWrap? Cover()
-        {
-            var gid = group.Group.GID;
-            if (media is { } p
-                && (!string.IsNullOrEmpty(p.BannerMediaHash) || !string.IsNullOrEmpty(p.BannerImageBase64)))
-            {
-                return SpheneUI.Media.Texture($"hub-shell:cover:{gid}:{SyncshellCommunityView.MediaVersion(p.BannerMediaHash, p.BannerImageBase64)}",
-                    SyncshellCommunityView.ResolveBytes(p.BannerMediaHash, p.BannerImageBase64));
-            }
-            if (media is { } p2
-                && (!string.IsNullOrEmpty(p2.AvatarMediaHash) || !string.IsNullOrEmpty(p2.AvatarImageBase64)))
-            {
-                return SpheneUI.Media.Texture($"hub-shell:avatar:{gid}:{SyncshellCommunityView.MediaVersion(p2.AvatarMediaHash, p2.AvatarImageBase64)}",
-                    SyncshellCommunityView.ResolveBytes(p2.AvatarMediaHash, p2.AvatarImageBase64));
-            }
-            return null;
-        }
-
-        if (SyncshellCard.Cover("shellcover-" + group.Group.GID, size, Cover,
-                role, accent, group.GroupAliasOrGID, stat, accent))
+        if (SyncshellCard.Row("shellrow-" + group.Group.GID, width,
+                ShellAvatar(group.Group.GID), FontAwesomeIcon.Users, accent,
+                group.GroupAliasOrGID, stat, tag, accent))
         {
             NavigateTo(new HubLocation(SpheneHubPage.Syncshells, group.Group.GID, null));
         }
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem($"hub-shellrow-{group.Group.GID}", "clickable");
+#endif
     }
 
 
@@ -10735,29 +10806,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
         }
 
-        var areaCards = joinedArea
+        var areaRows = joinedArea
             .OrderBy(k => k.Key.GroupAliasOrGID, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var areaGap = SpheneUI.Spacing.CardGap.Scaled;
-        var areaCardW = 296f * ImGuiHelpers.GlobalScale;
-        var areaCols = Math.Max(1, (int)MathF.Floor(
-            (ImGui.GetContentRegionAvail().X + areaGap) / (areaCardW + areaGap)));
-        var areaCardSize = new Vector2(areaCardW, MathF.Floor(areaCardW * 0.46f));
-        for (var i = 0; i < areaCards.Count; i++)
+        var areaWidth = ImGui.GetContentRegionAvail().X;
+        foreach (var kv in areaRows)
         {
-            if (i > 0)
-            {
-                if (i % areaCols != 0)
-                {
-                    ImGui.SameLine(0f, areaGap);
-                }
-                else
-                {
-                    SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.CardGap);
-                }
-            }
-            var kv = areaCards[i];
-            DrawShellCard(kv.Key, kv.Value, areaCardSize, areaBound: true);
+            DrawShellRow(kv.Key, kv.Value, areaWidth, areaBound: true);
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         }
     }
 

@@ -185,7 +185,8 @@ public enum SpheneHubPage
     News = 12,
     Community = 13,
     PublicProfile = 14,
-    Debug = 15
+    Debug = 15,
+    SupportReport = 16
 }
 
 /// <summary>A public-profile follow edge changed - followers of the
@@ -195,7 +196,9 @@ public enum SyncshellHubSubPage
 {
     List = 0,
     Join = 1,
-    Create = 2
+    Create = 2,
+    Discover = 3,
+    Following = 4
 }
 
 /// <summary>Friend-detail tab - matches <see cref="Sphene.UI.Hub.SpheneHubUi"/>'s
