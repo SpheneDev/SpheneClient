@@ -280,9 +280,28 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         if (string.IsNullOrWhiteSpace(uid)) return;
         if (_configurationService.Current.DeclinedPairRequestUids.Add(uid))
         {
+            Logger.LogDebug("Pair requests: persisted decline for uid={uid} - inbound pairs will stay hidden across restarts", uid);
             _configurationService.Save();
         }
         DeclineInboundIndividualPairRequest(uid);
+    }
+
+    /// <summary>True for uids the local user declined - persisted via
+    /// <c>DeclinedPairRequestUids</c> or rejected in this session. Inbound
+    /// one-sided pairs for such uids must never surface as list entries.</summary>
+    private bool IsDeclinedInboundRequest(string uid)
+    {
+        if (string.IsNullOrWhiteSpace(uid)) return false;
+        if (_configurationService.Current.DeclinedPairRequestUids.Contains(uid)) return true;
+        _individualPairRequestLock.Enter();
+        try
+        {
+            return _ignoredInboundIndividualPairRequestUids.Contains(uid);
+        }
+        finally
+        {
+            _individualPairRequestLock.Exit();
+        }
     }
 
     /// <summary>Re-allows requests when the local user deliberately pairs or
@@ -314,6 +333,28 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         finally
         {
             _individualPairRequestLock.Exit();
+        }
+
+        // An inbound one-sided entry already visible in the pair list must
+        // drop to "no direct relation" - group ties stay intact. Outgoing
+        // entries mid-unpair are left for RemoveUserPair to settle.
+        if (GetPairByUID(uid) is { } existing
+            && existing.IsOneSidedPair
+            && !existing.UserPair.IsOutgoingIndividualPair)
+        {
+            Logger.LogDebug("Pair list: demoted inbound pair uid={uid} after decline", uid);
+            existing.UserPair.IndividualPairStatus = API.Data.Enum.IndividualPairStatus.None;
+            changed = true;
+            if (!existing.HasAnyConnection())
+            {
+                existing.ResetSpheneDataToVanilla();
+                existing.MarkOffline(wait: true, endGracePeriod: true);
+                _allClientPairs.TryRemove(existing.UserData, out _);
+                RemoveCachedPairCharacterData(existing.UserData);
+                Mediator.Publish(new ClearProfileDataMessage(existing.UserData));
+                RemoveLocalUserAssociations(existing.UserData);
+            }
+            RecreateLazy();
         }
 
         if (changed)
@@ -376,21 +417,39 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
 
     public void AddUserPair(UserFullPairDto dto)
     {
+        var declinedInbound = dto.IndividualPairStatus == API.Data.Enum.IndividualPairStatus.OneSided
+            && !dto.IsOutgoingIndividualPair && IsDeclinedInboundRequest(dto.User.UID);
         var created = false;
         if (!_allClientPairs.ContainsKey(dto.User))
         {
+            if (declinedInbound)
+            {
+                Logger.LogDebug("Pair list: suppressed inbound pair user={user} status={status} (declined) - no entry created",
+                    dto.User.AliasOrUID, dto.IndividualPairStatus);
+                UpdateIndividualPairRequestState(dto.User, dto.IndividualPairStatus, dto.IsOutgoingIndividualPair);
+                return;
+            }
             _allClientPairs[dto.User] = _pairFactory.Create(dto);
             created = true;
         }
         else
         {
-            _allClientPairs[dto.User].UserPair.IndividualPairStatus = dto.IndividualPairStatus;
+            _allClientPairs[dto.User].UserPair.IndividualPairStatus = declinedInbound
+                ? API.Data.Enum.IndividualPairStatus.None : dto.IndividualPairStatus;
             _allClientPairs[dto.User].UserPair.IsOutgoingIndividualPair = dto.IsOutgoingIndividualPair;
             _allClientPairs[dto.User].UserPair.OtherSupporterStyle = dto.OtherSupporterStyle;
             _allClientPairs[dto.User].UserPair.RemoteClientVersion = dto.RemoteClientVersion;
             _allClientPairs[dto.User].ApplyLastReceivedData();
+            if (declinedInbound)
+            {
+                Logger.LogDebug("Pair list: demoted declined inbound pair user={user} to no direct relation (group ties kept)",
+                    dto.User.AliasOrUID);
+            }
         }
 
+        Logger.LogDebug("Pair list: add user={user} status={status} outgoing={outgoing} created={created} declined={declined}",
+            dto.User.AliasOrUID, _allClientPairs[dto.User].UserPair.IndividualPairStatus,
+            dto.IsOutgoingIndividualPair, created, declinedInbound);
         RestorePairCharacterDataFromCache(_allClientPairs[dto.User], created);
         ProcessPendingPairEvents(dto.User.UID);
         UpdateIndividualPairRequestState(dto.User, dto.IndividualPairStatus, dto.IsOutgoingIndividualPair);
@@ -399,9 +458,18 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
 
     public void AddUserPair(UserPairDto dto, bool addToLastAddedUser = true)
     {
+        var declinedInbound = dto.IndividualPairStatus == API.Data.Enum.IndividualPairStatus.OneSided
+            && !dto.IsOutgoingIndividualPair && IsDeclinedInboundRequest(dto.User.UID);
         var created = false;
         if (!_allClientPairs.ContainsKey(dto.User))
         {
+            if (declinedInbound)
+            {
+                Logger.LogDebug("Pair list: suppressed inbound pair user={user} status={status} (declined) - no entry created",
+                    dto.User.AliasOrUID, dto.IndividualPairStatus);
+                UpdateIndividualPairRequestState(dto.User, dto.IndividualPairStatus, dto.IsOutgoingIndividualPair);
+                return;
+            }
             _allClientPairs[dto.User] = _pairFactory.Create(dto);
             created = true;
         }
@@ -410,14 +478,18 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             addToLastAddedUser = false;
         }
 
-        _allClientPairs[dto.User].UserPair.IndividualPairStatus = dto.IndividualPairStatus;
+        _allClientPairs[dto.User].UserPair.IndividualPairStatus = declinedInbound
+            ? API.Data.Enum.IndividualPairStatus.None : dto.IndividualPairStatus;
         _allClientPairs[dto.User].UserPair.IsOutgoingIndividualPair = dto.IsOutgoingIndividualPair;
         _allClientPairs[dto.User].UserPair.OwnPermissions = dto.OwnPermissions;
         _allClientPairs[dto.User].UserPair.OtherPermissions = dto.OtherPermissions;
         _allClientPairs[dto.User].UserPair.RemoteClientVersion = dto.RemoteClientVersion;
-        if (addToLastAddedUser)
+        if (addToLastAddedUser && !declinedInbound)
             LastAddedUser = _allClientPairs[dto.User];
         _allClientPairs[dto.User].ApplyLastReceivedData();
+        Logger.LogDebug("Pair list: add user={user} status={status} outgoing={outgoing} created={created} declined={declined}",
+            dto.User.AliasOrUID, _allClientPairs[dto.User].UserPair.IndividualPairStatus,
+            dto.IsOutgoingIndividualPair, created, declinedInbound);
         RestorePairCharacterDataFromCache(_allClientPairs[dto.User], created);
         ProcessPendingPairEvents(dto.User.UID);
         UpdateIndividualPairRequestState(dto.User, dto.IndividualPairStatus, dto.IsOutgoingIndividualPair);
@@ -763,6 +835,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             ? directPair
             : GetPairByUID(dto.User.UID);
         var removalUser = pair?.UserData ?? dto.User;
+        Logger.LogDebug("Pair list: remove user={user} foundEntry={found} keepViaGroups={keep}",
+            removalUser.AliasOrUID, pair != null, pair?.HasAnyConnection() ?? false);
 
         if (pair != null)
         {
@@ -839,11 +913,13 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             {
                 if (_configurationService.Current.DeclinedPairRequestUids.Contains(uid))
                 {
+                    Logger.LogDebug("Pair requests: inbound uid={uid} ignored - on persisted decline list", uid);
                     _ignoredInboundIndividualPairRequestUids.Add(uid);
                     return;
                 }
                 if (_ignoredInboundIndividualPairRequestUids.Contains(uid))
                 {
+                    Logger.LogDebug("Pair requests: inbound uid={uid} ignored - declined this session", uid);
                     return;
                 }
                 if (_inboundIndividualPairRequestUids.Add(uid))
@@ -1093,7 +1169,15 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
     {
         if (_allClientPairs.TryGetValue(dto.User, out var pair))
         {
-            pair.UserPair.IndividualPairStatus = dto.IndividualPairStatus;
+            var declinedInbound = dto.IndividualPairStatus == API.Data.Enum.IndividualPairStatus.OneSided
+                && !pair.UserPair.IsOutgoingIndividualPair
+                && IsDeclinedInboundRequest(dto.User.UID);
+            if (declinedInbound)
+            {
+                Logger.LogDebug("Pair list: status push user={user} OneSided inbound suppressed (declined)", dto.User.AliasOrUID);
+            }
+            pair.UserPair.IndividualPairStatus = declinedInbound
+                ? API.Data.Enum.IndividualPairStatus.None : dto.IndividualPairStatus;
             if (dto.IndividualPairStatus != API.Data.Enum.IndividualPairStatus.OneSided)
             {
                 pair.UserPair.IsOutgoingIndividualPair = false;

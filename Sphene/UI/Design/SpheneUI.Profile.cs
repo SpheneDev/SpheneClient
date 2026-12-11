@@ -7,6 +7,9 @@ using Sphene.API.Data;
 using Sphene.Services;
 using System.Numerics;
 using System.Runtime.InteropServices;
+#if SPHENE_UI_WORKBENCH
+using Sphene.UI.Workbench.Scenes;
+#endif
 
 namespace Sphene.UI.Design;
 
@@ -659,6 +662,7 @@ public static partial class SpheneUI
                     ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.12f)), 8f * scale);
 
                 var x = textMaxX;
+                var actionIndex = 0;
                 foreach (var action in actions)
                 {
                     var w = Icons.TextButtonWidth(action.Icon, action.Label) + 4f * scale;
@@ -668,6 +672,10 @@ public static partial class SpheneUI
                     {
                         action.OnClick();
                     }
+#if SPHENE_UI_WORKBENCH
+                    WorkbenchLayoutProbeSink.ProbeCurrentItem($"hero-action-{actionIndex}", "clickable");
+#endif
+                    actionIndex++;
                     if (action.Tooltip != null)
                     {
                         AttachTooltip(action.Tooltip);

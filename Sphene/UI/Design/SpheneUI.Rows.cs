@@ -5,6 +5,9 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility.Raii;
+#if SPHENE_UI_WORKBENCH
+using Sphene.UI.Workbench.Scenes;
+#endif
 
 namespace Sphene.UI.Design;
 
@@ -122,9 +125,11 @@ public static partial class SpheneUI
         public static bool Switch(string label, ref bool value, FontAwesomeIcon? icon = null)
             => Toggle(label, ref value, icon);
 
-        /// <summary>Segmented row: muted label left, segment bar right.</summary>
+        /// <summary>Segmented row: muted label left, segment bar right.
+        /// <paramref name="probeName"/> emits a workbench probe on the bar's
+        /// real item rect - correct inside groups, cards and flyouts.</summary>
         public static bool Segmented(string label, ref int index, string[] items,
-            float? barWidth = null)
+            float? barWidth = null, string? probeName = null)
         {
             var grouped = GroupState.RowStart();
             var cursor = ImGui.GetCursorScreenPos();
@@ -132,6 +137,12 @@ public static partial class SpheneUI
             var right = RowRightBound(Metrics.TrailingIconReserve * 0.5f);
             ImGui.SetCursorScreenPos(new Vector2(right - barW, cursor.Y));
             var changed = Controls.Segmented(label + "##rows-seg", ref index, items, barW);
+#if SPHENE_UI_WORKBENCH
+            if (probeName != null)
+            {
+                WorkbenchLayoutProbeSink.ProbeCurrentItem(probeName, "clickable");
+            }
+#endif
             ImGui.SetCursorScreenPos(cursor);
             Label(label);
             if (grouped)

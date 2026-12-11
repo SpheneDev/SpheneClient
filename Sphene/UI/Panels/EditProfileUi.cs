@@ -1,3 +1,4 @@
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
@@ -9,6 +10,9 @@ using Sphene.WebAPI;
 using Sphene.UI.Components;
 using Sphene.UI.Design;
 using Sphene.UI.Syncshell;
+#if SPHENE_UI_WORKBENCH
+using Sphene.UI.Workbench.Scenes;
+#endif
 
 namespace Sphene.UI.Panels;
 
@@ -162,6 +166,8 @@ public class EditProfileUi
         }
     }
 
+    internal static readonly string[] AudienceTierLabels = ["Everyone", "Friends", "Only me"];
+
     private void DrawPrivacyCard(SpheneProfileData profile)
     {
         SpheneUI.Layout.HeadedRowGroup("Privacy", () =>
@@ -173,65 +179,75 @@ public class EditProfileUi
                 PublicProfileToggle(profile.PublicProfile);
                 SpheneUI.GroupState.RowEnd();
                 SpheneUI.Rows.Note(
-                    "Signed-in Sphene users can find this profile in the Community Hub and follow it. The section switches below still apply to what they see.");
+                    "Signed-in Sphene users can find this profile in the Community Hub and follow it. The Everyone sections below are what they get to see.");
             }
-            VisibilityToggle(profile.Visibility, ProfileVisibility.HideProfilePicture, "Show profile picture");
-            VisibilityToggle(profile.Visibility, ProfileVisibility.HideBanner, "Show banner");
-            VisibilityToggle(profile.Visibility, ProfileVisibility.HideDescription, "Show description");
-            VisibilityToggle(profile.Visibility, ProfileVisibility.HideStatusMessage, "Show status message");
-            VisibilityToggle(profile.Visibility, ProfileVisibility.HideTags, "Show tags");
-            VisibilityToggle(profile.Visibility, ProfileVisibility.HideGallery, "Show gallery");
-            VisibilityToggle(profile.Visibility, ProfileVisibility.HideBlog, "Show Chronicles");
-            VisibilityToggle(profile.Visibility, ProfileVisibility.HideLinks, "Show links");
+            DrawAudienceRows(profile);
             SpheneUI.GroupState.RowEnd();
             SpheneUI.Rows.Note(
-                "Hidden sections are stripped server-side before your profile is sent to paired users.");
+                "Everyone also reaches signed-in users who aren't friends while the listing is on - Friends stays pair-only. Only me sections are stripped server-side before your profile is sent to anyone.");
         }, FontAwesomeIcon.UserShield,
-            "Choose which profile sections paired users can see.",
+            "Choose who can see each section of your profile.",
             SpheneUI.Colors.Warning,
             id: "profile-privacy");
     }
 
     /// <summary>Opt-in Community Hub visibility - a dedicated flag, separate
-    /// from the field mask below. Stages through the same draft pipeline.</summary>
+    /// from the audience masks below. Stages through the same draft pipeline.</summary>
     private void PublicProfileToggle(bool currentPublicProfile)
     {
         var show = currentPublicProfile;
         if (SpheneUI.Controls.Toggle("Show profile in Community Hub", ref show))
         {
-            var dto = new UserProfileDto(new UserData(_apiController.UID),
+            Commit(new UserProfileDto(new UserData(_apiController.UID),
                 Disabled: false, IsNSFW: null, ProfilePictureBase64: null,
-                Description: null, PublicProfile: show);
-            if (CommitOverride != null)
-            {
-                CommitOverride(dto);
-            }
-            else
-            {
-                _ = _apiController.UserSetProfile(dto);
-            }
+                Description: null, PublicProfile: show));
         }
     }
 
-    private void VisibilityToggle(int currentVisibility, ProfileVisibility flag, string label)
+    /// <summary>All eight per-section audience selectors - shared between the
+    /// edit-mode privacy card and the hub's quick-visibility flyout. Commits
+    /// through <see cref="Commit"/> so the caller's pipeline applies.</summary>
+    internal void DrawAudienceRows(SpheneProfileData profile)
     {
-        var show = !((ProfileVisibility)currentVisibility).HasFlag(flag);
-        if (SpheneUI.Controls.Toggle(label, ref show))
+        AudienceRow(profile, ProfileVisibility.HideProfilePicture, "Profile picture", "picture");
+        AudienceRow(profile, ProfileVisibility.HideBanner, "Banner", "banner");
+        AudienceRow(profile, ProfileVisibility.HideDescription, "Description", "description");
+        AudienceRow(profile, ProfileVisibility.HideStatusMessage, "Status message", "status");
+        AudienceRow(profile, ProfileVisibility.HideTags, "Tags", "tags");
+        AudienceRow(profile, ProfileVisibility.HideGallery, "Gallery", "gallery");
+        AudienceRow(profile, ProfileVisibility.HideBlog, "Chronicles", "chronicles");
+        AudienceRow(profile, ProfileVisibility.HideLinks, "Links", "links");
+    }
+
+    /// <summary>One 3-way audience selector per section - writes both masks
+    /// at once (hide bit for Only me, audience bit for Everyone) so a row
+    /// change always stages a consistent pair.</summary>
+    private void AudienceRow(SpheneProfileData profile, ProfileVisibility flag,
+        string label, string probeKey)
+    {
+        var tier = (int)ProfileAudience.GetTier(profile.Visibility, profile.Audience, flag);
+        if (SpheneUI.Rows.Segmented(label, ref tier, AudienceTierLabels,
+                probeName: $"audience-{probeKey}"))
         {
-            var visibility = show
-                ? currentVisibility & ~(int)flag
-                : currentVisibility | (int)flag;
-            var dto = new UserProfileDto(new UserData(_apiController.UID),
-                Disabled: false, IsNSFW: null, ProfilePictureBase64: null, Description: null,
-                Visibility: visibility);
-            if (CommitOverride != null)
-            {
-                CommitOverride(dto);
-            }
-            else
-            {
-                _ = _apiController.UserSetProfile(dto);
-            }
+            var visibility = profile.Visibility;
+            var audience = profile.Audience;
+            ProfileAudience.ApplyTier(ref visibility, ref audience, flag,
+                (ProfileAudienceTier)tier);
+            Commit(new UserProfileDto(new UserData(_apiController.UID),
+                Disabled: false, IsNSFW: null, ProfilePictureBase64: null,
+                Description: null, Visibility: visibility, Audience: audience));
+        }
+    }
+
+    private void Commit(UserProfileDto dto)
+    {
+        if (CommitOverride != null)
+        {
+            CommitOverride(dto);
+        }
+        else
+        {
+            _ = _apiController.UserSetProfile(dto);
         }
     }
 

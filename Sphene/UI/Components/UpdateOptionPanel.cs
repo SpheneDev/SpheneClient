@@ -85,7 +85,8 @@ public static class UpdateOptionPanel
         HubSettingsMenu,
         SyncshellHubTabs,
         SupportReportHubPage,
-        HubHomeDashboard
+        HubHomeDashboard,
+        ProfileAudienceTiers
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -153,6 +154,7 @@ public static class UpdateOptionPanel
         new("v.1.1.55", [Link.HubSettingsMenu]),
         new("v.1.1.56", [Link.SyncshellHubTabs, Link.SupportReportHubPage]),
         new("v.1.1.57", [Link.HubHomeDashboard]),
+        new("v.1.1.58", [Link.ProfileAudienceTiers]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -229,7 +231,8 @@ public static class UpdateOptionPanel
         [Link.HubSettingsMenu] = "Hub: title bar gear opens a settings flyout anchored under the button",
         [Link.SyncshellHubTabs] = "Syncshells: overview split into Your Syncshells, Discover and Following tabs",
         [Link.SupportReportHubPage] = "Support: report form is now a Hub page with a 3-step summary and collapsible details",
-        [Link.HubHomeDashboard] = "Home: consolidated dashboard - overview rows plus discover card sit beside the feed"
+        [Link.HubHomeDashboard] = "Home: consolidated dashboard - overview rows plus discover card sit beside the feed",
+        [Link.ProfileAudienceTiers] = "Profile: per-section audience tiers - a Public/Private pill on the tab strip plus a quick settings flyout"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -623,6 +626,11 @@ public static class UpdateOptionPanel
         {
             SpheneUI.Text.Wrapped("The Sphene Hub home page no longer repeats the same figures twice: the four quick-nav tiles under the banner are gone and the Overview card now carries friends online, joined syncshells, pending items and news as clickable rows.");
             SpheneUI.Controls.HelpText("On the right next to the community feed sits the new Discover card - a compact list of communities you have not joined, with a direct link to the Syncshells Discover tab.");
+        },
+        [Link.ProfileAudienceTiers] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("Profile sharing is now per-section: each part of your profile - picture, banner, about me, status, tags, gallery, Chronicles and links - gets its own audience choice of Everyone, friends only or just you. The Public/Private pill at the right of your profile tabs flips your Community Hub listing, and the gear beside it opens a quick panel with all section tiers - hovering the pill shows the current breakdown.");
+            SpheneUI.Controls.HelpText("Everyone means signed-in Sphene users can see that section while your listing is on - including people you are not paired with; following a profile never creates a pair.");
         }
     };
 

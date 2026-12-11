@@ -1354,6 +1354,25 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     internal (string Page, int? SubPage) DevLocationSnapshot
         => (CurrentLocation.Page.ToString(), CurrentLocation.SubPage);
 
+    /// <summary>Diagnostics view of the staged profile draft: pending
+    /// privacy/tier change count plus the committed listing flag and
+    /// audience mask the profile manager currently holds.</summary>
+    internal (int StagedPrivacy, bool CommittedPublic, int CommittedAudience)
+        DevProfilePrivacySnapshot
+    {
+        get
+        {
+            var profile = _spheneProfileManager.GetSpheneProfile(
+                new UserData(_apiController.UID));
+            return (StagedPrivacyChangeCount(), profile.PublicProfile,
+                profile.Audience);
+        }
+    }
+
+    /// <summary>Flushes the staged profile draft the same way the toast's
+    /// Apply button does - deterministic verification hook only.</summary>
+    internal Task DevApplyProfileDraftAsync() => ApplyProfileDraftAsync();
+
     /// <summary>Workbench live mirror entry point - applies the same hub
     /// location shape the production navigation uses instead of mutating
     /// page fields directly.</summary>
@@ -2904,6 +2923,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _profileTabItems.Add(new SpheneUI.Controls.TabItem(FontAwesomeIcon.Images, "Gallery"));
         _profileTabItems.Add(new SpheneUI.Controls.TabItem(FontAwesomeIcon.FeatherAlt, "Chronicles"));
         _profilePageTab = Math.Clamp(_profilePageTab, 0, _profileTabItems.Count - 1);
+        var stripMin = ImGui.GetCursorScreenPos();
+        var stripRight = stripMin.X + ImGui.GetContentRegionAvail().X;
         var clickedTab = SpheneUI.Controls.TabBar("##profile-tabs", _profileTabItems,
             _profilePageTab, accent);
         if (clickedTab >= 0 && clickedTab != _profilePageTab)
@@ -2912,6 +2933,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _profileTabSwitchT = 0f;
             CloseEmbeddedViewers();
         }
+        DrawProfileVisibilityStrip(stripMin, stripRight, renderProfile);
     }
 
     /// <summary>Scrollable body of My Profile · the active tab's content
@@ -2993,6 +3015,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             Links = p.Links ?? profile.Links,
             Base64RowImage = p.RowImageBase64 ?? profile.Base64RowImage,
             PublicProfile = p.PublicProfile ?? profile.PublicProfile,
+            Audience = p.Audience ?? profile.Audience,
         };
     }
 
@@ -3055,6 +3078,151 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawOwnProfileLinks(renderProfile, accent);
         SpheneUI.Controls.HelpText(
             "This is how your profile looks to others · hit Edit in the banner to restyle it, or add photos and Chronicles on the other tabs.");
+    }
+
+    /// <summary>(flag, label) pairs for the eight audience-controlled
+    /// profile sections - shared between the declaration summary and any
+    /// per-section surface.</summary>
+    private static readonly (ProfileVisibility Flag, string Label)[]
+        ProfileAudienceSections =
+    [
+        (ProfileVisibility.HideProfilePicture, "profile picture"),
+        (ProfileVisibility.HideBanner, "banner"),
+        (ProfileVisibility.HideDescription, "about me"),
+        (ProfileVisibility.HideStatusMessage, "status"),
+        (ProfileVisibility.HideTags, "tags"),
+        (ProfileVisibility.HideGallery, "gallery"),
+        (ProfileVisibility.HideBlog, "chronicles"),
+        (ProfileVisibility.HideLinks, "links"),
+    ];
+
+    /// <summary>One-line summary of the effective audience tiers. Listed
+    /// profiles describe what strangers vs friends see; unlisted ones what
+    /// friends see vs what stays private.</summary>
+    private static string AudienceSummary(SpheneProfileData profile,
+        bool listingSupported)
+    {
+        List<string> everyone = [], friends = [], onlyMe = [];
+        foreach (var (flag, label) in ProfileAudienceSections)
+        {
+            switch (ProfileAudience.GetTier(profile.Visibility,
+                profile.Audience, flag))
+            {
+                case ProfileAudienceTier.Everyone:
+                    everyone.Add(label);
+                    break;
+                case ProfileAudienceTier.Private:
+                    onlyMe.Add(label);
+                    break;
+                default:
+                    friends.Add(label);
+                    break;
+            }
+        }
+        static string Join(List<string> labels) => labels.Count switch
+        {
+            0 => "nothing",
+            <= 4 => string.Join(", ", labels),
+            _ => string.Join(", ", labels.Take(3)) + $" +{labels.Count - 3} more",
+        };
+        if (listingSupported && profile.PublicProfile)
+        {
+            return $"Strangers see {Join(everyone)} · friends additionally " +
+                $"{Join(friends)} · only you see {Join(onlyMe)}.";
+        }
+        return $"Friends see {Join(everyone.Concat(friends).ToList())} · " +
+            $"only you see {Join(onlyMe)}." +
+            (listingSupported ? " Not listed for strangers." : "");
+    }
+
+    /// <summary>Visibility controls docked at the right edge of the
+    /// Profile/Gallery/Chronicles tab strip: a clickable Public/Private pill
+    /// that stages the listing flip through the draft pipeline, and a
+    /// settings gear that opens the per-section audience flyout (same
+    /// anchored panel mechanics as the inbox). Hovering the pill shows the
+    /// current per-section breakdown.</summary>
+    private void DrawProfileVisibilityStrip(Vector2 stripMin, float stripRight,
+        SpheneProfileData profile)
+    {
+        // Old servers have no public profiles at all - the strip would
+        // promise a flag nothing reads, so it stays hidden entirely.
+        if (!_apiController.ServerInfo.PublicProfilesEnabled)
+        {
+            return;
+        }
+        var scale = SpheneUI.Scale;
+        var listed = profile.PublicProfile;
+        var stripH = ImGui.GetFrameHeight() + 8f * scale;
+        var restore = ImGui.GetCursorScreenPos();
+        var gap = 6f * scale;
+        var gearSize = stripH - 6f * scale;
+        var pillText = listed ? "Public" : "Private";
+        var pillW = SpheneUI.Layout.BadgeWidth(pillText);
+        var pillH = SpheneUI.Layout.BadgeHeight;
+
+        ImGui.SetCursorScreenPos(new Vector2(
+            stripRight - gearSize - gap - pillW,
+            stripMin.Y + (stripH - pillH) * 0.5f));
+        SpheneUI.Layout.Badge(pillText,
+            listed ? SpheneUI.Palette.NetworkActive : SpheneUI.Colors.TextMuted);
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("profile-visibility-pill",
+            "clickable");
+#endif
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            SpheneUI.AttachTooltip((listed
+                ? "Listed in the Community Hub · strangers reach the Everyone sections. Click to go private."
+                : "Only friends can reach this profile. Click to list it publicly.")
+                + "--SEP--" + AudienceSummary(profile,
+                    _apiController.ServerInfo.PublicProfilesEnabled));
+        }
+        if (ImGui.IsItemClicked())
+        {
+            StageProfilePatch(new UserProfileDto(new UserData(_apiController.UID),
+                Disabled: false, IsNSFW: null, ProfilePictureBase64: null,
+                Description: null, PublicProfile: !listed));
+        }
+
+        ImGui.SetCursorScreenPos(new Vector2(stripRight - gearSize,
+            stripMin.Y + (stripH - gearSize) * 0.5f));
+        if (SpheneUI.Icons.Button(FontAwesomeIcon.SlidersH, gearSize,
+                null, null, gearSize))
+        {
+            SpheneUI.Popups.ToggleFlyout("profile-visibility");
+        }
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("profile-visibility-settings",
+            "clickable");
+#endif
+        SpheneUI.AttachTooltip("Per-section visibility");
+
+        if (SpheneUI.Popups.BeginFlyout("profile-visibility",
+                VisibilityFlyoutWidth()))
+        {
+            SpheneUI.Text.SectionHeader("Profile visibility");
+            SpheneUI.Text.MutedWrapped(listed
+                ? "Listed in the Community Hub · strangers reach the Everyone sections."
+                : "Not listed · only paired friends reach this profile.");
+            SpheneUI.Layout.Separator();
+            _editProfileUi.DrawAudienceRows(profile);
+            SpheneUI.Layout.Separator();
+            SpheneUI.Text.MutedWrapped(
+                "Everyone = any signed-in user · Friends = pairs only · Only me = hidden.");
+            SpheneUI.Popups.EndFlyout();
+        }
+        ImGui.SetCursorScreenPos(restore);
+    }
+
+    /// <summary>Flyout width that fits the longest section label plus the
+    /// 3-option segment bar without overlap.</summary>
+    private static float VisibilityFlyoutWidth()
+    {
+        var barW = SpheneUI.Controls.SegmentedWidth(
+            EditProfileUi.AudienceTierLabels);
+        var labelW = ImGui.CalcTextSize("Status message").X;
+        return barW + labelW + 40f * SpheneUI.Scale;
     }
 
     /// <summary>True when the profile carries a real bio - the placeholder
@@ -3442,6 +3610,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             RowImageBase64 = patch.RowImageBase64 ?? _profilePatch.RowImageBase64,
             Links = patch.Links ?? _profilePatch.Links,
             PublicProfile = patch.PublicProfile ?? _profilePatch.PublicProfile,
+            Audience = patch.Audience ?? _profilePatch.Audience,
         };
         PruneNoOpProfilePatch();
     }
@@ -3470,6 +3639,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             RowImageBase64 = patch.RowImageBase64 != null && TextSame(patch.RowImageBase64, profile.Base64RowImage) ? null : patch.RowImageBase64,
             Links = patch.Links != null && LinksSame(patch.Links, profile.Links) ? null : patch.Links,
             PublicProfile = patch.PublicProfile == profile.PublicProfile ? null : patch.PublicProfile,
+            Audience = patch.Audience == profile.Audience ? null : patch.Audience,
         };
         _profilePatch = ProfilePatchEmpty(pruned) ? null : pruned;
     }
@@ -3485,7 +3655,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             && patch.Visibility == null
             && patch.RowImageBase64 == null
             && patch.Links == null
-            && patch.PublicProfile == null;
+            && patch.PublicProfile == null
+            && patch.Audience == null;
 
     private bool ProfileDraftDirty()
         => _profilePatch != null || _profileNameSet || _profileAliasSet;
@@ -3543,25 +3714,17 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         if (_profilePatch is not { } patch) return 0;
         var profile = _spheneProfileManager.GetSpheneProfile(new UserData(_apiController.UID));
         var count = 0;
-        if (patch.Visibility is int visibility)
+        // A tier change can move both masks at once (Everyone <-> Private
+        // flips two bits) - count changed sections, not changed bits.
+        if (patch.Visibility != null || patch.Audience != null)
         {
-            count += CountSetBits(visibility ^ profile.Visibility);
+            count += ProfileAudience.TierChangeCount(profile.Visibility,
+                profile.Audience, patch.Visibility ?? profile.Visibility,
+                patch.Audience ?? profile.Audience);
         }
         if (patch.PublicProfile is bool publicProfile
             && publicProfile != profile.PublicProfile)
         {
-            count++;
-        }
-        return count;
-    }
-
-    private static int CountSetBits(int value)
-    {
-        var bits = unchecked((uint)value);
-        var count = 0;
-        while (bits != 0)
-        {
-            bits &= bits - 1;
             count++;
         }
         return count;
@@ -11682,11 +11845,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var dto = _publicProfiles.RedactIfNsfw(rawDto);
         var name = dto?.User.PreferredName ?? "Profile unavailable";
         // The transient SpheneProfileData only feeds the hero's field reads
-        // (bio + tags, both already masked server-side) - status stays empty
-        // by contract and it never enters the pair profile caches.
+        // (bio, status + tags - all already masked server-side by audience
+        // tier) and it never enters the pair profile caches.
         var profile = new SpheneProfileData(false, dto?.IsNsfw ?? false,
             dto?.ProfilePictureBase64 ?? string.Empty, string.Empty,
-            dto?.Description ?? string.Empty, string.Empty,
+            dto?.Description ?? string.Empty,
+            dto?.StatusMessage ?? string.Empty,
             dto?.Tags ?? string.Empty, dto?.BannerImageBase64 ?? string.Empty);
         // Content-keyed caches: a changed payload under the SAME uid re-decodes
         // and re-keys the texture - a replaced/revoked image can never linger.
@@ -11878,6 +12042,45 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
         }, title: "Chronicles", icon: FontAwesomeIcon.FeatherAlt,
             accentColor: accent, count: chronicles.Count);
+
+        // Gallery and links only ship when the owner opened those sections
+        // to Everyone - server-masked, so a null list means "not public".
+        if (openPost == null && dto.Gallery is { Count: > 0 } gallery)
+        {
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SyncshellCommunityView.Widget("public-photos", "Photos",
+                FontAwesomeIcon.Images, gallery.Count, accent, () =>
+                {
+                    var top = gallery.OrderByDescending(g => g.CreatedAt)
+                        .Take(6).ToList();
+                    ToViewerImages(top, _overviewGridScratch, $"pub:{uid}");
+                    SyncshellCommunityView.DrawGalleryGrid(_overviewGridScratch,
+                        "hubpub:", $"pub:{uid}", onClick: i =>
+                        {
+                            var img = top[i];
+                            ToViewerImages(gallery, _overviewViewerScratch,
+                                $"pub:{uid}");
+                            var idx = gallery.FindIndex(g => g.Id == img.Id);
+                            OpenProfileViewer(_overviewViewerScratch,
+                                Math.Max(0, idx), $"pub:{uid}");
+                        });
+                });
+        }
+        if (openPost == null && dto.Links is { Count: > 0 } links)
+        {
+            var valid = links.Where(l => !string.IsNullOrWhiteSpace(l.Url)).ToList();
+            if (valid.Count > 0)
+            {
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+                SyncshellCommunityView.Widget("public-links", "Links",
+                    FontAwesomeIcon.Link, valid.Count, accent, () =>
+                    {
+                        SpheneUI.Layout.CardGrid(valid, 170f * SpheneUI.Scale,
+                            (link, i) => SyncshellCommunityView.DrawLinkCard(
+                                link.Label, link.Url, link.Icon, accent, i));
+                    });
+            }
+        }
     }
 
     /// <summary>Community → Following - public chronicles from followed
