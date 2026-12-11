@@ -101,16 +101,10 @@ public static partial class SpheneUI
             public string? DisplayNameCurrent { get; set; }
             /// <summary>Server-side handle without the "@" · commits that match it are ignored.</summary>
             public string? HandleCurrent { get; set; }
-            /// <summary>Pending display-name value shown in the confirmation modal.</summary>
-            public string? PendingDisplayName { get; set; }
             /// <summary>Pending handle value shown in the confirmation modal.</summary>
             public string? PendingHandle { get; set; }
-            /// <summary>Muted detail line in the display-name confirmation modal.</summary>
-            public string? DisplayNameConfirmDetail { get; set; }
             /// <summary>Muted detail line in the handle confirmation modal (e.g. the cooldown rule).</summary>
             public string? HandleConfirmDetail { get; set; }
-            /// <summary>Confirmation modal guarding the display-name commit.</summary>
-            public Popups.ConfirmDialog DisplayNameConfirm { get; } = new();
             /// <summary>Confirmation modal guarding the handle rename.</summary>
             public Popups.ConfirmDialog HandleConfirm { get; } = new();
         }
@@ -1200,9 +1194,7 @@ public static partial class SpheneUI
                     if (!string.Equals(trimmed, edit.DisplayNameCurrent ?? string.Empty,
                             StringComparison.Ordinal))
                     {
-                        edit.PendingDisplayName = trimmed;
-                        edit.DisplayNameConfirm.Open(
-                            () => edit.OnDisplayNameCommitted?.Invoke(trimmed));
+                        edit.OnDisplayNameCommitted?.Invoke(trimmed);
                     }
                 }
             }
@@ -1321,13 +1313,6 @@ public static partial class SpheneUI
             }
             if (edit != null)
             {
-                edit.DisplayNameConfirm.Draw("hero-name", "Change display name?",
-                    string.IsNullOrWhiteSpace(edit.PendingDisplayName)
-                        ? "Remove your display name · you will be shown under your handle."
-                        : $"Your display name will change to \"{edit.PendingDisplayName}\".",
-                    confirmLabel: "Apply", icon: FontAwesomeIcon.Pen,
-                    confirmIcon: FontAwesomeIcon.Check,
-                    detail: edit.DisplayNameConfirmDetail);
                 edit.HandleConfirm.Draw("hero-handle", "Rename handle?",
                     $"Your handle will change to \"@{edit.PendingHandle}\" · others pair and find you by it.",
                     confirmLabel: "Rename", icon: FontAwesomeIcon.At,

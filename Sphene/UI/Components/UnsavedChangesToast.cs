@@ -32,6 +32,29 @@ public sealed class UnsavedChangesToast
     /// </summary>
     public void Draw(bool active, string message, float centerX, float bottom,
         params Button[] buttons)
+        => DrawWithDetails(active, message, null, centerX, bottom,
+            float.PositiveInfinity, buttons);
+
+    /// <summary>Compatibility helper for one optional detail line. New callers
+    /// that know their hosting width should use <see cref="DrawWithDetails"/>
+    /// so long option-specific hints wrap instead of widening the toast.</summary>
+    public void DrawWithDetail(bool active, string message, string? detail,
+        float centerX, float bottom, params Button[] buttons)
+    {
+        var details = string.IsNullOrWhiteSpace(detail) ? null : new[] { detail };
+        DrawWithDetails(active, message, details, centerX, bottom,
+            float.PositiveInfinity, buttons);
+    }
+
+    /// <summary>
+    /// Draws the toast with concrete change hints. The bar width is capped at
+    /// <paramref name="maxWidth"/>; detail lines wrap inside the text column
+    /// and grow the bar vertically instead of pushing the Apply/Reset actions
+    /// outside narrow host windows.
+    /// </summary>
+    public void DrawWithDetails(bool active, string message,
+        IReadOnlyList<string>? detailLines, float centerX, float bottom,
+        float maxWidth, params Button[] buttons)
     {
         var scale = SpheneUI.Scale;
         _vis = Math.Clamp(_vis + ImGui.GetIO().DeltaTime * (active ? 6f : -6f),
@@ -42,11 +65,13 @@ public sealed class UnsavedChangesToast
         }
         var ease = _vis * _vis * (3f - 2f * _vis);
 
-        var barH = 38f * scale;
+        var details = detailLines?
+            .Where(line => !string.IsNullOrWhiteSpace(line))
+            .ToArray() ?? [];
+        var hasDetails = details.Length > 0;
         var btnH = 26f * scale;
         var padX = 14f * scale;
         var btnGap = 8f * scale;
-        var msgW = ImGui.CalcTextSize(message).X;
         var btnsW = -btnGap;
         var btnWs = new float[buttons.Length];
         for (var i = 0; i < buttons.Length; i++)
@@ -55,8 +80,44 @@ public sealed class UnsavedChangesToast
                 buttons[i].Label);
             btnsW += btnWs[i] + btnGap;
         }
-        var barW = padX * 2f + 12f * scale + msgW + 14f * scale
-            + MathF.Max(0f, btnsW);
+
+        var lineH = ImGui.GetTextLineHeight();
+        var textGap = 12f * scale;
+        var buttonGap = 14f * scale;
+        var fixedWidth = padX * 2f + textGap + buttonGap + MathF.Max(0f, btnsW);
+        var cappedWidth = float.IsPositiveInfinity(maxWidth)
+            ? float.PositiveInfinity : MathF.Max(160f * scale, maxWidth);
+        var textAvail = float.IsPositiveInfinity(cappedWidth)
+            ? float.PositiveInfinity
+            : MathF.Max(70f * scale, cappedWidth - fixedWidth);
+
+        var shownMessage = float.IsPositiveInfinity(textAvail)
+            ? message : SpheneUI.Text.Ellipsize(message, textAvail);
+        var msgW = ImGui.CalcTextSize(shownMessage).X;
+        var detailSizes = new Vector2[details.Length];
+        var detailW = 0f;
+        var detailH = 0f;
+        for (var i = 0; i < details.Length; i++)
+        {
+            detailSizes[i] = float.IsPositiveInfinity(textAvail)
+                ? ImGui.CalcTextSize(details[i])
+                : ImGui.CalcTextSize(details[i], false, textAvail);
+            detailW = MathF.Max(detailW, detailSizes[i].X);
+            detailH += detailSizes[i].Y;
+        }
+
+        var detailLineGap = details.Length > 1 ? 2f * scale : 0f;
+        detailH += detailLineGap * Math.Max(0, details.Length - 1);
+        var contentW = MathF.Max(msgW, detailW);
+        var naturalBarW = fixedWidth + contentW;
+        var barW = float.IsPositiveInfinity(cappedWidth)
+            ? naturalBarW : MathF.Min(cappedWidth, naturalBarW);
+        var detailGap = hasDetails ? 2f * scale : 0f;
+        var padY = hasDetails ? 8f * scale : 0f;
+        var contentH = lineH + detailGap + detailH;
+        var barH = hasDetails
+            ? MathF.Max(btnH + 12f * scale, padY * 2f + contentH)
+            : 38f * scale;
         var min = new Vector2(centerX - barW * 0.5f,
             bottom - barH - 8f * scale + (1f - ease) * 18f * scale);
 
@@ -101,15 +162,38 @@ public sealed class UnsavedChangesToast
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
                 SpheneUI.Colors.Border, 0.55f * ease)), radius);
 
-        var textH = ImGui.GetTextLineHeight();
         var midY = tMin.Y + barH * 0.5f;
-        drawList.AddCircleFilled(new Vector2(tMin.X + padX, midY), 3f * scale,
+        var textX = tMin.X + padX + 8f * scale;
+        var messageY = hasDetails ? tMin.Y + padY : midY - lineH * 0.5f;
+        drawList.AddCircleFilled(new Vector2(tMin.X + padX,
+                messageY + lineH * 0.5f), 3f * scale,
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
                 SpheneUI.Palette.LuminousGold, ease)));
-        drawList.AddText(new Vector2(tMin.X + padX + 8f * scale,
-                midY - textH * 0.5f),
+        drawList.AddText(new Vector2(textX, messageY),
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
-                SpheneUI.Colors.TextPrimary, ease)), message);
+                SpheneUI.Colors.TextPrimary, ease)), shownMessage);
+
+        if (hasDetails)
+        {
+            var detailColor = SpheneUI.ColorUtils.LerpColor(
+                SpheneUI.Palette.LuminousGold, Vector4.One, 0.12f);
+            var detailU32 = SpheneUI.ColorUtils.ToU32(
+                SpheneUI.ColorUtils.WithAlpha(detailColor, ease));
+            var detailY = messageY + lineH + detailGap;
+            for (var i = 0; i < details.Length; i++)
+            {
+                if (float.IsPositiveInfinity(textAvail))
+                {
+                    drawList.AddText(new Vector2(textX, detailY), detailU32, details[i]);
+                }
+                else
+                {
+                    drawList.AddText(ImGui.GetFont(), ImGui.GetFontSize(),
+                        new Vector2(textX, detailY), detailU32, details[i], textAvail);
+                }
+                detailY += detailSizes[i].Y + detailLineGap;
+            }
+        }
 
         var bx = tMax.X - padX * 0.8f - MathF.Max(0f, btnsW);
         for (var i = 0; i < buttons.Length; i++)

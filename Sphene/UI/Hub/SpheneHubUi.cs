@@ -2668,8 +2668,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _heroEdit.DisplayNameCurrent = _profileNameSet ? _profileName : _apiController.OwnDisplayName;
         _heroEdit.HandleCurrent = _profileAliasSet ? _profileAlias : _apiController.OwnAlias;
         _editProfileUi.CommitOverride = StageProfilePatch;
-        _heroEdit.DisplayNameConfirmDetail =
-            "Shown to everyone who can see your profile · your handle stays your identity.";
         _heroEdit.HandleConfirmDetail =
             $"Handles identify you for pair requests and profile lookup · renaming starts the {Constants.AliasRenameCooldownDays}-day cooldown.";
 
@@ -2767,9 +2765,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         var toastPos = ImGui.GetWindowPos();
         var toastSize = ImGui.GetWindowSize();
-        _profileToast.Draw(ProfileDraftDirty(), "You have unsaved profile changes",
+        _profileToast.DrawWithDetails(ProfileDraftDirty(), "You have unsaved profile changes",
+            ProfileDraftToastDetails(),
             toastPos.X + toastSize.X * 0.5f,
             toastPos.Y + toastSize.Y - 6f * SpheneUI.Scale,
+            MathF.Min(toastSize.X - 48f * SpheneUI.Scale, 680f * SpheneUI.Scale),
             new UnsavedChangesToast.Button("Reset", FontAwesomeIcon.Undo,
                 SpheneUI.Colors.Accent, true,
                 "Drop the staged changes.", ResetProfileEdits),
@@ -3117,9 +3117,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         var toastPos = ImGui.GetWindowPos();
         var toastSize = ImGui.GetWindowSize();
-        _profileToast.Draw(ProfileDraftDirty(), "You have unsaved profile changes",
+        _profileToast.DrawWithDetails(ProfileDraftDirty(), "You have unsaved profile changes",
+            ProfileDraftToastDetails(),
             toastPos.X + toastSize.X * 0.5f,
             toastPos.Y + toastSize.Y - 6f * SpheneUI.Scale,
+            MathF.Min(toastSize.X - 48f * SpheneUI.Scale, 680f * SpheneUI.Scale),
             new UnsavedChangesToast.Button("Reset", FontAwesomeIcon.Undo,
                 SpheneUI.Colors.Accent, true,
                 "Drop the staged changes.", ResetProfileEdits),
@@ -3263,6 +3265,23 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _profileBannerBytes = null;
         SpheneUI.Media.Evict("hub:profile-draft:avatar");
         SpheneUI.Media.Evict("hub:profile-draft:banner");
+    }
+
+    private IReadOnlyList<string> ProfileDraftToastDetails()
+    {
+        if (!_profileNameSet && !_profileAliasSet) return [];
+        var details = new List<string>(2);
+        if (_profileNameSet)
+        {
+            details.Add(string.IsNullOrWhiteSpace(_profileName)
+                ? "Display name will be removed."
+                : "Display name changed.");
+        }
+        if (_profileAliasSet)
+        {
+            details.Add($"Handle will change to \"@{_profileAlias}\".");
+        }
+        return details;
     }
 
     /// <summary>Commits the staged profile edits: alias rename and display
