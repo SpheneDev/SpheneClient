@@ -20,12 +20,16 @@ public static class CompactUiProbes
     public static Vector2 OpenProfileMin { get; private set; }
     public static Vector2 OpenProfileMax { get; private set; }
     public static bool OpenProfileProbeValid { get; private set; }
+    public static Vector2 UnpairMin { get; private set; }
+    public static Vector2 UnpairMax { get; private set; }
+    public static bool UnpairProbeValid { get; private set; }
     private static readonly Dictionary<string, (Vector2 Min, Vector2 Max)> PairMenuProbes = new(StringComparer.Ordinal);
 
     public static void BeginFrame()
     {
         PairMenuProbes.Clear();
         OpenProfileProbeValid = false;
+        UnpairProbeValid = false;
     }
 
     public static void ReportPairMenuProbe(string uid, Vector2 min, Vector2 max)
@@ -53,6 +57,13 @@ public static class CompactUiProbes
         OpenProfileProbeValid = true;
     }
 
+    public static void ReportUnpairProbe(Vector2 min, Vector2 max)
+    {
+        UnpairMin = min;
+        UnpairMax = max;
+        UnpairProbeValid = true;
+    }
+
     public static void ReportFilterTabProbe(Vector2 min, Vector2 max)
     {
         FilterTabMin = min;
@@ -73,6 +84,7 @@ public static class CompactUiProbes
     {
         FilterProbeValid = false;
         OpenProfileProbeValid = false;
+        UnpairProbeValid = false;
         PairMenuProbes.Clear();
     }
 }

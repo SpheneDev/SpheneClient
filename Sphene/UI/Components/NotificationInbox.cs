@@ -1,6 +1,7 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Sphene.API.Data;
+using Sphene.API.Data.Enum;
 using Sphene.API.Dto.Group;
 using Sphene.UI.Syncshell;
 using Sphene.API.Dto.User;
@@ -22,6 +23,17 @@ namespace Sphene.UI.Components;
 /// </summary>
 internal static class NotificationInbox
 {
+    private enum InboxTab
+    {
+        All,
+        Requests,
+        Chats,
+        Social,
+        System,
+    }
+
+    private static readonly Dictionary<string, int> SelectedTabs = new(StringComparer.Ordinal);
+
     /// <summary>Total pending count for badges (inbox items + pair requests).</summary>
     public static int PendingCount(NotificationInboxService inbox, PairManager pairManager)
         => inbox.Count + pairManager.GetInboundIndividualPairRequestsSnapshot().Count;
@@ -47,17 +59,55 @@ internal static class NotificationInbox
         SpheneUI.Layout.Separator();
         var requests = pairManager.GetInboundIndividualPairRequestsSnapshot();
         var items = inbox.GetItems();
-        if (requests.Count == 0 && items.Count == 0)
+        var counts = new int[5];
+        counts[(int)InboxTab.All] = requests.Count + items.Count;
+        counts[(int)InboxTab.Requests] = requests.Count;
+        foreach (var item in items)
         {
-            SpheneUI.Layout.EmptyState(FontAwesomeIcon.BellSlash, "All caught up", "No new notifications.");
+            counts[(int)TabFor(item)]++;
+        }
+
+        var tabs = new SpheneUI.Controls.TabItem[]
+        {
+            new(null, $"All {counts[(int)InboxTab.All]}"),
+            new(null, $"Requests {counts[(int)InboxTab.Requests]}"),
+            new(null, $"Chats {counts[(int)InboxTab.Chats]}"),
+            new(null, $"Social {counts[(int)InboxTab.Social]}"),
+            new(null, $"System {counts[(int)InboxTab.System]}"),
+        };
+        var selected = SelectedTabs.TryGetValue(flyout, out var stored) ? stored : 0;
+        var clicked = SpheneUI.Controls.TabBar(flyout + "-tabs", tabs, selected,
+            SpheneUI.Colors.Accent);
+        if (clicked >= 0)
+        {
+            selected = clicked;
+            SelectedTabs[flyout] = selected;
+        }
+        var selectedTab = (InboxTab)Math.Clamp(selected, 0, tabs.Length - 1);
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+
+        var showRequests = selectedTab is InboxTab.All or InboxTab.Requests;
+        var visibleItems = 0;
+        foreach (var item in items)
+        {
+            if (selectedTab == InboxTab.All || TabFor(item) == selectedTab)
+            {
+                visibleItems++;
+            }
+        }
+        var visibleRequests = showRequests ? requests.Count : 0;
+        if (visibleRequests == 0 && visibleItems == 0)
+        {
+            DrawEmptyState(selectedTab);
             return;
         }
         var scale = SpheneUI.Scale;
         var height = Math.Min(Math.Min(320f * scale, ImGui.GetIO().DisplaySize.Y * 0.55f),
-            (items.Count * 84f + requests.Count * 44f + (requests.Count > 0 ? 40f : 12f)) * scale);
+            (visibleItems * 84f + visibleRequests * 44f
+                + (visibleRequests > 0 ? 40f : 12f)) * scale);
         if (SpheneUI.Layout.BeginScrollArea(flyout + "-rows", new Vector2(0f, height)))
         {
-            if (requests.Count > 0)
+            if (visibleRequests > 0)
             {
                 SpheneUI.Text.SectionHeader("Pair requests");
                 foreach (var pair in requests)
@@ -68,11 +118,61 @@ internal static class NotificationInbox
                     PairRequestsSection.DrawRequestRow(pair, pairManager, apiController, mediator);
                     ImGui.PopID();
                 }
-                if (items.Count > 0) SpheneUI.Layout.Separator();
+                if (visibleItems > 0) SpheneUI.Layout.Separator();
             }
-            foreach (var item in items) DrawItem(item, inbox, mediator, profiles, pairManager);
+            foreach (var item in items)
+            {
+                if (selectedTab == InboxTab.All || TabFor(item) == selectedTab)
+                {
+                    DrawItem(item, inbox, mediator, profiles, pairManager);
+                }
+            }
         }
         SpheneUI.Layout.EndScrollArea();
+    }
+
+    private static InboxTab TabFor(InboxItem item)
+    {
+        if (item.Kind == InboxKind.AreaBoundConsent)
+        {
+            return InboxTab.Requests;
+        }
+        if (item.Payload is UserNotificationDto notification)
+        {
+            return notification.Kind switch
+            {
+                UserNotificationKind.MembershipApplicationReceived => InboxTab.Requests,
+                UserNotificationKind.System
+                    or UserNotificationKind.ContentPendingReview
+                    or UserNotificationKind.ContentRejected
+                    or UserNotificationKind.CommentModerated
+                    or UserNotificationKind.ReportOutcome => InboxTab.System,
+                _ => InboxTab.Social,
+            };
+        }
+        return item.Kind switch
+        {
+            InboxKind.Chat => InboxTab.Chats,
+            InboxKind.Server or InboxKind.Announcement => InboxTab.Social,
+            _ => InboxTab.System,
+        };
+    }
+
+    private static void DrawEmptyState(InboxTab tab)
+    {
+        var (icon, title, hint) = tab switch
+        {
+            InboxTab.Requests => (FontAwesomeIcon.UserPlus, "No requests",
+                "Pair and membership requests will appear here."),
+            InboxTab.Chats => (FontAwesomeIcon.CommentDots, "No unread chats",
+                "New direct messages will appear here."),
+            InboxTab.Social => (FontAwesomeIcon.Users, "No social notifications",
+                "Community activity and announcements will appear here."),
+            InboxTab.System => (FontAwesomeIcon.BellSlash, "No system notices",
+                "Mod transfers, updates and support notices will appear here."),
+            _ => (FontAwesomeIcon.BellSlash, "All caught up", "No new notifications."),
+        };
+        SpheneUI.Layout.EmptyState(icon, title, hint);
     }
 
     private static void DrawSourceAvatar(SpheneProfileManager profiles, UserData? actor, float size, FontAwesomeIcon fallback)

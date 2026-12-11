@@ -576,7 +576,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<Lazy<ApiController>>(), s.GetRequiredService<SessionAcknowledgmentManager>(), s.GetRequiredService<MessageService>(),
                 s.GetRequiredService<AcknowledgmentTimeoutManager>(), s.GetRequiredService<Lazy<AreaBoundSyncshellService>>(),
                 s.GetRequiredService<VisibilityGateService>(), s.GetRequiredService<PairCharacterCacheConfigService>(),
-                s.GetRequiredService<DalamudUtilService>()));
+                s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<PlayerPerformanceConfigService>(),
+                s.GetRequiredService<ServerConfigurationManager>()));
 #if SPHENE_EMOTE_SYNC
             collection.AddSingleton<LocalPairEmoteForceSyncService>();
 #endif

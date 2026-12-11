@@ -521,6 +521,30 @@ public class ServerConfigurationManager
         }
     }
 
+    internal bool RemoveLocalUserState(string uid)
+    {
+        if (string.IsNullOrWhiteSpace(uid))
+        {
+            return false;
+        }
+
+        var removedTags = CurrentServerTagStorage().UidServerPairedUserTags.Remove(uid);
+        var removedNote = CurrentNotesStorage().UidServerComments.Remove(uid);
+        if (removedTags)
+        {
+            _serverTagConfig.Save();
+        }
+        if (removedNote)
+        {
+            _notesConfig.Save();
+        }
+        if (removedTags || removedNote)
+        {
+            _spheneMediator.Publish(new StructuralRefreshUiMessage());
+        }
+        return removedTags || removedNote;
+    }
+
     internal void RenameTag(string oldName, string newName)
     {
         CurrentServerTagStorage().ServerAvailablePairTags.Remove(oldName);

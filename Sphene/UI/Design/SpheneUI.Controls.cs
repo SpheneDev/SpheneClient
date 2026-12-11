@@ -8,6 +8,9 @@ using Dalamud.Interface;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
+#if SPHENE_UI_WORKBENCH
+using Sphene.UI.Workbench.Scenes;
+#endif
 
 namespace Sphene.UI.Design;
 
@@ -2425,6 +2428,9 @@ public static partial class SpheneUI
                         clicked = i;
                     }
                     var isHovered = ImGui.IsItemHovered();
+#if SPHENE_UI_WORKBENCH
+                    WorkbenchLayoutProbeSink.ProbeCurrentItem($"{id}-tab-{i}", "clickable");
+#endif
                     if (isHovered)
                     {
                         hovered = i;

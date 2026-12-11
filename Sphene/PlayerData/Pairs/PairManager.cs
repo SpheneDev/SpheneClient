@@ -40,6 +40,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
     private readonly VisibilityGateService _visibilityGateService;
     private readonly PairCharacterCacheConfigService _pairCharacterCacheConfigService;
     private readonly DalamudUtilService _dalamudUtilService;
+    private readonly PlayerPerformanceConfigService _playerPerformanceConfigService;
+    private readonly ServerConfigurationManager _serverConfigurationManager;
     private const int LegacyAckAssumeSuccessSeconds = 5;
     private readonly ConcurrentDictionary<string, Timer> _legacyAckAssumeSuccessTimers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _pendingOfflineGrace = new(StringComparer.Ordinal);
@@ -68,7 +70,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
                 MessageService messageService, AcknowledgmentTimeoutManager acknowledgmentTimeoutManager,
                 Lazy<AreaBoundSyncshellService> areaBoundSyncshellService,
                 VisibilityGateService visibilityGateService, PairCharacterCacheConfigService pairCharacterCacheConfigService,
-                DalamudUtilService dalamudUtilService) : base(logger, mediator)
+                DalamudUtilService dalamudUtilService, PlayerPerformanceConfigService playerPerformanceConfigService,
+                ServerConfigurationManager serverConfigurationManager) : base(logger, mediator)
     {
         _pairFactory = pairFactory;
         _configurationService = configurationService;
@@ -81,6 +84,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         _visibilityGateService = visibilityGateService;
         _pairCharacterCacheConfigService = pairCharacterCacheConfigService;
         _dalamudUtilService = dalamudUtilService;
+        _playerPerformanceConfigService = playerPerformanceConfigService;
+        _serverConfigurationManager = serverConfigurationManager;
 
         Mediator.Subscribe<DisconnectedMessage>(this, (_) => ClearPairs());
         Mediator.Subscribe<ConnectedMessage>(this, (_message) =>
@@ -745,33 +750,76 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         }
     }
 
+    /// <summary>Removes the direct-pair relation locally and clears UID-scoped
+    /// client state that would otherwise keep a deleted user alive in folders,
+    /// filters or performance exceptions.</summary>
     public void RemoveUserPair(UserDto dto)
     {
         var key = GetOfflineGraceKey(dto.User);
         CancelPendingOfflineGraceByKey(key);
         CancelPendingOfflineCharacterDataPurgeByKey(key);
 
-        if (_allClientPairs.TryGetValue(dto.User, out var pair))
+        var pair = _allClientPairs.TryGetValue(dto.User, out var directPair)
+            ? directPair
+            : GetPairByUID(dto.User.UID);
+        var removalUser = pair?.UserData ?? dto.User;
+
+        if (pair != null)
         {
             pair.UserPair.IndividualPairStatus = API.Data.Enum.IndividualPairStatus.None;
+            pair.UserPair.IsOutgoingIndividualPair = false;
 
             if (!pair.HasAnyConnection())
             {
-                pair.MarkOffline();
-                _allClientPairs.TryRemove(dto.User, out _);
-                RemoveCachedPairCharacterData(dto.User);
+                pair.ResetSpheneDataToVanilla();
+                pair.MarkOffline(wait: true, endGracePeriod: true);
+                _allClientPairs.TryRemove(pair.UserData, out _);
+                RemoveCachedPairCharacterData(pair.UserData);
+                Mediator.Publish(new ClearProfileDataMessage(pair.UserData));
             }
         }
 
-        UpdateIndividualPairRequestState(dto.User, API.Data.Enum.IndividualPairStatus.None, isOutgoingIndividualPair: false);
+        UpdateIndividualPairRequestState(removalUser, API.Data.Enum.IndividualPairStatus.None, isOutgoingIndividualPair: false);
 
-        if (!string.IsNullOrEmpty(dto.User.UID))
+        if (!string.IsNullOrEmpty(removalUser.UID))
         {
-            _pendingOnlineDtos.TryRemove(dto.User.UID, out _);
-            _pendingCharaDataDtos.TryRemove(dto.User.UID, out _);
+            _pendingOnlineDtos.TryRemove(removalUser.UID, out _);
+            _pendingCharaDataDtos.TryRemove(removalUser.UID, out _);
         }
 
+        RemoveLocalUserAssociations(removalUser);
         RecreateLazy();
+    }
+
+    private void RemoveLocalUserAssociations(UserData user)
+    {
+        var uid = user.UID;
+        if (string.IsNullOrWhiteSpace(uid))
+        {
+            return;
+        }
+
+        if (string.Equals(LastAddedUser?.UserData.UID, uid, StringComparison.Ordinal))
+        {
+            LastAddedUser = null;
+        }
+
+        if (_configurationService.Current.PrePausedPairs.Remove(uid))
+        {
+            _configurationService.Save();
+        }
+
+        var whitelist = _playerPerformanceConfigService.Current.UIDsToIgnore;
+        var removedWhitelistEntries = whitelist.RemoveAll(entry =>
+            string.Equals(entry, uid, StringComparison.Ordinal)
+            || (!string.IsNullOrEmpty(user.Alias)
+                && string.Equals(entry, user.Alias, StringComparison.Ordinal)));
+        if (removedWhitelistEntries > 0)
+        {
+            _playerPerformanceConfigService.Save();
+        }
+
+        _serverConfigurationManager.RemoveLocalUserState(uid);
     }
 
     private void UpdateIndividualPairRequestState(UserData user, API.Data.Enum.IndividualPairStatus status, bool isOutgoingIndividualPair)

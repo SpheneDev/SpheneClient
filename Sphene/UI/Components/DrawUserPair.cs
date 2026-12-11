@@ -662,10 +662,16 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 _selectTagForPairUi.Open(_pair);
             }
             SpheneUI.AttachTooltip("Choose pair groups for " + entryName);
-            if (SpheneUI.Icons.ActionButton(FontAwesomeIcon.Trash, "Unpair Permanently", _menuWidth, ButtonStyleKeys.ContextMenu_Item) && UiSharedService.CtrlPressed())
+            var unpairRequested = SpheneUI.Icons.ActionButton(FontAwesomeIcon.Trash,
+                "Unpair Permanently", _menuWidth, ButtonStyleKeys.ContextMenu_Item);
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+            CompactUiProbes.ReportUnpairProbe(ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+#endif
+            if (unpairRequested && UiSharedService.CtrlPressed())
             {
                 _pairManager.SuppressFutureInboundPairRequests(_pair.UserData.UID);
                 _ = _apiController.UserRemovePair(new(_pair.UserData));
+                ImGui.CloseCurrentPopup();
             }
             SpheneUI.AttachTooltip("Hold CTRL and click to unpair permanently from " + entryName);
         }
@@ -681,10 +687,16 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 SpheneUI.AttachTooltip("Complete one-sided pairing with " + entryName);
             }
 
-            if (SpheneUI.Icons.ActionButton(FontAwesomeIcon.Trash, "Unpair Permanently", _menuWidth, ButtonStyleKeys.ContextMenu_Item) && UiSharedService.CtrlPressed())
+            var unpairRequested = SpheneUI.Icons.ActionButton(FontAwesomeIcon.Trash,
+                "Unpair Permanently", _menuWidth, ButtonStyleKeys.ContextMenu_Item);
+#if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
+            CompactUiProbes.ReportUnpairProbe(ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+#endif
+            if (unpairRequested && UiSharedService.CtrlPressed())
             {
                 _pairManager.SuppressFutureInboundPairRequests(_pair.UserData.UID);
                 _ = _apiController.UserRemovePair(new(_pair.UserData));
+                ImGui.CloseCurrentPopup();
             }
             SpheneUI.AttachTooltip("Hold CTRL and click to unpair permanently from " + entryName);
         }

@@ -241,7 +241,15 @@ public partial class ApiController
     public async Task UserRemovePair(UserDto userDto)
     {
         if (!IsConnected) return;
-        await _spheneHub!.SendAsync(nameof(UserRemovePair), userDto).ConfigureAwait(false);
+        try
+        {
+            await _spheneHub!.SendAsync(nameof(UserRemovePair), userDto).ConfigureAwait(false);
+            _pairManager.RemoveUserPair(userDto);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to remove pair {user}", userDto.User.AliasOrUID);
+        }
     }
 
     public async Task UserBlock(UserDto user)

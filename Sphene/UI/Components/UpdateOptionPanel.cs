@@ -77,7 +77,9 @@ public static class UpdateOptionPanel
         CharacterInspector,
         CharacterInspectorAppearanceSettings,
         CrashReportPrompt,
-        ChatNotificationSound
+        ChatNotificationSound,
+        FriendListRowUnpair,
+        NotificationInboxTabs
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -140,6 +142,7 @@ public static class UpdateOptionPanel
         new("v.1.1.50", [Link.CharacterInspectorAppearanceSettings]),
         new("v.1.1.51", [Link.CrashReportPrompt]),
         new("v.1.1.52", [Link.ChatNotificationSound]),
+        new("v.1.1.53", [Link.FriendListRowUnpair, Link.NotificationInboxTabs]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -208,7 +211,9 @@ public static class UpdateOptionPanel
         [Link.CharacterInspector] = "Character Data: read-only Character Inspector",
         [Link.CharacterInspectorAppearanceSettings] = "Character Data: Appearance Settings and Diagnostics",
         [Link.CrashReportPrompt] = "Diagnostics: Dalamud crash report prompt",
-        [Link.ChatNotificationSound] = "Chat: Private message sound & notification rules (Default: Wind Bells, focused chats silent)"
+        [Link.ChatNotificationSound] = "Chat: Private message sound & notification rules (Default: Wind Bells, focused chats silent)",
+        [Link.FriendListRowUnpair] = "Friends: Direct unpair action in friend rows",
+        [Link.NotificationInboxTabs] = "Notifications: Tabbed inbox with per-tab counts"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -562,6 +567,16 @@ public static class UpdateOptionPanel
             ChatOptionBlock.DrawToastNotificationsOption(configService, "UpdateOptionChatToastNotifications");
             SpheneUI.Controls.HelpText("Focused open conversations stay silent; hidden or unfocused conversations play the configured sound.");
             SpheneUI.Controls.HelpText("Open Settings > Chat for the full sound picker, test playback, media options and chat rules.");
+        },
+        [Link.FriendListRowUnpair] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("Friend rows in the Sphene Hub now expose a direct delete action next to chat, performance whitelist and block. The action stays guarded: hold CTRL while clicking the trash icon to unpair that user.");
+            SpheneUI.Controls.HelpText("The full pair menu remains available from the friend profile when you need the other pair actions.");
+        },
+        [Link.NotificationInboxTabs] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("The notification inbox is now split into All, Requests, Chats, Social and System tabs. Every tab shows its own live count, including inbound pair requests, so pending items are visible before you switch filters.");
+            SpheneUI.Controls.HelpText("Open the bell from the Sphene Hub title bar or the icon notification bubble; the selected tab only filters the list and never hides the counts on the other tabs.");
         }
     };
 

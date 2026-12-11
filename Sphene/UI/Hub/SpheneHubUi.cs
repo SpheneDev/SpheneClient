@@ -30,6 +30,9 @@ using Sphene.UI.Syncshell;
 using Sphene.Utils;
 using Sphene.WebAPI;
 using Sphene.WebAPI.Data;
+#if SPHENE_UI_WORKBENCH
+using Sphene.UI.Workbench.Scenes;
+#endif
 using Microsoft.Extensions.Logging;
 using System.Numerics;
 using System.Text;
@@ -2210,6 +2213,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             SpheneUI.Popups.ToggleFlyout("hub-inbox");
         }
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("hub-notification-button", "clickable");
+#endif
         SpheneUI.AttachTooltip(pending > 0
             ? $"{pending} pending item(s) - open inbox"
             : "Notifications");
@@ -4915,7 +4921,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var actPad = 10f * scale;
         var actGap = 6f * scale;
         var actBtn = ImGui.GetFrameHeight();
-        var actionsW = actPad + actBtn * 3f + actGap * 2f;
+        var actionCount = pair.IsDirectlyPaired ? 4 : 3;
+        var actionsW = actPad + actBtn * actionCount + actGap * (actionCount - 1f);
 
         ImGui.SetCursorScreenPos(pos);
         var rowId = ImGui.GetID($"##friend-{pair.UserData.UID}");
@@ -4951,7 +4958,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 FriendListAvatar(pair.UserData.UID, profile), pair.UserData.PreferredName,
                 $"\u25CF {statusText}", statusColor, profile.StatusMessage, profile.IsNSFW),
             friendAccent, hovered, t, profile.ProfileTheme.Value, friendRowAnim,
-            8f * scale);
+            8f * scale, rightInset: actionsW, showChevron: false);
 
         if (clicked)
         {
@@ -4963,8 +4970,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         // strip runs under the friend's UID scope - without it every row
         // shares the same ids and only the topmost buttons respond.
         var hasUnreadChat = _chatService.HasUnread(pair.UserData.UID);
+        float ActionX(int indexFromRight) => pos.X + width - actPad
+            - actBtn * indexFromRight - actGap * (indexFromRight - 1f);
         using var actionScope = ImRaii.PushId($"friend-actions-{pair.UserData.UID}");
-        ImGui.SetCursorScreenPos(new Vector2(pos.X + width - actPad - actBtn * 3f - actGap * 2f,
+        ImGui.SetCursorScreenPos(new Vector2(ActionX(actionCount),
             pos.Y + (rowH - actBtn) * 0.5f));
         if (SpheneUI.Icons.Button(FontAwesomeIcon.CommentDots,
                 height: actBtn, width: actBtn))
@@ -4992,7 +5001,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var whitelisted = uidsToIgnore.Contains(pair.UserData.UID, StringComparer.Ordinal)
             || (!string.IsNullOrEmpty(pair.UserData.Alias)
                 && uidsToIgnore.Contains(pair.UserData.Alias!, StringComparer.Ordinal));
-        ImGui.SetCursorScreenPos(new Vector2(pos.X + width - actPad - banH * 2f - actGap,
+        ImGui.SetCursorScreenPos(new Vector2(
+            ActionX(pair.IsDirectlyPaired ? 3 : 2),
             pos.Y + (rowH - banH) * 0.5f));
         if (SpheneUI.Controls.GhostIconButton($"##friendwl{pair.UserData.UID}",
                 FontAwesomeIcon.TachometerAlt, size: banH,
@@ -5015,7 +5025,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.AttachTooltip(whitelisted
             ? $"Remove {pair.UserData.AliasOrUID} from the performance whitelist"
             : $"Whitelist {pair.UserData.AliasOrUID} - ignores performance warnings and auto-pause");
-        ImGui.SetCursorScreenPos(new Vector2(pos.X + width - actPad - banH,
+        ImGui.SetCursorScreenPos(new Vector2(
+            ActionX(pair.IsDirectlyPaired ? 2 : 1),
             pos.Y + (rowH - banH) * 0.5f));
         if (SpheneUI.Icons.Button(FontAwesomeIcon.Ban,
                 height: actBtn, width: actBtn))
@@ -5025,6 +5036,27 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _ = _apiController.UserBlock(new UserDto(pair.UserData));
         }
         SpheneUI.AttachTooltip($"Block {pair.UserData.AliasOrUID}");
+
+        if (pair.IsDirectlyPaired)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(ActionX(1),
+                pos.Y + (rowH - actBtn) * 0.5f));
+            if (SpheneUI.Icons.Button(FontAwesomeIcon.Trash,
+                    height: actBtn, width: actBtn,
+                    styleKey: ButtonStyleKeys.Pair_Remove)
+                && UiSharedService.CtrlPressed())
+            {
+                _pairManager.SuppressFutureInboundPairRequests(pair.UserData.UID);
+                _ = _apiController.UserRemovePair(new UserDto(pair.UserData));
+            }
+#if SPHENE_UI_WORKBENCH
+            WorkbenchLayoutProbeSink.ProbeCurrentItem(
+                $"friend-unpair-{pair.UserData.UID}", "clickable");
+#endif
+            SpheneUI.AttachTooltip(UiSharedService.CtrlPressed()
+                ? $"Unpair {pair.UserData.AliasOrUID}"
+                : "Hold CTRL while clicking to unpair " + pair.UserData.AliasOrUID);
+        }
         ImGui.SetCursorScreenPos(pos + new Vector2(0f, rowH + rowGap));
     }
 
