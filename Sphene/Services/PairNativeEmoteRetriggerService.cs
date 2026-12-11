@@ -8,8 +8,10 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Sphene.PlayerData.Pairs;
 using Sphene.Services.Mediator;
+using Sphene.Utils;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
+using NativeBattleChara = FFXIVClientStructs.FFXIV.Client.Game.Character.BattleChara;
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 
 namespace Sphene.Services;
@@ -56,7 +58,9 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
     private readonly IFramework _framework;
     private readonly IDataManager _gameData;
     private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IObjectTable _objectTable;
     private readonly ConcurrentDictionary<string, PendingEmote> _pendingEmotes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, nint> _livePairCharacterAddresses = new(StringComparer.Ordinal);
     private readonly Lock _hookLock = new();
     private Hook<EmoteController.Delegates.PlayEmote>? _onEmoteHook;
     private DateTime _lastHookFireLog = DateTime.MinValue;
@@ -129,6 +133,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         IFramework framework,
         IDataManager gameData,
         IDalamudPluginInterface pluginInterface,
+        IObjectTable objectTable,
         SpheneMediator mediator) : base(logger, mediator)
     {
         _logger = logger;
@@ -137,6 +142,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         _framework = framework;
         _gameData = gameData;
         _pluginInterface = pluginInterface;
+        _objectTable = objectTable;
 
         EvaluateReplayCrashBreadcrumb();
 
@@ -258,6 +264,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         _lastMovementSample = DateTime.UtcNow;
 
         var now = DateTime.UtcNow;
+        RefreshLivePairCharacterAddresses();
         SampleEmoteContinuity(now);
 
         if (_pendingEmotes.IsEmpty) return;
@@ -276,7 +283,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
 
                 var pair = _pairManager.GetPairByUID(kvp.Key);
                 if (pair == null || !pair.IsVisible) continue;
-                var address = pair.GetPlayerCharacterAddress();
+                var address = ResolveLivePairCharacterAddress(pair);
                 if (address == nint.Zero) continue;
 
                 if (!kvp.Value.MovementCancelled && kvp.Value.LastDataChangeUtc.HasValue)
@@ -328,6 +335,32 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         }
     }
 
+    private unsafe void RefreshLivePairCharacterAddresses()
+    {
+        // PairHandler addresses are cached and can be stale for the frames in which a
+        // redraw destroys the object. Unsafe reads from such an address terminate the
+        // process before the surrounding catch can run, so every unsafe sampling pass
+        // resolves the object table slot and content-id identity immediately beforehand.
+        _livePairCharacterAddresses.Clear();
+        for (var index = 0; index < 200; index += 2)
+        {
+            var address = _objectTable.GetObjectAddress(index);
+            if (address == nint.Zero) continue;
+            var gameObject = (GameObject*)address;
+            if (gameObject->ObjectKind != ObjectKind.Pc) continue;
+            var contentId = ((NativeBattleChara*)address)->Character.ContentId;
+            if (contentId == 0) continue;
+            _livePairCharacterAddresses[contentId.ToString().GetHash256()] = address;
+        }
+    }
+
+    private nint ResolveLivePairCharacterAddress(Pair pair)
+    {
+        var ident = pair.Ident;
+        if (string.IsNullOrEmpty(ident)) return nint.Zero;
+        return _livePairCharacterAddresses.TryGetValue(ident, out var address) ? address : nint.Zero;
+    }
+
     private unsafe void SampleEmoteContinuity(DateTime now)
     {
         var seenUids = new HashSet<string>(StringComparer.Ordinal);
@@ -340,7 +373,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
 
             try
             {
-                var address = pair.GetPlayerCharacterAddress();
+                var address = ResolveLivePairCharacterAddress(pair);
                 nint drawObject = nint.Zero;
                 uint liveEmote = 0;
                 Vector3 position = default;
