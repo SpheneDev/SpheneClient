@@ -2192,9 +2192,8 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>
-    /// Dark glass chip icon button for controls that float over imagery  · 
-    /// hero chrome (close/fold) and folded strips. A translucent disc plus
-    /// hairline keeps the glyph readable on bright banner colors.
+    /// Ghost chip icon button for controls that float over imagery. It keeps
+    /// the same square hitbox while the glyph itself carries the hover glow.
     /// The caller positions the cursor at the chip's top-left.
     /// </summary>
     internal static bool ChromeChipButton(FontAwesomeIcon icon, string tooltip, float scale,
@@ -2202,24 +2201,9 @@ internal static partial class SyncshellCommunityView
     {
         var s = size ?? ImGui.GetFrameHeight() + 6f * scale;
         var pos = ImGui.GetCursorScreenPos();
-        var clicked = ImGui.InvisibleButton($"##chip-{icon}-{(int)pos.X}-{(int)pos.Y}",
-            new Vector2(s, s));
-        var hovered = ImGui.IsItemHovered();
-        var dl = ImGui.GetWindowDrawList();
-        var center = pos + new Vector2(s * 0.5f);
-        var bg = SpheneUI.ColorUtils.WithAlpha(new Vector4(0.03f, 0.03f, 0.05f, 1f),
-            hovered ? 0.92f : 0.66f);
-        dl.AddCircleFilled(center, s * 0.5f, SpheneUI.ColorUtils.ToU32(bg));
-        var line = SpheneUI.ColorUtils.WithAlpha(Vector4.One, hovered ? 0.32f : 0.15f);
-        dl.AddCircle(center, s * 0.5f, SpheneUI.ColorUtils.ToU32(line), 0,
-            MathF.Max(1f, scale));
-        using (SpheneUI.Icons.PushFont())
-        {
-            var glyph = icon.ToIconString();
-            var glyphSize = ImGui.CalcTextSize(glyph);
-            dl.AddText(center - glyphSize * 0.5f, ImGui.GetColorU32(ImGuiCol.Text), glyph);
-        }
-        if (hovered)
+        var clicked = SpheneUI.Controls.GhostIconButton(
+            $"chip-{icon}-{(int)pos.X}-{(int)pos.Y}", icon, size: s);
+        if (ImGui.IsItemHovered())
         {
             SpheneUI.AttachTooltip(tooltip);
         }

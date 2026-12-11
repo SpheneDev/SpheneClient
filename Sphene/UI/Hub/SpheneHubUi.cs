@@ -2181,18 +2181,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var discordX = kofiX - gap - btnSize;
         var btnY = bandMin.Y + (bandHeight - btnSize) * 0.5f;
 
-        // brand icons + window controls share one dark translucent container -
-        // keeps everything readable over any banner backdrop. The pill hugs
-        // the window's right edge with a small, even margin on both sides.
-        var headerDl = ImGui.GetWindowDrawList();
-        var trioMin = new Vector2(discordX - gap * 0.5f, btnY - gap * 0.4f);
-        var trioMax = new Vector2(closeX + btnSize + gap * 0.5f,
-            btnY + btnSize + gap * 0.4f);
-        headerDl.AddRectFilled(trioMin, trioMax,
-            SpheneUI.ColorUtils.ToU32(new Vector4(0f, 0f, 0f, 0.45f)), 8f * scale);
-        headerDl.AddRect(trioMin, trioMax,
-            SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.12f)), 8f * scale);
-
         ImGui.SetCursorScreenPos(new Vector2(discordX, btnY));
         if (SpheneBrandIcons.IconButton(SpheneBrandIcons.Brand.Discord, "hub-discord",
                 btnSize, tooltip: "Open the Sphene Discord community"))
@@ -4802,9 +4790,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 && uidsToIgnore.Contains(pair.UserData.Alias!, StringComparer.Ordinal));
         ImGui.SetCursorScreenPos(new Vector2(pos.X + width - actPad - banH * 2f - actGap,
             pos.Y + (rowH - banH) * 0.5f));
-        if (SpheneUI.Controls.SegmentButton($"##friendwl{pair.UserData.UID}",
-                FontAwesomeIcon.TachometerAlt, size: new Vector2(banH, banH),
-                accent: SpheneUI.Palette.NetworkActive, active: whitelisted))
+        if (SpheneUI.Controls.GhostIconButton($"##friendwl{pair.UserData.UID}",
+                FontAwesomeIcon.TachometerAlt, size: banH,
+                stateColor: whitelisted ? ImGuiColors.HealerGreen : ImGuiColors.DalamudRed,
+                active: whitelisted, mirrorIcon: !whitelisted))
         {
             if (whitelisted)
             {

@@ -160,23 +160,12 @@ public static partial class SpheneUI
             {
                 theme.ButtonStyles.TryGetValue(styleKey, out overrideStyle);
             }
-            // Outside compact scopes · and when no style override or the
-            // style picker applies · icon buttons render through the shared
-            // segmented renderer (the zone look shared with the nav rails).
-            if (!forceGhost && !SpheneUI.ThemeScopeTracker.InCompactScope && overrideStyle == null
-                && (string.IsNullOrEmpty(styleKey) || !ButtonStyleManagerUI.IsPickerEnabled))
-            {
-                ImGui.PopID();
-                return Controls.SegCore(glyph, null, icon,
-                    new Vector2(buttonWidth, buttonHeight), Colors.Accent,
-                    enabled: enabled, iconScale: fontScale);
-            }
             if (overrideStyle != null)
             {
                 buttonWidth += overrideStyle.WidthDelta;
                 buttonHeight += overrideStyle.HeightDelta;
             }
-            // Compact scope renders ghost buttons: no background at rest — the
+            // Icon-only buttons render as ghosts: no background at rest — the
             // glyph sits bare on the surface and hover wraps it in light that
             // emanates from the icon shape itself. The style picker keeps the
             // classic frame so edited Button/Hover/Active colors stay visible
@@ -222,13 +211,17 @@ public static partial class SpheneUI
                 uint iconColorU32;
                 if (overrideStyle?.Icon.HasValue == true)
                 {
-                    iconColorU32 = ImGui.GetColorU32(overrideStyle.Icon.Value);
+                    var overrideColor = overrideStyle.Icon.Value;
+                    if (!enabled) overrideColor.W *= 0.45f;
+                    iconColorU32 = ColorUtils.ToU32(overrideColor);
                 }
                 else if (ghost)
                 {
-                    iconColorU32 = ColorUtils.ToU32(hovered
+                    var ghostColor = hovered
                         ? ColorUtils.LerpColor(theme.CompactAccent, Vector4.One, 0.35f)
-                        : theme.CompactTextSecondary);
+                        : theme.CompactTextSecondary;
+                    if (!enabled) ghostColor.W *= 0.45f;
+                    iconColorU32 = ColorUtils.ToU32(ghostColor);
                 }
                 else
                 {
@@ -248,7 +241,7 @@ public static partial class SpheneUI
                 return false;
             }
 
-            return result;
+            return result && enabled;
         }
 
         /// <summary>Short uppercase text rendered as an icon-only button -

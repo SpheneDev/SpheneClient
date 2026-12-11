@@ -1500,7 +1500,15 @@ public static partial class SpheneUI
         /// </summary>
         public static bool SegmentButton(string label, FontAwesomeIcon? icon = null,
             Vector2? size = null, Vector4? accent = null, bool active = false, bool enabled = true)
-            => SegCore(label, label, icon, size, accent ?? Colors.Accent, active, enabled);
+        {
+            if (icon.HasValue && string.IsNullOrEmpty(StripLabelId(label)))
+            {
+                float? side = size?.Y is > 0f ? size.Value.Y : null;
+                return GhostIconButton(label, icon.Value, enabled, side,
+                    active ? accent ?? Colors.Accent : null, active, controlSize: size);
+            }
+            return SegCore(label, label, icon, size, accent ?? Colors.Accent, active, enabled);
+        }
 
         /// <summary>
         /// Primary call-to-action in the same segmented pill language · the
@@ -1735,17 +1743,82 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Square icon-only button in the swatch language · frame fill, border,
-        /// centered FontAwesome glyph in the segmented zone language. Use for
-        /// compact actions next to value controls; pair with
-        /// <see cref="SpheneUI.AttachTooltip"/>.
+        /// Square icon-only ghost button · no resting frame or background,
+        /// centered FontAwesome glyph with a CompactUI-style glyph glow on
+        /// hover. Pair with <see cref="SpheneUI.AttachTooltip"/>.
         /// </summary>
         public static bool IconButton(string id, FontAwesomeIcon icon,
             bool enabled = true, float? size = null)
+            => GhostIconButton(id, icon, enabled, size);
+
+        /// <summary>
+        /// Icon-only ghost button with optional semantic state tinting and
+        /// horizontal glyph mirroring. The hitbox remains square and identical
+        /// to the old framed icon button.
+        /// </summary>
+        public static bool GhostIconButton(string id, FontAwesomeIcon icon,
+            bool enabled = true, float? size = null, Vector4? stateColor = null,
+            bool active = false, bool mirrorIcon = false, Vector2? controlSize = null)
         {
             var side = size ?? Metrics.ControlHeight;
-            return SegCore(id, null, icon, new Vector2(side, side),
-                Colors.Accent, enabled: enabled);
+            var buttonSize = controlSize ?? new Vector2(side, side);
+            var glyph = icon.ToIconString();
+            ImGui.PushID(id);
+            bool clicked;
+            using (ImRaii.Disabled(!enabled))
+            {
+                clicked = ImGui.InvisibleButton("##ghosticon", buttonSize);
+            }
+            var hovered = enabled && ImGui.IsItemHovered();
+            var held = enabled && ImGui.IsItemActive();
+            var min = ImGui.GetItemRectMin();
+            ImGui.PopID();
+
+            var drawList = ImGui.GetWindowDrawList();
+            Vector2 glyphSize;
+            using (SpheneUI.Icons.PushFont())
+            {
+                glyphSize = ImGui.CalcTextSize(glyph);
+            }
+            var glyphPos = new Vector2(min.X + (buttonSize.X - glyphSize.X) * 0.5f,
+                min.Y + (buttonSize.Y - glyphSize.Y) * 0.5f + (held ? SpheneUI.Scale : 0f));
+            var accent = stateColor ?? Colors.Accent;
+            var baseColor = stateColor ?? (active ? Colors.Accent : Colors.TextSecondary);
+            var iconColor = hovered
+                ? ColorUtils.LerpColor(accent, Vector4.One, stateColor.HasValue ? 0.22f : 0.35f)
+                : baseColor;
+            if (!enabled) iconColor.W *= 0.45f;
+
+            var vtxStart = drawList.VtxBuffer.Size;
+            using (SpheneUI.Icons.PushFont())
+            {
+                if (hovered)
+                {
+                    SpheneUI.Icons.AddGlyphGlow(drawList, glyphPos, glyph, accent,
+                        held ? 0.55f : 0.38f);
+                }
+                drawList.AddText(glyphPos, ColorUtils.ToU32(iconColor), glyph);
+            }
+            if (mirrorIcon)
+            {
+                MirrorGlyphsX(drawList, vtxStart, glyphPos.X + glyphSize.X * 0.5f);
+            }
+            Lint.CheckBounds(id);
+            return clicked && enabled;
+        }
+
+        /// <summary>Horizontal mirror for glyph vertices appended since
+        /// <paramref name="vtxStart"/>. Used for directional state glyphs that
+        /// have no mirrored FontAwesome counterpart.</summary>
+        private static unsafe void MirrorGlyphsX(ImDrawListPtr drawList, int vtxStart, float centerX)
+        {
+            var buffer = drawList.VtxBuffer;
+            var data = buffer.Data;
+            for (var i = vtxStart; i < buffer.Size; i++)
+            {
+                ref var vertex = ref data[i];
+                vertex.Pos.X = centerX * 2f - vertex.Pos.X;
+            }
         }
 
         /// <summary>
