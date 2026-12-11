@@ -603,10 +603,10 @@ public static partial class SpheneUI
                 ImGuiHoveredFlags.RootAndChildWindows);
             var inAnchor = m.X >= st.AnchorMin.X && m.X <= st.AnchorMax.X
                 && m.Y >= st.AnchorMin.Y && m.Y <= st.AnchorMax.Y;
-            // left click anywhere (incl. the anchor) dismisses · right click
-            // outside dismisses too, but a right click on the anchor belongs
-            // to the toggle itself and must not fire both paths at once.
-            var outsideClick = ImGui.IsMouseClicked(ImGuiMouseButton.Left)
+            // Outside clicks dismiss. Anchor clicks belong to the toggle
+            // itself; treating them as outside clicks closes on mouse-down
+            // and the trigger then reopens the same flyout on mouse-up.
+            var outsideClick = (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !inAnchor)
                 || (ImGui.IsMouseClicked(ImGuiMouseButton.Right) && !inAnchor);
             if (st.Open && !st.JustOpened && !inWindow && outsideClick)
             {
@@ -615,7 +615,9 @@ public static partial class SpheneUI
             // focus-loss close · the pin only applies on open, so clicking
             // another window steals focus and the panel dismisses itself.
             var focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
-            if (st.Open && !st.JustOpened && st.WasFocused && !focused)
+            var anchorInteraction = inAnchor
+                && (ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseDown(ImGuiMouseButton.Right));
+            if (st.Open && !st.JustOpened && st.WasFocused && !focused && !anchorInteraction)
             {
                 st.Open = false;
             }

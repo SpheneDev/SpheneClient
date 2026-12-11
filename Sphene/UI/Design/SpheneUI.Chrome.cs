@@ -228,11 +228,34 @@ public static partial class SpheneUI
                 {
                     window.SizeConstraints = fold.SavedConstraints;
                     fold.SavedConstraints = null;
+                    window.Flags = fold.SavedFlags;
+                    if (collapsedWidthUnscaled > 0f && fold.AnchorRightTop != Vector2.Zero)
+                    {
+                        // The ease can leave the previous frame just short of
+                        // the open width. Hold the final position/size for one
+                        // more frame or the right edge overshoots permanently.
+                        window.Size = fold.OpenSize / SpheneUI.Scale;
+                        window.SizeCondition = ImGuiCond.Always;
+                        window.Position = new Vector2(fold.AnchorRightTop.X - fold.OpenSize.X,
+                            fold.AnchorRightTop.Y);
+                        window.PositionCondition = ImGuiCond.Always;
+                        fold.PositionPinned = true;
+                    }
+                    else
+                    {
+                        window.Size = fold.SavedSize;
+                        window.SizeCondition = fold.SavedSizeCondition;
+                        window.Position = fold.SavedPos;
+                        window.PositionCondition = fold.SavedPosCondition;
+                        fold.PositionPinned = false;
+                    }
+                }
+                else if (fold.PositionPinned)
+                {
+                    window.Position = null;
+                    window.PositionCondition = fold.SavedPosCondition;
                     window.Size = fold.SavedSize;
                     window.SizeCondition = fold.SavedSizeCondition;
-                    window.Position = fold.SavedPos;
-                    window.PositionCondition = fold.SavedPosCondition;
-                    window.Flags = fold.SavedFlags;
                     fold.PositionPinned = false;
                 }
                 return;
@@ -263,7 +286,12 @@ public static partial class SpheneUI
             var width = collapsedWidthUnscaled > 0f
                 ? float.Lerp(fold.OpenSize.X, collapsedWidthUnscaled * scale, t)
                 : window.Size?.X * scale ?? fold.OpenSize.X;
-            window.Size = new Vector2(MathF.Max(width, 1f) / scale, MathF.Max(height, 1f) / scale);
+            // ImGui window rects rasterize to whole pixels; anchoring a
+            // fractional size lets each fold cycle shave off the right edge.
+            var widthPixels = collapsedWidthUnscaled > 0f
+                ? MathF.Max(1f, MathF.Ceiling(width))
+                : MathF.Max(width, 1f);
+            window.Size = new Vector2(widthPixels / scale, MathF.Max(height, 1f) / scale);
             window.SizeCondition = ImGuiCond.Always;
             // While the size animates, pin the window so its right edge stays
             // on the toggle-time anchor · the fold button rides along under
@@ -272,7 +300,7 @@ public static partial class SpheneUI
             // collapsed strip stays draggable.
             if (collapsedWidthUnscaled > 0f && animating && fold.AnchorRightTop != Vector2.Zero)
             {
-                window.Position = new Vector2(fold.AnchorRightTop.X - width, fold.AnchorRightTop.Y);
+                window.Position = new Vector2(fold.AnchorRightTop.X - widthPixels, fold.AnchorRightTop.Y);
                 window.PositionCondition = ImGuiCond.Always;
                 fold.PositionPinned = true;
             }
@@ -327,6 +355,14 @@ public static partial class SpheneUI
                 window.Position = fold.SavedPos;
                 window.PositionCondition = fold.SavedPosCondition;
                 window.Flags = fold.SavedFlags;
+                fold.PositionPinned = false;
+            }
+            else if (fold.PositionPinned)
+            {
+                window.Position = null;
+                window.PositionCondition = fold.SavedPosCondition;
+                window.Size = fold.SavedSize;
+                window.SizeCondition = fold.SavedSizeCondition;
                 fold.PositionPinned = false;
             }
         }

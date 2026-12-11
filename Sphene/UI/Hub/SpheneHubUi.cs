@@ -690,12 +690,15 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         get
         {
             var scale = SpheneUI.Scale;
-            var railW = CurrentRailWidth;
-            var leftPad = ImGui.GetStyle().WindowPadding.X;
             var buttonCount = ShowCloseButton ? 2f : 1f;
-            var buttons = buttonCount * 30f * scale + buttonCount * 8f * scale + 14f * scale;
+            var controlButtons = buttonCount * HeaderActionButtonSize * scale
+                + (buttonCount - 1f) * HeaderControlActionGap * scale;
+            var controlPlate = controlButtons + HeaderActionGroupPaddingX * 2f * scale;
+            var identityPlate = CollapsedIdentityPlateWidth * scale;
+            var dragGap = CollapsedDragGapWidth * scale;
+            var outerMargins = HeaderActionGroupPaddingX * 2f * scale;
             var border = ImGui.GetStyle().WindowBorderSize * 2f;
-            return (leftPad + railW + buttons + border) / scale;
+            return (identityPlate + controlPlate + dragGap + outerMargins + border) / scale;
         }
     }
 
@@ -706,6 +709,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private const float HeaderActionGroupPaddingX = 4f;
     private const float HeaderActionGroupPaddingY = 2f;
     private const float HeaderActionGroupGap = 8f;
+    private const float CollapsedIdentityActionGap = 4f;
+    private const float CollapsedIdentityPlateWidth = HeaderActionGroupPaddingX * 2f
+        + HeaderActionButtonSize * 2f + CollapsedIdentityActionGap;
+    private const float CollapsedDragGapWidth = 8f;
 
     private static float CollapsedStripHeight => SpheneUI.Density.Current switch
     {
@@ -2143,7 +2150,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     /// plus name/status, hugging the rail width. Clicking opens the profile
     /// page. Lives in the parent window · no child covers the band area.
     /// </summary>
-    private bool DrawHeaderProfileCard(Vector2 bandMin, float bandHeight, float railRightX,
+    private void DrawHeaderProfileCard(Vector2 bandMin, float bandHeight, float railRightX,
         SpheneProfileData profile, Vector4 accent)
     {
         var scale = SpheneUI.Scale;
@@ -2184,8 +2191,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 connColor, connText, _apiController.OwnAlias, accent),
             hovered, cardRadius, ImDrawFlags.RoundCornersAll,
             " · open your profile page");
-
-        return clicked;
     }
 
     private static void DrawHeaderActionPlate(ImDrawListPtr drawList, Vector2 plateMin, Vector2 plateMax, float scale)
@@ -2194,6 +2199,71 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(new Vector4(0f, 0f, 0f, 0.45f)), 8f * scale);
         drawList.AddRect(plateMin, plateMax,
             SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.12f)), 8f * scale);
+    }
+
+    private int DrawHeaderNotificationButton(Vector2 pos, float btnSize)
+    {
+        var scale = SpheneUI.Scale;
+        var pending = NotificationInbox.PendingCount(_notificationInbox, _pairManager);
+        ImGui.SetCursorScreenPos(pos);
+        if (SpheneUI.Icons.Button(FontAwesomeIcon.Bell, btnSize, null, null, btnSize))
+        {
+            SpheneUI.Popups.ToggleFlyout("hub-inbox");
+        }
+        SpheneUI.AttachTooltip(pending > 0
+            ? $"{pending} pending item(s) - open inbox"
+            : "Notifications");
+        SpheneUI.Chrome.DrawTitleBarButtonBadge(ImGui.GetItemRectMin(), btnSize, pending, scale);
+
+        // Flyout (not Dropdown) - the header band has no popup stack, and
+        // dropdown windows are Popup-flagged: ImGui::Begin dereferences a
+        // garbage PopupId without OpenPopup (native crash).
+        if (SpheneUI.Popups.BeginFlyout("hub-inbox", NotificationInbox.Width))
+        {
+            NotificationInbox.DrawPanel("hub-inbox", _notificationInbox, _pairManager,
+                _apiController, Mediator, _spheneProfileManager);
+            SpheneUI.Popups.EndFlyout();
+        }
+        return pending;
+    }
+
+    private void DrawCollapsedIdentityPlate(Vector2 plateMin, Vector2 plateMax,
+        SpheneProfileData profile, Vector4 accent)
+    {
+        var scale = SpheneUI.Scale;
+        var drawList = ImGui.GetWindowDrawList();
+        var avatarSize = HeaderActionButtonSize * scale;
+        var avatarPos = new Vector2(plateMin.X + HeaderActionGroupPaddingX * scale,
+            plateMin.Y + (plateMax.Y - plateMin.Y - avatarSize) * 0.5f);
+        var bellPos = avatarPos + new Vector2(avatarSize + CollapsedIdentityActionGap * scale, 0f);
+        var connected = _apiController.IsConnected;
+        var paused = _apiController.IsConnectionPaused;
+        var connColor = !connected ? SpheneUI.Palette.NetworkDisconnected
+            : paused ? SpheneUI.Palette.NetworkWarning
+            : SpheneUI.Palette.NetworkActive;
+        var connText = !connected ? "Offline" : paused ? "Paused" : "Online";
+
+        using var id = ImRaii.PushId("hub-collapsed-identity");
+        ImGui.SetCursorScreenPos(avatarPos);
+        var avatarClicked = ImGui.InvisibleButton("##avatar-expand", new Vector2(avatarSize, avatarSize));
+        var avatarHovered = ImGui.IsItemHovered();
+        if (avatarHovered)
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            SpheneUI.AttachTooltip(connText + " · Expand");
+        }
+        if (avatarClicked)
+        {
+            SpheneUI.Chrome.ToggleFold(WindowName);
+        }
+
+        drawList.AddCircleFilled(avatarPos + new Vector2(avatarSize * 0.5f),
+            avatarSize * 0.5f + 2f * scale,
+            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.30f)), 0);
+        ImGui.SetCursorScreenPos(avatarPos);
+        SpheneUI.Media.Avatar(GetAvatarTexture(profile), avatarSize);
+        SpheneUI.Media.PresenceDot(drawList, avatarPos, avatarSize, connColor);
+        DrawHeaderNotificationButton(bellPos, avatarSize);
     }
 
     private void DrawHeaderActionsZone(Vector2 bandMin, float bandHeight, Vector2 bandMax)
@@ -2247,27 +2317,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             Util.OpenLink("https://sphene.online");
         }
 
-        var pending = NotificationInbox.PendingCount(_notificationInbox, _pairManager);
-        ImGui.SetCursorScreenPos(new Vector2(bellX, btnY));
-        if (SpheneUI.Icons.Button(FontAwesomeIcon.Bell, btnSize, null, null, btnSize))
-        {
-            SpheneUI.Popups.ToggleFlyout("hub-inbox");
-        }
-        SpheneUI.AttachTooltip(pending > 0
-            ? $"{pending} pending item(s) - open inbox"
-            : "Notifications");
-        SpheneUI.Chrome.DrawTitleBarButtonBadge(ImGui.GetItemRectMin(), btnSize, pending, scale);
-
-        // Notification inbox flyout · anchored to the bell's right edge,
-        // expanding leftward. Flyout (not Dropdown) - the header band has no
-        // popup stack, and dropdown windows are Popup-flagged: ImGui::Begin
-        // dereferences a garbage PopupId without OpenPopup (native crash).
-        if (SpheneUI.Popups.BeginFlyout("hub-inbox", NotificationInbox.Width))
-        {
-            NotificationInbox.DrawPanel("hub-inbox", _notificationInbox, _pairManager,
-                _apiController, Mediator, _spheneProfileManager);
-            SpheneUI.Popups.EndFlyout();
-        }
+        var pending = DrawHeaderNotificationButton(new Vector2(bellX, btnY), btnSize);
 
         ImGui.SetCursorScreenPos(new Vector2(burgerX, btnY));
         if (SpheneUI.Icons.Button(FontAwesomeIcon.Bars, btnSize, null, null, btnSize))
@@ -2334,8 +2384,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The folded strip: just the status card plus fold and close · the rest
-    /// of the hub is hidden while the window is collapsed.
+    /// The folded strip: avatar and notification access on the left, fold and
+    /// close on the right · the rest of the hub is hidden while collapsed.
     /// </summary>
     protected override void DrawCollapsedContent()
     {
@@ -2347,6 +2397,21 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var windowSize = ImGui.GetWindowSize();
         var bandH = CollapsedStripHeight;
         var drawList = ImGui.GetWindowDrawList();
+        var btnSize = HeaderActionButtonSize * scale;
+        var btnY = windowPos.Y + (bandH - btnSize) * 0.5f;
+        var outerMargin = HeaderActionsOuterMargin * scale;
+        var controlGap = HeaderControlActionGap * scale;
+        var groupPaddingX = HeaderActionGroupPaddingX * scale;
+        var groupPaddingY = HeaderActionGroupPaddingY * scale;
+        var closeX = windowPos.X + windowSize.X - outerMargin - btnSize;
+        var foldX = ShowCloseButton ? closeX - controlGap - btnSize : closeX;
+        var controlLeftX = ShowCloseButton ? foldX : closeX;
+        var controlPlateMin = new Vector2(controlLeftX - groupPaddingX, btnY - groupPaddingY);
+        var controlPlateMax = new Vector2(closeX + btnSize + groupPaddingX,
+            btnY + btnSize + groupPaddingY);
+        var identityPlateMin = new Vector2(windowPos.X + groupPaddingX, controlPlateMin.Y);
+        var identityPlateMax = new Vector2(identityPlateMin.X + CollapsedIdentityPlateWidth * scale,
+            controlPlateMax.Y);
 
         // The window draw list clips to the content region · lift it to the
         // full window rect or the strip stops WindowPadding short of the
@@ -2361,13 +2426,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(railBg),
             ImGui.GetStyle().WindowRounding, ImDrawFlags.RoundCornersAll);
 
-        var railW = CurrentRailWidth;
-        var cardRightX = windowPos.X + ImGui.GetStyle().WindowPadding.X + railW;
-        // Same backdrop language as the open band · the banner folds along
-        // with the strip, cropped to the shrunken width.
-        DrawHeaderBackdrop(windowPos, bandMax, cardRightX, railBg, profile);
-        // The seam sits on the window's bottom edge · both ends pull back
-        // by the frame radius so they cannot jut past the corner arcs.
+        // The artwork starts behind the open strip space rather than under
+        // the avatar plate; both plates carry their own readability scrims.
+        DrawHeaderBackdrop(windowPos, bandMax, identityPlateMax.X, railBg, profile);
         var seamInset = ImGui.GetStyle().WindowRounding;
         drawList.AddRectFilledMultiColor(
             new Vector2(windowPos.X + seamInset, bandMax.Y - 1f),
@@ -2376,25 +2437,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.45f)),
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.45f)),
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.05f)));
-        if (DrawHeaderProfileCard(windowPos, bandH, cardRightX, profile, accent))
-        {
-            SpheneUI.Chrome.ToggleFold(WindowName);
-        }
 
-        var btnSize = HeaderActionButtonSize * scale;
-        var btnY = windowPos.Y + (bandH - btnSize) * 0.5f;
-        var gap = 8f * scale;
-        var closeX = bandMax.X - gap - btnSize;
-        var foldX = closeX - gap - btnSize;
+        DrawHeaderActionPlate(drawList, identityPlateMin, identityPlateMax, scale);
+        DrawHeaderActionPlate(drawList, controlPlateMin, controlPlateMax, scale);
+        DrawCollapsedIdentityPlate(identityPlateMin, identityPlateMax, profile, accent);
+
         var folded = SpheneUI.Chrome.FoldCollapsed(WindowName);
-
-        // same pill the open band's actions zone uses · keeps the controls
-        // readable over the backdrop, hugging the window's right edge
-        var plateMin = new Vector2(foldX - gap * 0.5f, btnY - gap * 0.4f);
-        var plateMax = new Vector2(closeX + btnSize + gap * 0.5f,
-            btnY + btnSize + gap * 0.4f);
-        DrawHeaderActionPlate(drawList, plateMin, plateMax, scale);
-
         ImGui.SetCursorScreenPos(new Vector2(foldX, btnY));
         if (SpheneUI.Icons.Button(
                 folded ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronUp,
