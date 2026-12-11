@@ -2643,7 +2643,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _heroEdit.OnDisplayNameCommitted = v =>
         {
             var normalized = v.Trim();
-            _profileNameSet = true;
+            var committedName = _apiController.OwnDisplayName ?? string.Empty;
+            _profileNameSet = !string.Equals(normalized, committedName, StringComparison.Ordinal);
             _profileName = normalized.Length == 0 ? null : normalized;
             _heroEdit.Feedback = normalized.Length == 0
                 ? "Display name cleared · pending apply."
@@ -2660,8 +2661,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ? null
             : v =>
             {
-                _profileAliasSet = true;
-                _profileAlias = v.Trim();
+                var trimmed = v.Trim();
+                _profileAliasSet = !string.Equals(trimmed, _apiController.OwnAlias ?? string.Empty, StringComparison.Ordinal);
+                _profileAlias = trimmed;
                 _heroEdit.Feedback = "Handle staged · pending apply.";
                 _heroEdit.FeedbackColor = SpheneUI.Palette.Success;
             };
@@ -2749,7 +2751,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 if (_profileEditMode)
                 {
                     DrawProfileAboutMe(renderProfile, accent, canEdit: true);
-                    _editProfileUi.DrawEmbedded();
+                    _editProfileUi.DrawEmbedded(renderProfile);
                 }
                 else
                 {
@@ -3226,6 +3228,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             : _apiController.OwnAlias ?? string.Empty;
         _heroEdit.EditingDisplayName = false;
         _heroEdit.EditingHandle = false;
+        _heroEdit.AddingTag = false;
+        _heroEdit.NewTagBuffer = string.Empty;
+        _heroEdit.TagInputFocusPending = false;
         _heroEdit.Feedback = null;
     }
 
@@ -3248,13 +3253,66 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             Links = patch.Links ?? _profilePatch.Links,
             PublicProfile = patch.PublicProfile ?? _profilePatch.PublicProfile,
         };
+        PruneNoOpProfilePatch();
     }
+
+    /// <summary>Complete-value profile fields must not keep the draft alive
+    /// when the user returns them to the committed server state.</summary>
+    private void PruneNoOpProfilePatch()
+    {
+        if (_profilePatch is not { } patch) return;
+        var profile = _spheneProfileManager.GetSpheneProfile(new UserData(_apiController.UID));
+        static bool TextSame(string? a, string? b) => string.Equals(a ?? string.Empty, b ?? string.Empty, StringComparison.Ordinal);
+        static bool LinksSame(List<UserProfileLinkDto>? a, List<UserProfileLinkDto>? b)
+            => a == null ? b == null : b != null && a.SequenceEqual(b);
+        var committedDescription = string.Equals(profile.Description, SpheneProfileManager.NoDescriptionPlaceholder, StringComparison.Ordinal)
+            ? string.Empty : profile.Description;
+        var pruned = patch with
+        {
+            IsNSFW = patch.IsNSFW == profile.IsNSFW ? null : patch.IsNSFW,
+            ProfilePictureBase64 = patch.ProfilePictureBase64 != null && TextSame(patch.ProfilePictureBase64, profile.Base64ProfilePicture) ? null : patch.ProfilePictureBase64,
+            Description = patch.Description != null && TextSame(patch.Description, committedDescription) ? null : patch.Description,
+            StatusMessage = patch.StatusMessage != null && TextSame(patch.StatusMessage, profile.StatusMessage) ? null : patch.StatusMessage,
+            Tags = patch.Tags != null && TextSame(patch.Tags, profile.Tags) ? null : patch.Tags,
+            BannerImageBase64 = patch.BannerImageBase64 != null && TextSame(patch.BannerImageBase64, profile.Base64BannerImage) ? null : patch.BannerImageBase64,
+            Theme = patch.Theme != null && TextSame(patch.Theme, profile.Theme) ? null : patch.Theme,
+            Visibility = patch.Visibility == profile.Visibility ? null : patch.Visibility,
+            RowImageBase64 = patch.RowImageBase64 != null && TextSame(patch.RowImageBase64, profile.Base64RowImage) ? null : patch.RowImageBase64,
+            Links = patch.Links != null && LinksSame(patch.Links, profile.Links) ? null : patch.Links,
+            PublicProfile = patch.PublicProfile == profile.PublicProfile ? null : patch.PublicProfile,
+        };
+        _profilePatch = ProfilePatchEmpty(pruned) ? null : pruned;
+    }
+
+    private static bool ProfilePatchEmpty(UserProfileDto patch)
+        => patch.IsNSFW == null
+            && patch.ProfilePictureBase64 == null
+            && patch.Description == null
+            && patch.StatusMessage == null
+            && patch.Tags == null
+            && patch.BannerImageBase64 == null
+            && patch.Theme == null
+            && patch.Visibility == null
+            && patch.RowImageBase64 == null
+            && patch.Links == null
+            && patch.PublicProfile == null;
 
     private bool ProfileDraftDirty()
         => _profilePatch != null || _profileNameSet || _profileAliasSet;
 
-    /// <summary>Drops every staged profile change without saving.</summary>
+    /// <summary>Drops every staged profile change without saving and puts the
+    /// visible edit buffers back onto the committed server state.</summary>
     private void ResetProfileEdits()
+    {
+        ClearProfileDraftState();
+        SeedHeroEditBuffers(_spheneProfileManager.GetSpheneProfile(
+            new UserData(_apiController.UID)));
+        _editProfileUi.ResetDraftState();
+    }
+
+    /// <summary>Clears only the draft itself. Apply uses this after publishing;
+    /// the edit buffers then already contain the values that were just sent.</summary>
+    private void ClearProfileDraftState()
     {
         _profilePatch = null;
         _profileNameSet = false;
@@ -3269,8 +3327,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private IReadOnlyList<string> ProfileDraftToastDetails()
     {
-        if (!_profileNameSet && !_profileAliasSet) return [];
-        var details = new List<string>(2);
+        var details = new List<string>(3);
         if (_profileNameSet)
         {
             details.Add(string.IsNullOrWhiteSpace(_profileName)
@@ -3281,7 +3338,43 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             details.Add($"Handle will change to \"@{_profileAlias}\".");
         }
+        var privacyChanges = StagedPrivacyChangeCount();
+        if (privacyChanges > 0)
+        {
+            details.Add(privacyChanges == 1
+                ? "1 privacy setting changed."
+                : $"{privacyChanges} privacy settings changed.");
+        }
         return details;
+    }
+
+    private int StagedPrivacyChangeCount()
+    {
+        if (_profilePatch is not { } patch) return 0;
+        var profile = _spheneProfileManager.GetSpheneProfile(new UserData(_apiController.UID));
+        var count = 0;
+        if (patch.Visibility is int visibility)
+        {
+            count += CountSetBits(visibility ^ profile.Visibility);
+        }
+        if (patch.PublicProfile is bool publicProfile
+            && publicProfile != profile.PublicProfile)
+        {
+            count++;
+        }
+        return count;
+    }
+
+    private static int CountSetBits(int value)
+    {
+        var bits = unchecked((uint)value);
+        var count = 0;
+        while (bits != 0)
+        {
+            bits &= bits - 1;
+            count++;
+        }
+        return count;
     }
 
     /// <summary>Commits the staged profile edits: alias rename and display
@@ -3316,7 +3409,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             {
                 await _apiController.UserSetProfile(_profilePatch).ConfigureAwait(false);
             }
-            ResetProfileEdits();
+            ClearProfileDraftState();
         }
         catch (Exception ex)
         {
@@ -10785,6 +10878,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _communityEditSessionGid = communityGid;
             _communityEditSessionGroup = group.Group;
         }
+        _communityEditSession.PruneNoOps(community, group.Group.Alias);
         var effectiveCommunity = _communityEditSession.Effective(community);
         var effectiveGroup = _communityEditSession.Alias is { } stagedAlias
             && !string.Equals(stagedAlias, group.Group.Alias, StringComparison.Ordinal)

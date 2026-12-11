@@ -21,27 +21,23 @@ namespace Sphene.UI.Panels;
 public class EditProfileUi
 {
     private readonly ApiController _apiController;
-    private readonly SpheneProfileManager _spheneProfileManager;
     private readonly List<SyncshellCommunityView.CommunityLinkDraft> _linksBuffer = [];
-    private int _profileVisibility;
-    private bool _publicProfile;
     private bool _linksSeeded;
 
     /// <summary>When set, profile patches route here instead of
     /// <c>UserSetProfile</c> - the host stages them for a later apply.</summary>
     public Action<UserProfileDto>? CommitOverride { get; set; }
 
-    public EditProfileUi(ApiController apiController, SpheneProfileManager spheneProfileManager)
+    public EditProfileUi(ApiController apiController)
     {
         _apiController = apiController;
-        _spheneProfileManager = spheneProfileManager;
     }
 
-    /// <summary>Renders the profile options inside the hub; the host provides the scroll area.</summary>
-    internal void DrawEmbedded()
+    /// <summary>Renders the profile options inside the hub. The host passes the
+    /// effective profile (committed server state overlaid with the staged draft)
+    /// so toggle positions always preview the pending state.</summary>
+    internal void DrawEmbedded(SpheneProfileData profile)
     {
-        var profile = _spheneProfileManager.GetSpheneProfile(new UserData(_apiController.UID));
-
         if (profile.IsFlagged)
         {
             SpheneUI.Layout.Callout(profile.Description, FontAwesomeIcon.ExclamationTriangle,
@@ -49,15 +45,20 @@ public class EditProfileUi
             return;
         }
 
-        _profileVisibility = profile.Visibility;
-        _publicProfile = profile.PublicProfile;
         if (!_linksSeeded)
         {
             SeedLinks(profile);
         }
         DrawProfileRules();
         DrawLinksCard();
-        DrawPrivacyCard();
+        DrawPrivacyCard(profile);
+    }
+
+    /// <summary>Drops editor-local copies after the host discards the staged
+    /// profile draft so the next frame reseeds from the committed profile.</summary>
+    internal void ResetDraftState()
+    {
+        _linksSeeded = false;
     }
 
     private void SeedLinks(SpheneProfileData profile)
@@ -101,12 +102,16 @@ public class EditProfileUi
                             {
                                 link.Label = selected.Label;
                             }
+                            CommitLinks();
                         }, preset, preferredWidth: 140f * scale);
                     ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
                     var labelW = MathF.Max(140f * scale,
                         SpheneUI.Controls.BoundedAvailX() - iconW - SpheneUI.Spacing.X4.Scaled);
-                    _ = SpheneUI.Controls.InputTextWithHint("##label", "Label...", ref link.Label, 60,
-                        trailingWidth: iconW, preferredWidth: labelW);
+                    if (SpheneUI.Controls.InputTextWithHint("##label", "Label...", ref link.Label, 60,
+                            trailingWidth: iconW, preferredWidth: labelW))
+                    {
+                        CommitLinks();
+                    }
                     ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
                     if (SpheneUI.Icons.Button(FontAwesomeIcon.Trash))
                     {
@@ -157,7 +162,7 @@ public class EditProfileUi
         }
     }
 
-    private void DrawPrivacyCard()
+    private void DrawPrivacyCard(SpheneProfileData profile)
     {
         SpheneUI.Layout.HeadedRowGroup("Privacy", () =>
         {
@@ -165,19 +170,19 @@ public class EditProfileUi
             // toggle stays hidden rather than writing a flag nothing reads.
             if (_apiController.ServerInfo.PublicProfilesEnabled)
             {
-                PublicProfileToggle();
+                PublicProfileToggle(profile.PublicProfile);
                 SpheneUI.GroupState.RowEnd();
                 SpheneUI.Rows.Note(
                     "Signed-in Sphene users can find this profile in the Community Hub and follow it. The section switches below still apply to what they see.");
             }
-            VisibilityToggle(ProfileVisibility.HideProfilePicture, "Show profile picture");
-            VisibilityToggle(ProfileVisibility.HideBanner, "Show banner");
-            VisibilityToggle(ProfileVisibility.HideDescription, "Show description");
-            VisibilityToggle(ProfileVisibility.HideStatusMessage, "Show status message");
-            VisibilityToggle(ProfileVisibility.HideTags, "Show tags");
-            VisibilityToggle(ProfileVisibility.HideGallery, "Show gallery");
-            VisibilityToggle(ProfileVisibility.HideBlog, "Show Chronicles");
-            VisibilityToggle(ProfileVisibility.HideLinks, "Show links");
+            VisibilityToggle(profile.Visibility, ProfileVisibility.HideProfilePicture, "Show profile picture");
+            VisibilityToggle(profile.Visibility, ProfileVisibility.HideBanner, "Show banner");
+            VisibilityToggle(profile.Visibility, ProfileVisibility.HideDescription, "Show description");
+            VisibilityToggle(profile.Visibility, ProfileVisibility.HideStatusMessage, "Show status message");
+            VisibilityToggle(profile.Visibility, ProfileVisibility.HideTags, "Show tags");
+            VisibilityToggle(profile.Visibility, ProfileVisibility.HideGallery, "Show gallery");
+            VisibilityToggle(profile.Visibility, ProfileVisibility.HideBlog, "Show Chronicles");
+            VisibilityToggle(profile.Visibility, ProfileVisibility.HideLinks, "Show links");
             SpheneUI.GroupState.RowEnd();
             SpheneUI.Rows.Note(
                 "Hidden sections are stripped server-side before your profile is sent to paired users.");
@@ -189,12 +194,11 @@ public class EditProfileUi
 
     /// <summary>Opt-in Community Hub visibility - a dedicated flag, separate
     /// from the field mask below. Stages through the same draft pipeline.</summary>
-    private void PublicProfileToggle()
+    private void PublicProfileToggle(bool currentPublicProfile)
     {
-        var show = _publicProfile;
+        var show = currentPublicProfile;
         if (SpheneUI.Controls.Toggle("Show profile in Community Hub", ref show))
         {
-            _publicProfile = show;
             var dto = new UserProfileDto(new UserData(_apiController.UID),
                 Disabled: false, IsNSFW: null, ProfilePictureBase64: null,
                 Description: null, PublicProfile: show);
@@ -209,17 +213,17 @@ public class EditProfileUi
         }
     }
 
-    private void VisibilityToggle(ProfileVisibility flag, string label)
+    private void VisibilityToggle(int currentVisibility, ProfileVisibility flag, string label)
     {
-        var show = !((ProfileVisibility)_profileVisibility).HasFlag(flag);
+        var show = !((ProfileVisibility)currentVisibility).HasFlag(flag);
         if (SpheneUI.Controls.Toggle(label, ref show))
         {
-            _profileVisibility = show
-                ? _profileVisibility & ~(int)flag
-                : _profileVisibility | (int)flag;
+            var visibility = show
+                ? currentVisibility & ~(int)flag
+                : currentVisibility | (int)flag;
             var dto = new UserProfileDto(new UserData(_apiController.UID),
                 Disabled: false, IsNSFW: null, ProfilePictureBase64: null, Description: null,
-                Visibility: _profileVisibility);
+                Visibility: visibility);
             if (CommitOverride != null)
             {
                 CommitOverride(dto);

@@ -73,6 +73,45 @@ internal sealed class CommunityEditSession
     /// <summary>Stages a hero alias rename; committed via <c>GroupSetAlias</c>.</summary>
     public void StageAlias(string alias) => _alias = alias;
 
+
+    /// <summary>Drops staged edits whose effective result is again identical
+    /// to the committed community, so reverting every change hides the toast.</summary>
+    public void PruneNoOps(SyncshellCommunityDto committed, string? committedAlias)
+    {
+        if (_patch != null && EditableSame(Effective(committed), committed))
+        {
+            _patch = null;
+        }
+        if (_alias != null && string.Equals(_alias, committedAlias ?? string.Empty, StringComparison.Ordinal))
+        {
+            _alias = null;
+        }
+    }
+
+    private static bool EditableSame(SyncshellCommunityDto a, SyncshellCommunityDto b)
+        => ProfileSame(a.Profile, b.Profile)
+            && string.Equals(a.RulesText ?? string.Empty, b.RulesText ?? string.Empty, StringComparison.Ordinal)
+            && Seq(a.Links, b.Links)
+            && Seq(a.VisibleSections, b.VisibleSections)
+            && a.IsListedPublicly == b.IsListedPublicly
+            && Seq(a.OverviewWidgets, b.OverviewWidgets);
+
+    private static bool ProfileSame(SyncshellProfileDto a, SyncshellProfileDto b)
+        => string.Equals(a.Tagline ?? string.Empty, b.Tagline ?? string.Empty, StringComparison.Ordinal)
+            && string.Equals(a.Description ?? string.Empty, b.Description ?? string.Empty, StringComparison.Ordinal)
+            && string.Equals(a.BannerImageBase64 ?? string.Empty, b.BannerImageBase64 ?? string.Empty, StringComparison.Ordinal)
+            && string.Equals(a.BannerMediaHash ?? string.Empty, b.BannerMediaHash ?? string.Empty, StringComparison.Ordinal)
+            && string.Equals(a.AvatarImageBase64 ?? string.Empty, b.AvatarImageBase64 ?? string.Empty, StringComparison.Ordinal)
+            && string.Equals(a.AvatarMediaHash ?? string.Empty, b.AvatarMediaHash ?? string.Empty, StringComparison.Ordinal)
+            && string.Equals(a.AccentColor ?? string.Empty, b.AccentColor ?? string.Empty, StringComparison.Ordinal)
+            && Seq(a.Sections, b.Sections)
+            && a.IsEnabled == b.IsEnabled
+            && a.ShowOnJoin == b.ShowOnJoin
+            && a.ShowOnAreaBoundJoin == b.ShowOnAreaBoundJoin;
+
+    private static bool Seq<T>(List<T>? a, List<T>? b)
+        => a == null ? b == null : b != null && a.SequenceEqual(b);
+
     /// <summary>Drops every staged change without saving.</summary>
     public void Reset()
     {

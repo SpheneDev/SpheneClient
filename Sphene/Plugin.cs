@@ -757,7 +757,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<PhotoStudioUi>();
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<PhotoStudioUi>());
             collection.AddScoped<EditProfileUi>((s) => new EditProfileUi(
-                s.GetRequiredService<ApiController>(), s.GetRequiredService<SpheneProfileManager>()));
+                s.GetRequiredService<ApiController>()));
             collection.AddScoped<WindowMediatorSubscriberBase, PopupHandler>();
             collection.AddScoped<IPopupHandler, BanUserPopupHandler>();
             collection.AddScoped<IPopupHandler, CensusPopupHandler>();

@@ -174,6 +174,7 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
             // Public previews (no group context) get the venue-style action
             // tiles under the hero · join CTA reads the effective join policy
             // the server resolved (InvitesEnabled=false already folds Closed).
+            _editSession.PruneNoOps(_community, _group?.Group.Alias);
             var effectiveCommunity = _editSession.Effective(_community);
             var effectiveGroup = _editSession.Alias is { } stagedAlias && _group != null
                 && !string.Equals(stagedAlias, _group.Group.Alias, StringComparison.Ordinal)
