@@ -699,12 +699,32 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
+    private const float HeaderActionButtonSize = 34f;
+    private const float HeaderActionsOuterMargin = 8f;
+    private const float HeaderUtilityActionGap = 4f;
+    private const float HeaderControlActionGap = 2f;
+    private const float HeaderActionGroupPaddingX = 4f;
+    private const float HeaderActionGroupPaddingY = 2f;
+    private const float HeaderActionGroupGap = 8f;
+
     private static float CollapsedStripHeight => SpheneUI.Density.Current switch
     {
         SpheneUI.DensityProfile.Compact => 44f,
         SpheneUI.DensityProfile.Comfortable => 58f,
         _ => 52f,
     } * SpheneUI.Scale;
+
+    private static float HeaderActionsLeftEdge(float bandMaxX, float scale)
+    {
+        var btnSize = HeaderActionButtonSize * scale;
+        var controlGap = HeaderControlActionGap * scale;
+        var utilityGap = HeaderUtilityActionGap * scale;
+        var paddingX = HeaderActionGroupPaddingX * scale;
+        var controlPlateWidth = btnSize * 3f + controlGap * 2f + paddingX * 2f;
+        var utilityPlateWidth = btnSize * 4f + utilityGap * 3f + paddingX * 2f;
+        return bandMaxX - HeaderActionsOuterMargin * scale + paddingX
+            - controlPlateWidth - HeaderActionGroupGap * scale - utilityPlateWidth;
+    }
 
     private string AvatarKey => $"sphenehub:avatar:{_apiController.UID}";
     private string BannerKey => $"sphenehub:banner:{_apiController.UID}";
@@ -2036,12 +2056,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         // segment · the sidebar owns that part of the header · and the nav
         // cluster sits right behind it at the content edge. Bell/burger
         // mirror it on the right · one row, one height.
-        var btnSize = 34f * scale;
+        var btnSize = HeaderActionButtonSize * scale;
         var btnY = bandMin.Y + (bandHeight - btnSize) * 0.5f;
-        var bellX = bandMax.X - 8f * scale - btnSize * 4f - 8f * scale * 3f;
+        var actionsLeftX = HeaderActionsLeftEdge(bandMax.X, scale);
         DrawHeaderProfileCard(bandMin, bandHeight, railRightX, profile, accent);
         DrawHeaderNavCluster(new Vector2(railRightX + 12f * scale, btnY),
-            btnSize, bellX);
+            btnSize, actionsLeftX);
         DrawHeaderActionsZone(bandMin, bandHeight, bandMax);
     }
 
@@ -2168,21 +2188,45 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return clicked;
     }
 
+    private static void DrawHeaderActionPlate(ImDrawListPtr drawList, Vector2 plateMin, Vector2 plateMax, float scale)
+    {
+        drawList.AddRectFilled(plateMin, plateMax,
+            SpheneUI.ColorUtils.ToU32(new Vector4(0f, 0f, 0f, 0.45f)), 8f * scale);
+        drawList.AddRect(plateMin, plateMax,
+            SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.12f)), 8f * scale);
+    }
+
     private void DrawHeaderActionsZone(Vector2 bandMin, float bandHeight, Vector2 bandMax)
     {
         var scale = SpheneUI.Scale;
-        var btnSize = 34f * scale;
-        var gap = 8f * scale;
+        var btnSize = HeaderActionButtonSize * scale;
+        var outerMargin = HeaderActionsOuterMargin * scale;
+        var utilityGap = HeaderUtilityActionGap * scale;
+        var controlGap = HeaderControlActionGap * scale;
+        var groupPaddingX = HeaderActionGroupPaddingX * scale;
+        var groupPaddingY = HeaderActionGroupPaddingY * scale;
+        var groupGap = HeaderActionGroupGap * scale;
         // Window controls live on the far right · fold, then close, matching
         // the order the chrome title bar used.
-        var closeX = bandMax.X - gap - btnSize;
-        var foldX = closeX - gap - btnSize;
-        var burgerX = foldX - gap - btnSize;
-        var bellX = burgerX - gap - btnSize;
-        var spheneX = bellX - gap - btnSize;
-        var kofiX = spheneX - gap - btnSize;
-        var discordX = kofiX - gap - btnSize;
+        var closeX = bandMax.X - outerMargin - btnSize;
+        var foldX = closeX - controlGap - btnSize;
+        var burgerX = foldX - controlGap - btnSize;
         var btnY = bandMin.Y + (bandHeight - btnSize) * 0.5f;
+
+        var controlPlateMin = new Vector2(burgerX - groupPaddingX, btnY - groupPaddingY);
+        var controlPlateMax = new Vector2(closeX + btnSize + groupPaddingX,
+            btnY + btnSize + groupPaddingY);
+        var utilityPlateMaxX = controlPlateMin.X - groupGap;
+        var bellX = utilityPlateMaxX - groupPaddingX - btnSize;
+        var spheneX = bellX - utilityGap - btnSize;
+        var kofiX = spheneX - utilityGap - btnSize;
+        var discordX = kofiX - utilityGap - btnSize;
+        var utilityPlateMin = new Vector2(discordX - groupPaddingX, btnY - groupPaddingY);
+        var utilityPlateMax = new Vector2(utilityPlateMaxX, btnY + btnSize + groupPaddingY);
+
+        var headerDl = ImGui.GetWindowDrawList();
+        DrawHeaderActionPlate(headerDl, utilityPlateMin, utilityPlateMax, scale);
+        DrawHeaderActionPlate(headerDl, controlPlateMin, controlPlateMax, scale);
 
         ImGui.SetCursorScreenPos(new Vector2(discordX, btnY));
         if (SpheneBrandIcons.IconButton(SpheneBrandIcons.Brand.Discord, "hub-discord",
@@ -2337,7 +2381,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Chrome.ToggleFold(WindowName);
         }
 
-        var btnSize = 34f * scale;
+        var btnSize = HeaderActionButtonSize * scale;
         var btnY = windowPos.Y + (bandH - btnSize) * 0.5f;
         var gap = 8f * scale;
         var closeX = bandMax.X - gap - btnSize;
@@ -2349,10 +2393,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var plateMin = new Vector2(foldX - gap * 0.5f, btnY - gap * 0.4f);
         var plateMax = new Vector2(closeX + btnSize + gap * 0.5f,
             btnY + btnSize + gap * 0.4f);
-        drawList.AddRectFilled(plateMin, plateMax,
-            SpheneUI.ColorUtils.ToU32(new Vector4(0f, 0f, 0f, 0.45f)), 8f * scale);
-        drawList.AddRect(plateMin, plateMax,
-            SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.12f)), 8f * scale);
+        DrawHeaderActionPlate(drawList, plateMin, plateMax, scale);
 
         ImGui.SetCursorScreenPos(new Vector2(foldX, btnY));
         if (SpheneUI.Icons.Button(
