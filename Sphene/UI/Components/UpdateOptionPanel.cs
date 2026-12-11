@@ -84,7 +84,8 @@ public static class UpdateOptionPanel
         HubOnlyWindows,
         HubSettingsMenu,
         SyncshellHubTabs,
-        SupportReportHubPage
+        SupportReportHubPage,
+        HubHomeDashboard
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -151,6 +152,7 @@ public static class UpdateOptionPanel
         new("v.1.1.54", [Link.HubDebugSection, Link.HubOnlyWindows]),
         new("v.1.1.55", [Link.HubSettingsMenu]),
         new("v.1.1.56", [Link.SyncshellHubTabs, Link.SupportReportHubPage]),
+        new("v.1.1.57", [Link.HubHomeDashboard]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -226,7 +228,8 @@ public static class UpdateOptionPanel
         [Link.HubOnlyWindows] = "Hub: Settings, Character Data, Data Analysis, Mod Sharing & Status Debug now open inside the Hub",
         [Link.HubSettingsMenu] = "Hub: title bar gear opens a settings flyout anchored under the button",
         [Link.SyncshellHubTabs] = "Syncshells: overview split into Your Syncshells, Discover and Following tabs",
-        [Link.SupportReportHubPage] = "Support: report form is now a Hub page with a 3-step summary and collapsible details"
+        [Link.SupportReportHubPage] = "Support: report form is now a Hub page with a 3-step summary and collapsible details",
+        [Link.HubHomeDashboard] = "Home: consolidated dashboard - overview rows plus discover card sit beside the feed"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -615,6 +618,11 @@ public static class UpdateOptionPanel
         {
             SpheneUI.Text.Wrapped("Sending a support or crash report now opens a dedicated Sphene Hub page instead of a floating dialog. It explains in three short steps what gets collected, how redaction works and which reference you receive - the exact payload and privacy details sit behind a single 'What exactly is included' expander.");
             SpheneUI.Controls.HelpText("Reach it from the bug button in the Hub footer or when a crash prompt offers a report; Cancel or Done returns to the page you came from.");
+        },
+        [Link.HubHomeDashboard] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("The Sphene Hub home page no longer repeats the same figures twice: the four quick-nav tiles under the banner are gone and the Overview card now carries friends online, joined syncshells, pending items and news as clickable rows.");
+            SpheneUI.Controls.HelpText("On the right next to the community feed sits the new Discover card - a compact list of communities you have not joined, with a direct link to the Syncshells Discover tab.");
         }
     };
 

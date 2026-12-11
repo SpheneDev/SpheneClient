@@ -3647,12 +3647,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.RegisterPageHelp("home", HomeHelpContent);
         DrawHomeHero(profile, accent);
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.CardGap);
-        DrawHomeQuickNav();
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.CardGap);
 
-        // two-column dashboard · feed on the left, a stacked side rail on
-        // the right. A single table row gives both columns their own
-        // content width + independent auto-height.
+        // two-column dashboard · feed on the left, the consolidated rail on
+        // the right: the stat summary (absorbing the old quick-nav tiles) on
+        // top of the compact community discover card. A single table row
+        // gives both columns their own content width + independent height.
         using (var cols = SpheneUI.Layout.BeginCardColumns("##home-cols", 2))
         {
             if (cols.Success)
@@ -3664,78 +3663,17 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 DrawHomeFeedCard(accent);
                 ImGui.TableSetColumnIndex(1);
                 DrawHomeGlanceCard(accent);
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.CardGap);
+                DrawHomeDiscoverCard(accent);
             }
         }
-
-        // The discover strip emits its own leading gap when it renders - a
-        // page that ends on spacing has a phantom scroll range worth exactly
-        // that gap.
-        DrawHomeDiscoverStrip(accent);
     }
 
     /// <summary>
-    /// Quick-nav tiles under the hero · the dashboard's jump-off points into
-    /// the community-facing sections, each with a live count line.
-    /// </summary>
-    private void DrawHomeQuickNav()
-    {
-        var online = 0;
-        foreach (var p in _pairManager.DirectPairs)
-        {
-            if (p.IsOnline) online++;
-        }
-        var shells = _pairManager.GroupPairs.Keys.Count;
-
-        // News tile status · an undismissed update push outranks the
-        // announcement count; both collapse into one line when pending.
-        _announcements.EnsureRequested();
-        var announcements = _announcements.Items;
-        var updatePending = false;
-        foreach (var inboxItem in _notificationInbox.GetItems())
-        {
-            if (inboxItem.Kind == InboxKind.Update)
-            {
-                updatePending = true;
-                break;
-            }
-        }
-        var newsSub = updatePending && announcements.Count > 0
-            ? $"Update + {announcements.Count} announcements"
-            : updatePending
-                ? "Update available"
-                : announcements.Count > 0
-                    ? $"{announcements.Count} announcements"
-                    : _announcements.IsLoading
-                        ? "Checking..."
-                        : _apiController.IsConnected ? "All caught up" : "Offline";
-
-        (FontAwesomeIcon Icon, Vector4 Tint, string Title, string Sub,
-            SpheneHubPage Page)[] tiles =
-            [
-                (FontAwesomeIcon.Users, SpheneUI.Palette.SpheneViolet,
-                    "Syncshells", $"{shells} joined", SpheneHubPage.Syncshells),
-                (FontAwesomeIcon.UserFriends, SpheneUI.Palette.CrystalBlue,
-                    "Friends", $"{online} online", SpheneHubPage.Friends),
-                (FontAwesomeIcon.Newspaper, SpheneUI.Palette.SpheneMagenta,
-                    "Community", "Discover", SpheneHubPage.Community),
-                (FontAwesomeIcon.Bullhorn,
-                    updatePending ? SpheneUI.Palette.NetworkActive : SpheneUI.Palette.SpheneGold,
-                    "News & Updates", newsSub, SpheneHubPage.News),
-            ];
-        SpheneUI.Layout.CardGrid(tiles, 170f * SpheneUI.Scale, (tile, _) =>
-        {
-            if (SpheneUI.Layout.FeatureTile($"qnav-{tile.Title}", tile.Icon, tile.Tint,
-                    tile.Title, tile.Sub))
-            {
-                SetPage(tile.Page);
-            }
-        }, maxCols: 4);
-    }
-
-    /// <summary>
-    /// Compact "Overview" stat row for the home side rail - online
-    /// friends, joined shells and pending items as clickable figures that
-    /// deep-link to their pages.
+    /// Consolidated "Overview" card for the home side rail - online friends,
+    /// joined shells, pending items and the news status as clickable rows
+    /// that deep-link to their pages (replaces the quick-nav tiles, which
+    /// repeated the same figures).
     /// </summary>
     private void DrawHomeGlanceCard(Vector4 accent)
     {
@@ -3747,36 +3685,57 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var shells = _pairManager.GroupPairs.Keys.Count;
         var pending = NotificationInbox.PendingCount(_notificationInbox, _pairManager);
 
+        _announcements.EnsureRequested();
+        var announcements = _announcements.Items;
+        var updatePending = false;
+        foreach (var inboxItem in _notificationInbox.GetItems())
+        {
+            if (inboxItem.Kind == InboxKind.Update)
+            {
+                updatePending = true;
+                break;
+            }
+        }
+        var newsValue = updatePending
+            ? "Update!"
+            : _announcements.IsLoading
+                ? "..."
+                : _apiController.IsConnected ? announcements.Count.ToString() : "-";
+        var newsTint = updatePending ? SpheneUI.Palette.NetworkActive : SpheneUI.Palette.SpheneGold;
+
         SpheneUI.Layout.SectionCard(() =>
         {
-            var w = ImGui.GetContentRegionAvail().X / 3f;
-            DrawGlanceStat("online", online.ToString(), w,
-                FontAwesomeIcon.UserFriends, SpheneUI.Palette.SpheneViolet,
+            DrawGlanceRow("friends", FontAwesomeIcon.UserFriends,
+                SpheneUI.Palette.SpheneViolet, "Friends online", online.ToString(),
                 () => SetPage(SpheneHubPage.Friends));
-            ImGui.SameLine(0f, 0f);
-            DrawGlanceStat("syncshells", shells.ToString(), w,
-                FontAwesomeIcon.Users, SpheneUI.Palette.CrystalBlue,
+            DrawGlanceRow("syncshells", FontAwesomeIcon.Users,
+                SpheneUI.Palette.CrystalBlue, "Syncshells", shells.ToString(),
                 () => SetPage(SpheneHubPage.Syncshells));
-            ImGui.SameLine(0f, 0f);
-            DrawGlanceStat("pending", pending.ToString(), w,
-                FontAwesomeIcon.Clock, SpheneUI.Palette.NetworkWarning,
+            DrawGlanceRow("pending", FontAwesomeIcon.Clock,
+                SpheneUI.Palette.NetworkWarning, "Pending", pending.ToString(),
                 () => SpheneUI.Popups.ToggleFlyout("hub-inbox"));
+            DrawGlanceRow("news", FontAwesomeIcon.Bullhorn, newsTint,
+                "News & Updates", newsValue, () => SetPage(SpheneHubPage.News));
 
         }, title: "Overview", icon: FontAwesomeIcon.ChartBar, accentColor: accent);
-        // No trailing gap - the column's last card must end on its edge or a
-        // tall side column leaks phantom page scroll below the table row.
     }
 
-    private static void DrawGlanceStat(string label, string value, float w,
-        FontAwesomeIcon icon, Vector4 tint, Action onClick)
+    /// <summary>Single stat row inside the Overview card - tinted icon plate,
+    /// muted label, right-aligned value, whole row clickable.</summary>
+    private static void DrawGlanceRow(string key, FontAwesomeIcon icon, Vector4 tint,
+        string label, string value, Action onClick)
     {
         var scale = SpheneUI.Scale;
-        var min = ImGui.GetCursorScreenPos();
-        var plate = 30f * scale;
-        var statH = plate + ImGui.GetTextLineHeight() + 3f * scale;
-        ImGui.Dummy(new Vector2(w, statH));
+        var w = ImGui.GetContentRegionAvail().X;
+        var plate = 24f * scale;
+        var rowH = plate + 6f * scale;
+        ImGui.PushID("home-glance-" + key);
+        var clicked = ImGui.InvisibleButton("##row", new Vector2(w, rowH));
         var hovered = ImGui.IsItemHovered();
-        if (ImGui.IsItemClicked(ImGuiMouseButton.Left))
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        ImGui.PopID();
+        if (clicked)
         {
             onClick();
         }
@@ -3785,15 +3744,25 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
         }
         var dl = ImGui.GetWindowDrawList();
-        SpheneUI.Layout.SlotIcon(dl, min, plate, icon,
-            SpheneUI.ColorUtils.WithAlpha(tint, hovered ? 1f : 0.75f));
+        if (hovered)
+        {
+            dl.AddRectFilled(min, max, SpheneUI.ColorUtils.ToU32(
+                SpheneUI.ColorUtils.WithAlpha(tint, 0.08f)), SpheneUI.Metrics.ButtonRadius);
+        }
+        var cy = min.Y + rowH * 0.5f;
+        SpheneUI.Layout.SlotIcon(dl, new Vector2(min.X, cy - plate * 0.5f), plate,
+            icon, SpheneUI.ColorUtils.WithAlpha(tint, hovered ? 1f : 0.8f));
         var textX = min.X + plate + SpheneUI.Spacing.Row.Scaled;
-        var valueY = min.Y + (plate - ImGui.GetTextLineHeight()) * 0.5f;
-        dl.AddText(new Vector2(textX, valueY),
+        dl.AddText(new Vector2(textX, cy - ImGui.GetTextLineHeight() * 0.5f),
+            SpheneUI.ColorUtils.ToU32(
+                hovered ? SpheneUI.Colors.TextPrimary : SpheneUI.Colors.TextMuted), label);
+        var valueW = ImGui.CalcTextSize(value).X;
+        dl.AddText(new Vector2(max.X - valueW, cy - ImGui.GetTextLineHeight() * 0.5f),
             SpheneUI.ColorUtils.ToU32(
                 hovered ? tint : SpheneUI.Colors.TextPrimary), value);
-        dl.AddText(new Vector2(min.X, min.Y + plate + 3f * scale),
-            SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted), label);
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("home-glance-" + key, "clickable");
+#endif
     }
 
     /// <summary>
@@ -3982,11 +3951,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Discover strip on the home dashboard: up to four publicly listed
-    /// shells the user has not joined, as compact cover cards. Click opens
-    /// the public community preview.
+    /// Discover card in the home side rail: up to four publicly listed
+    /// shells the user has not joined, as compact row entries. A row opens
+    /// the public community preview; the footer link and the title action
+    /// deep-link to the Syncshells Discover tab.
     /// </summary>
-    private void DrawHomeDiscoverStrip(Vector4 accent)
+    private void DrawHomeDiscoverCard(Vector4 accent)
     {
         EnsureDirectoryLoaded();
         var entries = _discover.Entries;
@@ -4009,33 +3979,55 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             return;
         }
 
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.CardGap);
+        (FontAwesomeIcon Icon, string Tooltip, Action OnClick)?[] discoverActions =
+        [
+            (FontAwesomeIcon.ArrowRight, "Browse all communities",
+                () => NavigateTo(new HubLocation(SpheneHubPage.Syncshells, null, null,
+                    SubPage: (int)SyncshellHubSubPage.Discover)))
+        ];
         SpheneUI.Layout.SectionCard(() =>
         {
-            var scale = SpheneUI.Scale;
-            SpheneUI.Layout.CardGrid(listed, 150f * scale, (entry, _) =>
+            var rowW = ImGui.GetContentRegionAvail().X;
+            var first = true;
+            foreach (var entry in listed)
             {
+                if (!first)
+                {
+                    SpheneUI.Layout.ItemSeparator();
+                }
+                first = false;
                 var entryAccent = SyncshellCommunityView.ParseAccent(entry.AccentColor)
                     ?? SpheneUI.Palette.CrystalBlue;
-                var cellSize = new Vector2(ImGui.GetContentRegionAvail().X, 140f * scale * SpheneUI.Density.Factor);
-                if (SyncshellCard.Cover($"home-dir-{entry.GroupGID}", cellSize,
-                        () => DirectoryCover(entry),
-                        entry.EffectiveJoinPolicy == SyncshellJoinPolicy.Public ? "Join"
-                            : entry.EffectiveJoinPolicy == SyncshellJoinPolicy.ApprovalRequired ? "Apply"
-                            : "Open", SpheneUI.Palette.Success,
+                var cta = entry.EffectiveJoinPolicy == SyncshellJoinPolicy.Public ? "Join"
+                    : entry.EffectiveJoinPolicy == SyncshellJoinPolicy.ApprovalRequired ? "Apply"
+                    : "Open";
+                var ctaTint = entry.EffectiveJoinPolicy == SyncshellJoinPolicy.Public
+                    ? SpheneUI.Palette.Success
+                    : entry.EffectiveJoinPolicy == SyncshellJoinPolicy.ApprovalRequired
+                        ? SpheneUI.Palette.SpheneGold
+                        : SpheneUI.Colors.TextMuted;
+                if (SyncshellCard.Row($"home-dir-{entry.GroupGID}", rowW,
+                        DirectoryCover(entry), FontAwesomeIcon.Users, entryAccent,
                         entry.GroupAlias ?? entry.GroupGID,
-                        $"{entry.MemberCount} members", entryAccent))
+                        $"{entry.MemberCount} members", cta, ctaTint))
                 {
                     OpenPublicCommunity(entry);
                 }
-            }, maxCols: 4);
-            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-            if (SpheneUI.Controls.SegmentButton("Browse all communities",
-                    FontAwesomeIcon.Compass, accent: accent))
-            {
-                SetPage(SpheneHubPage.Syncshells);
+#if SPHENE_UI_WORKBENCH
+                WorkbenchLayoutProbeSink.ProbeCurrentItem($"home-discover-{entry.GroupGID}", "clickable");
+#endif
             }
-        }, title: "Discover", icon: FontAwesomeIcon.Compass, accentColor: accent);
+            SpheneUI.Layout.ItemSeparator();
+            if (SpheneUI.Text.Link("Browse all communities →", accent))
+            {
+                NavigateTo(new HubLocation(SpheneHubPage.Syncshells, null, null,
+                    SubPage: (int)SyncshellHubSubPage.Discover));
+            }
+#if SPHENE_UI_WORKBENCH
+            WorkbenchLayoutProbeSink.ProbeCurrentItem("home-browse-all", "clickable");
+#endif
+        }, title: "Discover", icon: FontAwesomeIcon.Compass,
+            accentColor: accent, actions: discoverActions);
     }
 
     /// <summary>
