@@ -257,7 +257,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 Icon = FontAwesomeIcon.Cog,
                 Click = (msg) =>
                 {
-                    Mediator.Publish(new UiToggleMessage(typeof(SettingsUi)));
+                    Mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.Settings));
                 },
                 IconOffset = new(2,1),
                 ShowTooltip = () =>
@@ -265,7 +265,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                     using (SpheneUI.Theme.TooltipScope())
                     {
                         ImGui.BeginTooltip();
-                        ImGui.Text("Open Network Configuration");
+                        ImGui.Text("Open Settings");
                         ImGui.EndTooltip();
                     }
                 }
@@ -366,7 +366,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             IsOpen = true;
         }
         var settingsOpen = false;
-        Mediator.Publish(new QueryWindowOpenStateMessage(typeof(SettingsUi), state => settingsOpen = state));
+        Mediator.Publish(new QueryWindowOpenStateMessage(typeof(SpheneHubUi), state => settingsOpen = state));
         if (_stickEnabled && !settingsOpen)
         {
             _stickEnabled = false;
@@ -2965,9 +2965,9 @@ public class CompactUi : WindowMediatorSubscriberBase
         ImGui.SetCursorScreenPos(new Vector2(currentX, buttonY));
         if (TitleBarGhostButton(FontAwesomeIcon.Cog, ButtonStyleKeys.Compact_Settings))
         {
-            Mediator.Publish(new UiToggleMessage(typeof(SettingsUi)));
+            Mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.Settings));
         }
-        SpheneUI.AttachTooltip("Open Network Configuration");
+        SpheneUI.AttachTooltip("Open Settings");
 
         currentX -= (buttonWidth + buttonSpacing);
 

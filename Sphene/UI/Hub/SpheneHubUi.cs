@@ -58,6 +58,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly DataAnalysisUi _dataAnalysisUi;
     private readonly ModSharingUi _modSharingUi;
     private readonly SettingsUi _settingsUi;
+    private readonly StatusDebugUi _statusDebugUi;
     private readonly CommunityMediaClientService _communityMedia;
     private readonly ISupportReportSubmitter _supportReportService;
     private bool _supportReportOpen;
@@ -337,6 +338,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DalamudUtilService dalamudUtilService, EditProfileUi editProfileUi,
         CharaDataHubUi charaDataHubUi, DataAnalysisUi dataAnalysisUi,
         ModSharingUi modSharingUi, SettingsUi settingsUi,
+        StatusDebugUi statusDebugUi,
         SpheneConfigService configService, AreaBoundSyncshellService areaBoundService,
         PlayerPerformanceConfigService playerPerformanceConfigService,
         UiSharedService uiShared,
@@ -386,6 +388,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _dataAnalysisUi = dataAnalysisUi;
         _modSharingUi = modSharingUi;
         _settingsUi = settingsUi;
+        _statusDebugUi = statusDebugUi;
         _configService = configService;
         _playerPerformanceConfigService = playerPerformanceConfigService;
         _uiShared = uiShared;
@@ -397,6 +400,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _modSharingUi.SubPageChanged += OnModSharingPageChanged;
         _charaDataHubUi.SubPageChanged += OnCharaDataPageChanged;
         _dataAnalysisUi.SubPageChanged += OnDataAnalysisPageChanged;
+        _statusDebugUi.SubPageChanged += OnStatusDebugPageChanged;
 
         IsOpen = configService.Current.ReopenSpheneHubOnStartup
             && configService.Current.SpheneHubWasOpen;
@@ -487,7 +491,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 }
                 else
                 {
-                    SetPage(page);
+                    NavigateTo(new HubLocation(page, null, null, msg.SubPage));
                 }
             }
             if (msg.EditProfile)
@@ -948,6 +952,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 case SpheneHubPage.DataAnalysis:
                     _dataAnalysisUi.DrawEmbeddedRail(pinnedCategories, pinnedCenterY);
                     break;
+                case SpheneHubPage.Debug:
+                    _statusDebugUi.DrawEmbeddedRail(pinnedCategories, pinnedCenterY);
+                    break;
                 case SpheneHubPage.Syncshells:
                     DrawSyncshellRail(pinnedCategories, pinnedCenterY);
                     break;
@@ -1099,13 +1106,20 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         if (pinBegun
             && SpheneUI.Layout.NavRailTopSlotItem("Home", FontAwesomeIcon.Home,
                 _activePage == SpheneHubPage.Home,
-                _activePage == SpheneHubPage.Syncshells ? "Syncshells" : "Back to Hub",
+                _activePage switch
+                {
+                    SpheneHubPage.Syncshells => "Syncshells",
+                    SpheneHubPage.Debug => "Back to Settings",
+                    _ => "Back to Hub",
+                },
                 FontAwesomeIcon.ChevronLeft, false, pan, accentMe,
                 helpId: "home", helpDrawer: HomeHelpContent))
         {
             if (sectionMode)
             {
-                NavigateTo(_lastHubLocation);
+                NavigateTo(_activePage == SpheneHubPage.Debug
+                    ? new HubLocation(SpheneHubPage.Settings, null, null)
+                    : _lastHubLocation);
             }
             else
             {
@@ -1113,6 +1127,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
         }
         ImGui.EndChild();
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("hub-nav-top-slot", "clickable");
+#endif
         ImGui.PopClipRect();
 
         DrawHubHeaderBand(bandMin, bandHeight, railRightX, accentMe);
@@ -1239,6 +1256,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     break;
                 case SpheneHubPage.Settings:
                     _settingsUi.DrawEmbeddedContent();
+                    break;
+                case SpheneHubPage.Debug:
+                    _statusDebugUi.DrawEmbeddedContent();
                     break;
                 case SpheneHubPage.Supporter:
                     _settingsUi.DrawEmbeddedSupporterContent();
@@ -1420,6 +1440,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneHubPage.ModSharing => (int)_modSharingUi.ActiveSubPageValue,
                 SpheneHubPage.CharacterData => (int)_charaDataHubUi.ActiveSubPageValue,
                 SpheneHubPage.DataAnalysis => (int)_dataAnalysisUi.ActiveSubPageValue,
+                SpheneHubPage.Debug => (int)_statusDebugUi.ActiveSubPageValue,
                 SpheneHubPage.Syncshells => _selectedGroupGid != null
                     ? (int)_syncshellDetailTab : (int)_syncshellSubPage,
                 SpheneHubPage.Community => _communityTab,
@@ -1495,6 +1516,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     {
         if (!embedded || _activePage != SpheneHubPage.DataAnalysis) return;
         _navBack.Add((new HubLocation(SpheneHubPage.DataAnalysis, null, null,
+            (int)previous), _contentScrollY));
+        _navForward.Clear();
+    }
+
+    /// <summary>Same fold as <see cref="OnSettingsPageChanged"/> for the debug section.</summary>
+    private void OnStatusDebugPageChanged(StatusDebugUi.StatusDebugPage previous,
+        StatusDebugUi.StatusDebugPage next, bool embedded)
+    {
+        if (!embedded || _activePage != SpheneHubPage.Debug) return;
+        _navBack.Add((new HubLocation(SpheneHubPage.Debug, null, null,
             (int)previous), _contentScrollY));
         _navForward.Clear();
     }
@@ -1736,6 +1767,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 case SpheneHubPage.DataAnalysis:
                     _dataAnalysisUi.ResetEmbeddedNavigation();
                     break;
+                case SpheneHubPage.Debug:
+                    _statusDebugUi.ResetEmbeddedNavigation();
+                    break;
                 case SpheneHubPage.Syncshells:
                     // Detail navs carry the gid; plain syncshell entries land
                     // on the list · a stale join/create form must not resurrect.
@@ -1762,6 +1796,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     break;
                 case SpheneHubPage.DataAnalysis:
                     _dataAnalysisUi.ApplySubPageQuiet((DataAnalysisUi.DataAnalysisPage)subPage);
+                    break;
+                case SpheneHubPage.Debug:
+                    _statusDebugUi.ApplySubPageQuiet((StatusDebugUi.StatusDebugPage)subPage);
                     break;
                 case SpheneHubPage.Syncshells:
                     if (target.GroupGid != null)
@@ -1796,7 +1833,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private static bool IsSectionPage(SpheneHubPage page)
         => page is SpheneHubPage.Settings or SpheneHubPage.ModSharing
-            or SpheneHubPage.CharacterData or SpheneHubPage.DataAnalysis;
+            or SpheneHubPage.CharacterData or SpheneHubPage.DataAnalysis
+            or SpheneHubPage.Debug;
 
     private static bool IsProfileFamily(SpheneHubPage page)
         => page is SpheneHubPage.Profile or SpheneHubPage.ProfileStyle;
@@ -1871,6 +1909,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _modSharingUi.SubPageChanged -= OnModSharingPageChanged;
         _charaDataHubUi.SubPageChanged -= OnCharaDataPageChanged;
         _dataAnalysisUi.SubPageChanged -= OnDataAnalysisPageChanged;
+        _statusDebugUi.SubPageChanged -= OnStatusDebugPageChanged;
         base.Dispose(disposing);
     }
 
@@ -1914,7 +1953,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         using var themeScope = SpheneUI.Theme.ContextMenuScope();
         if (ImGui.Begin((_supportReportCrashArtifact == null ? "Send Support Report" : "Send Crash Report") + "###sphene-support-report", ref open,
                 ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking
-                | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize))
+                | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize
+                | ImGuiWindowFlags.NoScrollbar))
         {
             using var bound = SpheneUI.Layout.SuppressBound();
             var crashArtifact = _supportReportCrashArtifact;
@@ -2204,7 +2244,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.12f)), 8f * scale);
     }
 
-    private int DrawHeaderNotificationButton(Vector2 pos, float btnSize)
+    private void DrawHeaderNotificationButton(Vector2 pos, float btnSize)
     {
         var scale = SpheneUI.Scale;
         var pending = NotificationInbox.PendingCount(_notificationInbox, _pairManager);
@@ -2230,7 +2270,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 _apiController, Mediator, _spheneProfileManager);
             SpheneUI.Popups.EndFlyout();
         }
-        return pending;
     }
 
     private void DrawCollapsedIdentityPlate(Vector2 plateMin, Vector2 plateMax,
@@ -2323,49 +2362,39 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             Util.OpenLink("https://sphene.online");
         }
 
-        var pending = DrawHeaderNotificationButton(new Vector2(bellX, btnY), btnSize);
+        DrawHeaderNotificationButton(new Vector2(bellX, btnY), btnSize);
 
         ImGui.SetCursorScreenPos(new Vector2(burgerX, btnY));
-        if (SpheneUI.Icons.Button(FontAwesomeIcon.Bars, btnSize, null, null, btnSize))
+        if (SpheneUI.Icons.Button(FontAwesomeIcon.Cog, btnSize, null, null, btnSize))
         {
-            ImGui.SetNextWindowPos(new Vector2(burgerX + btnSize, btnY + btnSize + 2f * scale),
-                ImGuiCond.Always, new Vector2(1f, 0f));
-            ImGui.OpenPopup("##hub-header-menu");
+            SpheneUI.Popups.ToggleFlyout("hub-settings-menu");
         }
-        SpheneUI.AttachTooltip("Menu");
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("hub-settings-button", "clickable");
+#endif
+        SpheneUI.AttachTooltip("Settings");
 
-        if (SpheneUI.Popups.BeginStyled("##hub-header-menu"))
+        // Anchored flyout like the inbox panel - it opens directly under the
+        // trigger, right edge aligned, and dismisses on outside click/focus.
+        if (SpheneUI.Popups.BeginFlyout("hub-settings-menu", 232f * scale))
         {
-            if (ImGui.MenuItem(pending > 0
-                    ? $"Pair Requests ({pending})###hub-menu-requests"
-                    : "Pair Requests###hub-menu-requests"))
-            {
-                Mediator.Publish(new OpenPairRequestsUiMessage());
-            }
-            if (ImGui.MenuItem("Edit Profile###hub-menu-profile"))
-            {
-                SetPage(SpheneHubPage.Profile);
-                _profileEditMode = true;
-                SeedHeroEditBuffers(_spheneProfileManager.GetSpheneProfile(
-                    new UserData(_apiController.UID)));
-            }
-            ImGui.Separator();
-            var reopenOnStart = _configService.Current.ReopenSpheneHubOnStartup;
-            if (ImGui.MenuItem("Reopen Hub on startup###hub-menu-reopen", string.Empty, reopenOnStart))
-            {
-                _configService.Current.ReopenSpheneHubOnStartup = !reopenOnStart;
-                _configService.Save();
-            }
-            ImGui.Separator();
-            if (ImGui.MenuItem("Settings###hub-menu-settings"))
+            var menuW = ImGui.GetContentRegionAvail().X;
+            SpheneUI.Text.SectionHeader("Settings");
+            if (SpheneUI.Controls.SegmentButton("Open Settings###hub-menu-settings",
+                    FontAwesomeIcon.Cog, size: new Vector2(menuW, 0f)))
             {
                 SetPage(SpheneHubPage.Settings);
+                SpheneUI.Popups.CloseFlyout("hub-settings-menu");
             }
-            if (ImGui.MenuItem("Pop out Settings###hub-menu-settings-popout"))
+            SpheneUI.Layout.Separator();
+            var reopenOnStart = _configService.Current.ReopenSpheneHubOnStartup;
+            if (SpheneUI.Controls.Toggle("Reopen Hub on startup###hub-menu-reopen",
+                    ref reopenOnStart, icon: FontAwesomeIcon.Redo))
             {
-                Mediator.Publish(new UiToggleMessage(typeof(SettingsUi)));
+                _configService.Current.ReopenSpheneHubOnStartup = reopenOnStart;
+                _configService.Save();
             }
-            SpheneUI.Popups.EndStyled();
+            SpheneUI.Popups.EndFlyout();
         }
 
         var folded = SpheneUI.Chrome.FoldCollapsed(WindowName);
@@ -2579,6 +2608,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             parentTarget = new HubLocation(SpheneHubPage.DataAnalysis, null, null, (int)DataAnalysisUi.DataAnalysisPage.Overview);
             currentLabel = _dataAnalysisUi.ActiveCrumbLabel;
         }
+        else if (_activePage == SpheneHubPage.Debug)
+        {
+            parentLabel = PageCrumbLabel(SpheneHubPage.Debug);
+            parentTarget = new HubLocation(SpheneHubPage.Debug, null, null, (int)StatusDebugUi.StatusDebugPage.Summary);
+            currentLabel = _statusDebugUi.ActiveCrumbLabel;
+        }
 
         SpheneUI.Chrome.CrumbPill(pillMin, maxWidth, parentLabel, currentLabel,
             parentLabel != null ? () => NavigateTo(parentTarget) : null);
@@ -2593,6 +2628,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneHubPage.DataAnalysis => "Character Data",
         SpheneHubPage.ModSharing => "Mod Sharing",
         SpheneHubPage.Settings => "Settings",
+        SpheneHubPage.Debug => "Debug",
         SpheneHubPage.Supporter => "Supporter",
         SpheneHubPage.ProfileStyle => "Style",
         SpheneHubPage.News => "News",

@@ -118,13 +118,4 @@ public static class DebugOptionBlock
         }
         SpheneUI.AttachTooltip("Opens the Acknowledgment Monitor window for monitoring acknowledgment system status and metrics.");
     }
-
-    public static void DrawOpenStatusDebugAction(UiSharedService uiShared, SpheneMediator mediator, string blockId = "OpenStatusDebug")
-    {
-        if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Bug, "Open Status Debug"))
-        {
-            mediator.Publish(new UiToggleMessage(typeof(StatusDebugUi)));
-        }
-        SpheneUI.AttachTooltip("Opens the Status Debug window for connection status monitoring and debugging.");
-    }
 }

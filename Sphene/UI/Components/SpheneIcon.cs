@@ -249,7 +249,7 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         ImGui.SameLine(0f, gap);
         if (SpheneUI.Icons.Button(FontAwesomeIcon.Cog, appH, null, null, appW))
         {
-            _mediator.Publish(new UiToggleMessage(typeof(SettingsUi)));
+            _mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.Settings));
             closeMenu = true;
         }
         SpheneUI.AttachTooltip("Settings");

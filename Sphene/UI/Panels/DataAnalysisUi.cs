@@ -312,9 +312,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The analysis nav rendered inside the Sphene Hub rail · same
-    /// items as the standalone rail plus a pop-out shortcut so the windowed
-    /// surface stays one click away.
+    /// The analysis nav rendered inside the Sphene Hub rail.
     /// </summary>
     internal void DrawEmbeddedRail(
         List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories = null,
@@ -325,13 +323,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         try
         {
             DrawNavItems(pinnedCategories, pinnedCenterY);
-            var accent = SpheneTheme.Current.AccentBlue;
-            SpheneUI.Layout.NavRailDivider(accent, accent);
-            if (SpheneUI.Layout.NavRailSegmentItem("Pop Out", FontAwesomeIcon.ExternalLinkAlt, false, accent))
-            {
-                Mediator.Publish(new UiToggleMessage(typeof(DataAnalysisUi)));
-            }
-            SpheneUI.AttachTooltip("Open Character Data Analysis in a separate window");
         }
         finally
         {

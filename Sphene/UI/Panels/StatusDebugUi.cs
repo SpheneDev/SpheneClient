@@ -17,7 +17,11 @@ using System.Numerics;
 using System.Text.Json;
 using Sphene.PlayerData.Data;
 using Sphene.SpheneConfiguration.Models;
+using Sphene.UI.Components;
 using Sphene.UI.Design;
+#if SPHENE_UI_WORKBENCH
+using Sphene.UI.Workbench.Scenes;
+#endif
 
 namespace Sphene.UI.Panels;
 
@@ -25,7 +29,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
 {
     private new readonly ILogger<StatusDebugUi> _logger;
 
-    private enum StatusDebugPage
+    internal enum StatusDebugPage
     {
         Summary = 0,
         Pairs = 1,
@@ -33,10 +37,31 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         Acknowledgments = 3,
         Diagnostics = 4,
         Logs = 5,
+        Nameplates = 6,
+        Design = 7,
     }
 
-    private StatusDebugPage _page = StatusDebugPage.Summary;
-    
+    private StatusDebugPage _standalonePage = StatusDebugPage.Summary;
+    private StatusDebugPage _embeddedPage = StatusDebugPage.Summary;
+    private bool _embeddedScope;
+    private StatusDebugPage? _lastDrawnEmbeddedPage;
+
+    private StatusDebugPage _activePage
+    {
+        get => _embeddedScope ? _embeddedPage : _standalonePage;
+        set
+        {
+            if (_embeddedScope)
+            {
+                _embeddedPage = value;
+            }
+            else
+            {
+                _standalonePage = value;
+            }
+        }
+    }
+
     private readonly PairManager _pairManager;
     private readonly ApiController _apiController;
     private readonly ConnectionHealthMonitor _healthMonitor;
@@ -44,6 +69,10 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
     private readonly SpheneConfigService _configService;
     private readonly EnhancedAcknowledgmentManager? _acknowledgmentManager;
     private readonly SessionAcknowledgmentManager? _sessionAcknowledgmentManager;
+    private readonly UiSharedService _uiShared;
+    private readonly PerformanceCollectorService _performanceCollector;
+    private readonly Services.Gifs.IGifProvider _gifProvider;
+    private API.Data.CharacterData? _lastCreatedCharacterData;
     
     private enum DebugLogLevel
     {
@@ -101,11 +130,15 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         SpheneConfigService configService,
         PerformanceCollectorService performanceCollectorService,
         ActiveMismatchTrackerService mismatchTracker,
+        Services.Gifs.IGifProvider gifProvider,
         EnhancedAcknowledgmentManager? acknowledgmentManager = null,
         SessionAcknowledgmentManager? sessionAcknowledgmentManager = null)
         : base(logger, mediator, "Sphene Status Debug###SpheneStatusDebug", performanceCollectorService)
     {
         _logger = logger;
+        _uiShared = uiSharedService;
+        _performanceCollector = performanceCollectorService;
+        _gifProvider = gifProvider;
         _pairManager = pairManager;
         _apiController = apiController;
         _healthMonitor = healthMonitor;
@@ -144,7 +177,9 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         Mediator.Subscribe<DownloadStartedMessage>(this, OnDownloadStarted);
         Mediator.Subscribe<DownloadFinishedMessage>(this, OnDownloadFinished);
         Mediator.Subscribe<DownloadReadyMessage>(this, OnDownloadReady);
-        
+        Mediator.Subscribe<CharacterDataCreatedMessage>(this,
+            (msg) => _lastCreatedCharacterData = msg.CharacterData);
+
         // Subscribe to health monitor events by monitoring the health status changes
         // We'll use a timer to periodically check and log health status changes
         _healthStatusTimer = new Timer(CheckHealthStatus, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
@@ -237,35 +272,51 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             DrawNavEntry(StatusDebugPage.Acknowledgments, FontAwesomeIcon.ClipboardCheck, "Acknowledgments", pendingAckCount);
             DrawNavEntry(StatusDebugPage.Diagnostics, FontAwesomeIcon.Stethoscope, "Diagnostics");
             DrawNavEntry(StatusDebugPage.Logs, FontAwesomeIcon.Stream, "Logs");
+            DrawNavEntry(StatusDebugPage.Nameplates, FontAwesomeIcon.Tag, "Nameplates");
+            DrawNavEntry(StatusDebugPage.Design, FontAwesomeIcon.Palette, "Design");
         }
         SpheneUI.Layout.EndScrollArea();
 
         ImGui.SameLine();
         if (SpheneUI.Layout.BeginScrollArea("##StatusDebugContent", ImGui.GetContentRegionAvail()))
         {
-            switch (_page)
-            {
-                case StatusDebugPage.Summary:
-                    DrawSummaryPage(unseenInboundRequestCount);
-                    break;
-                case StatusDebugPage.Pairs:
-                    DrawPairsPage(inboundRequests, outboundRequests);
-                    break;
-                case StatusDebugPage.CharacterData:
-                    DrawCharacterDataPage();
-                    break;
-                case StatusDebugPage.Acknowledgments:
-                    DrawAcknowledgmentPage();
-                    break;
-                case StatusDebugPage.Diagnostics:
-                    DrawDiagnosticsPage();
-                    break;
-                case StatusDebugPage.Logs:
-                    DrawCommunicationLog();
-                    break;
-            }
+            DrawActivePage(unseenInboundRequestCount, inboundRequests, outboundRequests);
         }
         SpheneUI.Layout.EndScrollArea();
+    }
+
+    /// <summary>The active page body · shared by the standalone sidebar layout
+    /// and the hub-embedded surface.</summary>
+    private void DrawActivePage(int unseenInboundRequestCount,
+        IReadOnlyList<Pair> inboundRequests, IReadOnlyList<Pair> outboundRequests)
+    {
+        switch (_activePage)
+        {
+            case StatusDebugPage.Summary:
+                DrawSummaryPage(unseenInboundRequestCount);
+                break;
+            case StatusDebugPage.Pairs:
+                DrawPairsPage(inboundRequests, outboundRequests);
+                break;
+            case StatusDebugPage.CharacterData:
+                DrawCharacterDataPage();
+                break;
+            case StatusDebugPage.Acknowledgments:
+                DrawAcknowledgmentPage();
+                break;
+            case StatusDebugPage.Diagnostics:
+                DrawDiagnosticsPage();
+                break;
+            case StatusDebugPage.Logs:
+                DrawCommunicationLog();
+                break;
+            case StatusDebugPage.Nameplates:
+                DrawNameplatesPage();
+                break;
+            case StatusDebugPage.Design:
+                DrawDesignPage();
+                break;
+        }
     }
 
     private void DrawNavEntry(StatusDebugPage page, FontAwesomeIcon icon, string label, int badgeA = 0, int badgeB = 0)
@@ -275,14 +326,14 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         var rowWidth = ImGui.GetContentRegionAvail().X;
         var cursor = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
-        var selected = _page == page;
+        var selected = _activePage == page;
 
         ImGui.PushID((int)page);
         ImGui.InvisibleButton("##nav", new Vector2(rowWidth, rowHeight));
         var hovered = ImGui.IsItemHovered();
         if (ImGui.IsItemClicked())
         {
-            _page = page;
+            SetPage(page);
         }
         var cursorAfter = ImGui.GetCursorPos();
         ImGui.PopID();
@@ -348,6 +399,136 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         }
 
         return min.X - marginX;
+    }
+
+    /// <summary>Raised when the active debug page changes through user navigation · args are (previous, next, embedded). The hub folds embedded-surface changes into its own breadcrumb/history.</summary>
+    internal event Action<StatusDebugPage, StatusDebugPage, bool>? SubPageChanged;
+
+    /// <summary>The page the Hub-embedded debug section shows · read by the hub for its crumb. The standalone window keeps its own state.</summary>
+    internal StatusDebugPage ActiveSubPageValue => _embeddedPage;
+
+    /// <summary>Label of the embedded debug page for the hub breadcrumb.</summary>
+    internal string ActiveCrumbLabel => PageLabel(_embeddedPage);
+
+    /// <summary>Applies a page to the Hub-embedded debug section without recording it · used for hub-driven restores.</summary>
+    internal void ApplySubPageQuiet(StatusDebugPage page)
+    {
+        _embeddedPage = page;
+    }
+
+    /// <summary>
+    /// Fresh entry into the Hub-embedded debug section lands on Summary ·
+    /// the embedded surface doesn't resurrect its last page on a new visit.
+    /// History restores (SubPage on the hub location) bypass this.
+    /// </summary>
+    internal void ResetEmbeddedNavigation()
+    {
+        _embeddedPage = StatusDebugPage.Summary;
+    }
+
+    private void SetPage(StatusDebugPage page)
+    {
+        if (page == _activePage)
+        {
+            return;
+        }
+        var previous = _activePage;
+        _activePage = page;
+        SubPageChanged?.Invoke(previous, page, _embeddedScope);
+    }
+
+    private static string PageLabel(StatusDebugPage page) => page switch
+    {
+        StatusDebugPage.Pairs => "Pairs",
+        StatusDebugPage.CharacterData => "Character Data",
+        StatusDebugPage.Acknowledgments => "Acknowledgments",
+        StatusDebugPage.Diagnostics => "Diagnostics",
+        StatusDebugPage.Logs => "Logs",
+        StatusDebugPage.Nameplates => "Nameplates",
+        StatusDebugPage.Design => "Design",
+        _ => "Summary",
+    };
+
+    /// <summary>
+    /// The debug nav rendered inside the Sphene Hub rail · same pages as the
+    /// standalone sidebar, grouped by concern.
+    /// </summary>
+    internal void DrawEmbeddedRail(
+        List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories = null,
+        float pinnedCenterY = 0f)
+    {
+        var previousScope = _embeddedScope;
+        _embeddedScope = true;
+        try
+        {
+            var theme = SpheneTheme.Current;
+            var accentStatus = SpheneUI.Palette.NetworkActive;
+            var accentDiag = theme.AccentBlue;
+            var accentDev = new Vector4(0.93f, 0.68f, 0.38f, 1f);
+
+            void SidebarButton(string label, FontAwesomeIcon icon, StatusDebugPage page, Vector4 accent)
+            {
+                if (SpheneUI.Layout.NavRailSegmentItem(label, icon, _activePage == page, accent,
+                        helpId: _activePage == page ? "statusdebug" : null))
+                {
+                    SetPage(page);
+                }
+#if SPHENE_UI_WORKBENCH
+                WorkbenchLayoutProbeSink.ProbeCurrentItem($"hub-debug-nav-{page}", "clickable");
+#endif
+            }
+
+            SpheneUI.Layout.NavRailCategoryLabel("Status", accentStatus, pinnedCategories, pinnedCenterY);
+            SidebarButton("Summary", FontAwesomeIcon.ChartLine, StatusDebugPage.Summary, accentStatus);
+            SidebarButton("Pairs", FontAwesomeIcon.UserFriends, StatusDebugPage.Pairs, accentStatus);
+            SidebarButton("Character Data", FontAwesomeIcon.UserCog, StatusDebugPage.CharacterData, accentStatus);
+            SidebarButton("Acknowledgments", FontAwesomeIcon.ClipboardCheck, StatusDebugPage.Acknowledgments, accentStatus);
+            SpheneUI.Layout.NavRailDivider(accentStatus, accentDiag);
+
+            SpheneUI.Layout.NavRailCategoryLabel("Diagnostics", accentDiag, pinnedCategories, pinnedCenterY);
+            SidebarButton("Diagnostics", FontAwesomeIcon.Stethoscope, StatusDebugPage.Diagnostics, accentDiag);
+            SidebarButton("Logs", FontAwesomeIcon.Stream, StatusDebugPage.Logs, accentDiag);
+            SpheneUI.Layout.NavRailDivider(accentDiag, accentDev);
+
+            SpheneUI.Layout.NavRailCategoryLabel("Development", accentDev, pinnedCategories, pinnedCenterY);
+            SidebarButton("Nameplates", FontAwesomeIcon.Tag, StatusDebugPage.Nameplates, accentDev);
+            SidebarButton("Design", FontAwesomeIcon.Palette, StatusDebugPage.Design, accentDev);
+        }
+        finally
+        {
+            _embeddedScope = previousScope;
+        }
+    }
+
+    /// <summary>
+    /// The active debug page rendered inside an already-scrollable
+    /// container (the Sphene Hub nav content child) · no own scroll area.
+    /// </summary>
+    internal void DrawEmbeddedContent()
+    {
+        SpheneUI.Layout.RegisterPageHelp("statusdebug", () =>
+        {
+            SpheneUI.Text.MutedWrapped("Diagnostics for the connection and sync pipeline - mostly useful when something breaks.", ImGui.GetCursorPosX() + 320f * SpheneUI.Scale);
+        });
+
+        var previousScope = _embeddedScope;
+        _embeddedScope = true;
+        try
+        {
+            if (_lastDrawnEmbeddedPage != _activePage)
+            {
+                _lastDrawnEmbeddedPage = _activePage;
+                ImGui.SetScrollY(0f);
+            }
+            var inboundRequests = _pairManager.GetInboundIndividualPairRequestsSnapshot();
+            var outboundRequests = _pairManager.GetOutboundIndividualPairRequestsSnapshot();
+            var unseenInboundRequestCount = _pairManager.UnseenInboundIndividualPairRequestCount;
+            DrawActivePage(unseenInboundRequestCount, inboundRequests, outboundRequests);
+        }
+        finally
+        {
+            _embeddedScope = previousScope;
+        }
     }
 
     private void DrawSummaryPage(int unseenInboundRequests)
@@ -644,13 +825,111 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
 
         using (var t = ImRaii.TabItem("Mismatch Tracker"))
         {
-            if (t) DrawActiveMismatchTracker();
+            if (t)
+            {
+                SpheneUI.Layout.HeadedRowGroup("Tracker Filters", () =>
+                {
+                    DebugOptionBlock.DrawActiveMismatchTrackerFilterOptions(_configService, _uiShared, "StatusDebugMismatchTrackerFilters");
+                }, FontAwesomeIcon.Search, "Control which paths and file types are recorded and shown.",
+                id: "statusdebug-mismatch-filters");
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+                DrawActiveMismatchTracker();
+            }
         }
 
         using (var t = ImRaii.TabItem("Legacy Check"))
         {
             if (t) DrawLegacyCheck();
         }
+
+        using (var t = ImRaii.TabItem("Performance"))
+        {
+            if (t) DrawPerformanceTab();
+        }
+
+        using (var t = ImRaii.TabItem("Tools"))
+        {
+            if (t) DrawToolsTab();
+        }
+    }
+
+    private void DrawPerformanceTab()
+    {
+        SpheneUI.Layout.HeadedRowGroup("Performance Metrics", () =>
+        {
+            bool logPerformance = DebugOptionBlock.DrawLogNetworkPerformanceMetricsOption(_configService, _uiShared, "DebugLogNetworkPerformanceMetrics");
+            DebugOptionBlock.DrawPrintNetworkMetricsActions(_uiShared, logPerformance,
+                () => _performanceCollector.PrintPerformanceStats(),
+                () => _performanceCollector.PrintPerformanceStats(60),
+                "DebugPrintNetworkMetricsActions");
+            DebugOptionBlock.DrawDoNotNotifyForModifiedGameFilesOrEnabledLodOption(_configService, _uiShared, "DebugDoNotNotifyForModifiedGameFilesOrEnabledLod");
+        }, FontAwesomeIcon.ChartBar, id: "statusdebug-performance");
+    }
+
+    private void DrawToolsTab()
+    {
+        SpheneUI.Layout.HeadedRowGroup("Diagnostic Windows", () =>
+        {
+            DebugOptionBlock.DrawOpenAcknowledgmentMonitorAction(_uiShared, Mediator, "DebugOpenAcknowledgmentMonitor");
+            if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Book, "Open Network Event Log"))
+            {
+                Mediator.Publish(new OpenEventLogMessage());
+            }
+            SpheneUI.AttachTooltip("Opens the Network Event Log window.");
+        }, FontAwesomeIcon.Tools, "Open dedicated windows for acknowledgment and event monitoring.",
+        id: "statusdebug-tools-windows");
+
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+
+        SpheneUI.Layout.HeadedRowGroup("GIF API Usage", () =>
+        {
+            var snap = _gifProvider.Usage;
+            var state = _gifProvider.Available ? "active"
+                : _gifProvider.RateLimited ? "rate-limited"
+                : _gifProvider.IsConfigured ? "waiting for media consent"
+                : "disabled (no server capability or key)";
+            SpheneUI.Text.Plain($"{_gifProvider.DisplayName} · {state}");
+            SpheneUI.Text.Muted($"Last 60 min · this installation only - provider-side analytics are authoritative for shared-key usage.");
+            SpheneUI.Text.Plain($"Search {snap.Search}  ·  Trending {snap.Trending}  ·  Lookup {snap.Lookup}  ·  Share {snap.Share}");
+            SpheneUI.Text.Plain($"API calls {snap.ApiCalls}/{snap.Limit} configured budget · est. remaining {snap.EstimatedRemaining}");
+            SpheneUI.Text.Muted($"Errors {snap.Errors} · HTTP 429 {snap.Throttled} · media {snap.MediaDownloads} + previews {snap.PreviewDownloads} (not API-counted)");
+        }, FontAwesomeIcon.ChartLine, "Rolling 60-minute GIF-provider request counts for this installation. The test-key budget figure is a local estimate, not authoritative global usage.",
+        id: "statusdebug-gif-usage");
+
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+
+        SpheneUI.Layout.HeadedRowGroup("Diagnostic Data", () =>
+        {
+#if IS_TEST_BUILD
+            if (_lastCreatedCharacterData != null
+                && SpheneUI.Controls.CollapsibleSection("Last created character data"))
+            {
+                var lastCreatedJson = JsonSerializer.Serialize(_lastCreatedCharacterData,
+                    new JsonSerializerOptions() { WriteIndented = true });
+                if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Copy, "Copy to clipboard##lastCreatedCharacterData"))
+                {
+                    ImGui.SetClipboardText(lastCreatedJson);
+                }
+                foreach (var l in lastCreatedJson.Split('\n'))
+                {
+                    SpheneUI.Text.Plain($"{l}");
+                }
+            }
+#endif
+            if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Copy, "[DIAGNOSTIC] Copy Last created Character Data to clipboard"))
+            {
+                if (_lastCreatedCharacterData != null)
+                {
+                    ImGui.SetClipboardText(JsonSerializer.Serialize(_lastCreatedCharacterData,
+                        new JsonSerializerOptions() { WriteIndented = true }));
+                }
+                else
+                {
+                    ImGui.SetClipboardText("ERROR: No created character data, cannot copy.");
+                }
+            }
+            SpheneUI.AttachTooltip("Use this when reporting modifications being rejected from the Network.");
+        }, FontAwesomeIcon.Database, id: "statusdebug-diagnostic-data");
     }
 
     private void DrawPairedUsersTable()
@@ -1955,8 +2234,62 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         public HashSet<string> ObjectKinds { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
     
+    private void DrawNameplatesPage()
+    {
+        SpheneUI.Layout.HeadedRowGroup("Supporter Nameplates", () =>
+        {
+            SupporterNameplateOptionBlock.DrawSupporterDebugOverlayOption(_configService, "DebugSupporterDebugOverlay");
+            SupporterNameplateOptionBlock.DrawSupporterDebugOverlayFiltersOption(_configService, "DebugSupporterDebugOverlayFilters");
+            SupporterNameplateOptionBlock.DrawSupporterTestRectOption(_configService, "DebugSupporterTestRect");
+            SupporterNameplateOptionBlock.DrawSupporterDebugLogOption(_configService, "DebugSupporterDebugLog");
+            SupporterNameplateOptionBlock.DrawSupporterAnchorExtrapolateOption(_configService, "DebugSupporterAnchorExtrapolate");
+            SupporterNameplateOptionBlock.DrawSupporterDebugInfoWindowOption(_configService, "DebugSupporterInfoWindow");
+            SupporterNameplateOptionBlock.DrawSupporterNameplateTuningOption(_configService, "DebugSupporterNameplateTuning");
+        }, FontAwesomeIcon.Crown, "Development diagnostics for supporter nameplate text masking · block frames, line bands, mask quads and anchor tuning.",
+        id: "statusdebug-nameplates");
+    }
+
+    private static void DrawDesignPage()
+    {
+        SpheneUI.Layout.HeadedRowGroup("Design Lint", () =>
+        {
+            var lintEnabled = SpheneUI.Lint.Enabled;
+            if (SpheneUI.Controls.Toggle("Highlight layout violations##designLintEnabled", ref lintEnabled))
+            {
+                SpheneUI.Lint.Enabled = lintEnabled;
+            }
+            SpheneUI.AttachTooltip("When enabled, shared UI controls are checked against the card bounds every " +
+                "frame. Controls that overshoot the card edge get a red outline and are listed below.");
+
+            if (SpheneUI.Lint.Enabled)
+            {
+                var violations = SpheneUI.Lint.Violations;
+                if (violations.Count == 0)
+                {
+                    SpheneUI.Text.Colored("No layout violations detected this frame.", ImGuiColors.DalamudGrey3);
+                }
+                else
+                {
+                    SpheneUI.Text.Colored($"{violations.Count} violation(s) this frame:", ImGuiColors.DalamudYellow);
+                    for (var i = 0; i < violations.Count; i++)
+                    {
+                        var violation = violations[i];
+                        SpheneUI.Text.ColoredWrapped(
+                            $"• {violation.Context} · {violation.Rule}: {violation.Detail}", ImGuiColors.DalamudGrey3);
+                    }
+                }
+            }
+        }, FontAwesomeIcon.ClipboardCheck, "Runtime checks that flag controls poking past the shared card edge.",
+        id: "statusdebug-design-lint");
+    }
+
     private void DrawCommunicationLog()
     {
+        SpheneUI.Layout.HeadedRowGroup("Log Options", () =>
+        {
+            DebugOptionBlock.DrawLogLevelOption(_configService, _uiShared, "DebugLogLevel");
+        }, FontAwesomeIcon.SlidersH, id: "statusdebug-log-options");
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         DrawLogsPanel(showPopupButton: true);
     }
     

@@ -50,12 +50,6 @@ internal static class NotificationInbox
             ImGui.SameLine();
         }
         SpheneUI.Text.Plain("Notifications");
-        SpheneUI.Controls.DockToCardEdge(SpheneUI.Icons.TextButtonWidth(FontAwesomeIcon.List, "Event log"));
-        if (SpheneUI.Icons.TextButton(FontAwesomeIcon.List, "Event log"))
-        {
-            mediator.Publish(new OpenEventLogMessage());
-            SpheneUI.Popups.CloseFlyout(flyout);
-        }
         SpheneUI.Layout.Separator();
         var requests = pairManager.GetInboundIndividualPairRequestsSnapshot();
         var items = inbox.GetItems();

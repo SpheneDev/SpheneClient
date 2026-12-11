@@ -681,7 +681,6 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<SelectTagForPairUi>();
             collection.AddScoped<SettingsUi>();
             collection.AddScoped<ICompactUiPresentationSource, LiveCompactUiPresentationSource>();
-            collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<SettingsUi>());
             collection.AddScoped<SupporterNameplateStudioUi>();
             collection.AddScoped<WindowMediatorSubscriberBase, CompactUi>();
             collection.AddScoped<WindowMediatorSubscriberBase, SpheneIcon>();
@@ -689,20 +688,17 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<WindowMediatorSubscriberBase, IdentitySetupUi>();
             collection.AddScoped<WindowMediatorSubscriberBase, DownloadUi>();
             collection.AddScoped<DataAnalysisUi>();
-            collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<DataAnalysisUi>());
             collection.AddScoped<JoinSyncshellUI>();
             collection.AddScoped<UI.Housing.HousingPageView>();
             collection.AddScoped<CreateSyncshellUI>();
             collection.AddScoped<WindowMediatorSubscriberBase, EventViewerUI>();
             collection.AddScoped<CharaDataHubUi>();
-            collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<CharaDataHubUi>());
             collection.AddScoped<ISupportReportSubmitter, SupportReportService>();
             collection.AddScoped<StatusDebugUi>();
 #if SPHENE_DEV_BRIDGE
             collection.AddScoped<Development.DevBridge.AdminDashboardUi>();
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<Development.DevBridge.AdminDashboardUi>());
 #endif
-            collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<StatusDebugUi>());
             collection.AddScoped<StatusDebugLogPopupUi>();
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<StatusDebugLogPopupUi>());
             collection.AddScoped<WindowMediatorSubscriberBase, NewOptionsUi>();
@@ -713,7 +709,6 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<ModPackageHistoryUi>();
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<ModPackageHistoryUi>());
             collection.AddScoped<ModSharingUi>();
-            collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<ModSharingUi>());
             collection.AddScoped<SpheneHubUi>();
             collection.AddScoped<WindowMediatorSubscriberBase>(s => s.GetRequiredService<SpheneHubUi>());
 

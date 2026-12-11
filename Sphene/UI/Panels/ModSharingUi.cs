@@ -169,9 +169,7 @@ public sealed class ModSharingUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The mod sharing nav rendered inside the Sphene Hub rail · same items
-    /// as the standalone rail plus a pop-out shortcut so the windowed section
-    /// stays one click away.
+    /// The mod sharing nav rendered inside the Sphene Hub rail.
     /// </summary>
     internal void DrawEmbeddedRail(
         List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories = null,
@@ -182,13 +180,6 @@ public sealed class ModSharingUi : WindowMediatorSubscriberBase
         try
         {
             DrawNavItems(pinnedCategories, pinnedCenterY);
-            var accent = SpheneUI.Palette.EtherealPurple;
-            SpheneUI.Layout.NavRailDivider(accent, accent);
-            if (SpheneUI.Layout.NavRailSegmentItem("Pop Out", FontAwesomeIcon.ExternalLinkAlt, false, accent))
-            {
-                Mediator.Publish(new UiToggleMessage(typeof(ModSharingUi)));
-            }
-            SpheneUI.AttachTooltip("Open Mod Sharing in a separate window");
         }
         finally
         {

@@ -22,7 +22,6 @@ namespace Sphene.Services.Mediator;
 public record SwitchToIntroUiMessage : MessageBase;
 public record SwitchToIdentitySetupUiMessage : MessageBase;
 public record SwitchToMainUiMessage : MessageBase;
-public record OpenSettingsUiMessage : MessageBase;
 public record DalamudLoginMessage : MessageBase;
 public record DalamudLogoutMessage : MessageBase;
 public record PriorityFrameworkUpdateMessage : SameThreadMessage;
@@ -185,7 +184,8 @@ public enum SpheneHubPage
     Housing = 11,
     News = 12,
     Community = 13,
-    PublicProfile = 14
+    PublicProfile = 14,
+    Debug = 15
 }
 
 /// <summary>A public-profile follow edge changed - followers of the
@@ -240,7 +240,11 @@ public record OpenSpheneHubMessage(SpheneHubPage? Page = null, string? GroupGid 
     string? PublicProfileUid = null, bool OpenDiscussion = false, long? NewsArticleId = null,
     /// <summary>Settings/Supporter deep-link - SettingsUi.SettingsPage as int;
     /// carried through hub history like every other embedded-section subpage.</summary>
-    int? SettingsSub = null) : MessageBase;
+    int? SettingsSub = null,
+    /// <summary>Generic embedded-section deep-link - the target section's page
+    /// enum as int (CharacterData/Debug/ModSharing/DataAnalysis); mapped by the
+    /// hub's sub-page dispatch, carried through hub history.</summary>
+    int? SubPage = null) : MessageBase;
 
 /// <summary>The user opened a DM conversation - unread surfaces (inbox row,
 /// badges) for that peer should clear.</summary>

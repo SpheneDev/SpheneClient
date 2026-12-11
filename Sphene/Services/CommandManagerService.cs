@@ -103,7 +103,7 @@ public sealed class CommandManagerService : IDisposable
         }
         else if (string.Equals(splitArgs[0], "gpose", StringComparison.OrdinalIgnoreCase))
         {
-            _mediator.Publish(new UiToggleMessage(typeof(CharaDataHubUi)));
+            _mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.CharacterData));
         }
         else if (string.Equals(splitArgs[0], "rescan", StringComparison.OrdinalIgnoreCase))
         {
@@ -126,11 +126,11 @@ public sealed class CommandManagerService : IDisposable
         }
         else if (string.Equals(splitArgs[0], "analyze", StringComparison.OrdinalIgnoreCase))
         {
-            _mediator.Publish(new UiToggleMessage(typeof(DataAnalysisUi)));
+            _mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.DataAnalysis));
         }
         else if (string.Equals(splitArgs[0], "settings", StringComparison.OrdinalIgnoreCase))
         {
-            _mediator.Publish(new UiToggleMessage(typeof(SettingsUi)));
+            _mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.Settings));
         }
         else if (string.Equals(splitArgs[0], "ack", StringComparison.OrdinalIgnoreCase))
         {
@@ -138,7 +138,7 @@ public sealed class CommandManagerService : IDisposable
         }
         else if (string.Equals(splitArgs[0], "statusdebug", StringComparison.OrdinalIgnoreCase))
         {
-            _mediator.Publish(new UiToggleMessage(typeof(StatusDebugUi)));
+            _mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.Debug));
         }
     }
 }

@@ -135,7 +135,7 @@ public sealed class UiService : DisposableMediatorSubscriberBase
     public void ToggleUi()
     {
         if (_SpheneConfigService.Current.HasValidSetup())
-            Mediator.Publish(new UiToggleMessage(typeof(SettingsUi)));
+            Mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.Settings));
         else
             Mediator.Publish(new UiToggleMessage(typeof(IntroUi)));
     }

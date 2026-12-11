@@ -146,14 +146,21 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         _characterInspectorService = characterInspectorService;
         _appearanceIconService = appearanceIconService;
         _workbenchCaptureService = workbenchCaptureService;
-        Mediator.Subscribe<GposeStartMessage>(this, (_) => IsOpen |= _configService.Current.OpenSpheneHubOnGposeStart);
+        Mediator.Subscribe<GposeStartMessage>(this, (_) =>
+        {
+            if (_configService.Current.OpenSpheneHubOnGposeStart)
+            {
+                Mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.CharacterData));
+            }
+        });
         Mediator.Subscribe<OpenCharaDataHubWithFilterMessage>(this, (msg) =>
         {
-            IsOpen = true;
-            _standalonePage = CharaDataPage.ApplyData;
+            _embeddedPage = CharaDataPage.ApplyData;
             _openDataApplicationShared = true;
             _sharedWithYouOwnerFilter = msg.UserData.AliasOrUID;
             UpdateFilteredItems();
+            Mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.CharacterData,
+                SubPage: (int)CharaDataPage.ApplyData));
         });
     }
 
@@ -323,9 +330,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The character data nav rendered inside the Sphene Hub rail · same
-    /// items as the standalone rail plus a pop-out shortcut so the windowed
-    /// section stays one click away.
+    /// The character data nav rendered inside the Sphene Hub rail.
     /// </summary>
     internal void DrawEmbeddedRail(
         List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories = null,
@@ -336,13 +341,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         try
         {
             DrawNavItems(pinnedCategories, pinnedCenterY);
-            var accent = SpheneUI.Palette.EtherealPurple;
-            SpheneUI.Layout.NavRailDivider(accent, accent);
-            if (SpheneUI.Layout.NavRailSegmentItem("Pop Out", FontAwesomeIcon.ExternalLinkAlt, false, accent))
-            {
-                Mediator.Publish(new UiToggleMessage(typeof(CharaDataHubUi)));
-            }
-            SpheneUI.AttachTooltip("Open Character Data in a separate window");
         }
         finally
         {

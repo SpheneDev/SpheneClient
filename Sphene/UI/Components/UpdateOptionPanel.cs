@@ -79,7 +79,10 @@ public static class UpdateOptionPanel
         CrashReportPrompt,
         ChatNotificationSound,
         FriendListRowUnpair,
-        NotificationInboxTabs
+        NotificationInboxTabs,
+        HubDebugSection,
+        HubOnlyWindows,
+        HubSettingsMenu
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -143,6 +146,8 @@ public static class UpdateOptionPanel
         new("v.1.1.51", [Link.CrashReportPrompt]),
         new("v.1.1.52", [Link.ChatNotificationSound]),
         new("v.1.1.53", [Link.FriendListRowUnpair, Link.NotificationInboxTabs]),
+        new("v.1.1.54", [Link.HubDebugSection, Link.HubOnlyWindows]),
+        new("v.1.1.55", [Link.HubSettingsMenu]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -213,7 +218,10 @@ public static class UpdateOptionPanel
         [Link.CrashReportPrompt] = "Diagnostics: Dalamud crash report prompt",
         [Link.ChatNotificationSound] = "Chat: Private message sound & notification rules (Default: Wind Bells, focused chats silent)",
         [Link.FriendListRowUnpair] = "Friends: Direct unpair action in friend rows",
-        [Link.NotificationInboxTabs] = "Notifications: Tabbed inbox with per-tab counts"
+        [Link.NotificationInboxTabs] = "Notifications: Tabbed inbox with per-tab counts",
+        [Link.HubDebugSection] = "Hub: Debug section - status, diagnostics, nameplates & design checks in one place",
+        [Link.HubOnlyWindows] = "Hub: Settings, Character Data, Data Analysis, Mod Sharing & Status Debug now open inside the Hub",
+        [Link.HubSettingsMenu] = "Hub: title bar gear opens a settings flyout anchored under the button"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -577,6 +585,21 @@ public static class UpdateOptionPanel
         {
             SpheneUI.Text.Wrapped("The notification inbox is now split into All, Requests, Chats, Social and System tabs. Every tab shows its own live count, including inbound pair requests, so pending items are visible before you switch filters.");
             SpheneUI.Controls.HelpText("Open the bell from the Sphene Hub title bar or the icon notification bubble; the selected tab only filters the list and never hides the counts on the other tabs.");
+        },
+        [Link.HubDebugSection] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("All debug tooling now lives in the Sphene Hub under the new Debug section. It bundles the Status Debug overview (Summary, Pairs, Character Data, Acknowledgments) with the relocated Settings diagnostics - Mismatch Tracker, Legacy Check, Performance and Tools - plus Logs with the log level filter, Supporter Nameplate checks and Design Lint.");
+            SpheneUI.Controls.HelpText("Open Settings and pick Debug under the Advanced category, or run /sphene statusdebug to deep-link straight into it.");
+        },
+        [Link.HubOnlyWindows] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("Settings, Character Data, Data Analysis, Mod Sharing and Status Debug no longer pop out into their own windows - every entry point (CompactUI gear, top menu, slash commands, task bar icon) now opens the matching Sphene Hub page instead.");
+            SpheneUI.Controls.HelpText("Auxiliary windows like the Network Event Log, the log popup and the acknowledgment monitor still open separately when you launch them from the Debug tools.");
+        },
+        [Link.HubSettingsMenu] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("The Sphene Hub title bar gear now opens a slim settings flyout anchored directly under the button - the same anchored panel style as the notification inbox. It holds Open Settings and the Reopen Hub on startup toggle; Pair Requests and Edit Profile moved out of the list.");
+            SpheneUI.Controls.HelpText("Debug tooling stays reachable under Settings > Advanced - the main rail no longer carries a Debug entry.");
         }
     };
 

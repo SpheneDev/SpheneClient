@@ -28,6 +28,9 @@ using Sphene.WebAPI;
 using Sphene.WebAPI.Files;
 using Sphene.WebAPI.Files.Models;
 using Sphene.WebAPI.SignalR.Utils;
+#if SPHENE_UI_WORKBENCH
+using Sphene.UI.Workbench.Scenes;
+#endif
 using Sphene.UI.Components;
 using ShrinkU.Configuration;
 using Microsoft.AspNetCore.Http.Connections;
@@ -60,7 +63,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private readonly FileUploadManager _fileTransferManager;
     private readonly FileTransferOrchestrator _fileTransferOrchestrator;
     private readonly IpcManager _ipcManager;
-    private readonly PerformanceCollectorService _performanceCollector;
     private readonly PlayerPerformanceConfigService _playerPerformanceConfigService;
     private readonly ServerConfigurationManager _serverConfigurationManager;
     private readonly UiSharedService _uiShared;
@@ -81,11 +83,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
     private bool _readClearCache = false;
     private bool _showAdvancedCharacterMode = false;
-    private bool _styleguideToggle = true;
-    private float _styleguideSlider = 42f;
-    private string _styleguideInput = string.Empty;
-    private int _styleguideComboIndex = 0;
-    private static readonly string[] StyleguideComboItems = ["First option", "Second option", "Third option"];
     private int _selectedSecretKeyForNewCharacter = -1;
     private string _customSecretKeyInput = string.Empty;
     private CancellationTokenSource? _validationCts;
@@ -114,7 +111,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         SupporterNameplate,
         SupporterListRow,
         ReleaseNotes,
-        Debug,
         Chat
     }
     private SettingsPage _standaloneSettingsPage = SettingsPage.Home;
@@ -171,7 +167,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private readonly float[] _generalSectionTops = new float[GeneralThemeNavLabels.Length];
     private readonly ConfigBackupService _configBackupService;
     private readonly ShrinkUConfigService _shrinkUConfigService;
-    private readonly Services.Gifs.IGifProvider _gifProvider;
     private bool _showExportModal = false;
     private bool _showImportModal = false;
     private string _exportPassword = string.Empty;
@@ -207,7 +202,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         _configService = configService;
         _serverConfigurationManager = serverConfigurationManager;
         _playerPerformanceConfigService = playerPerformanceConfigService;
-        _performanceCollector = performanceCollector;
         _fileTransferManager = fileTransferManager;
         _fileTransferOrchestrator = fileTransferOrchestrator;
         _fileCacheManager = fileCacheManager;
@@ -226,7 +220,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         _fileDialogManager = fileDialogManager;
         _configBackupService = configBackupService;
         _shrinkUConfigService = shrinkUConfigService;
-        _gifProvider = gifProvider;
         _shrinkUVersion = GetShrinkUAssemblyVersion();
         AllowClickthrough = false;
         AllowPinning = false;
@@ -241,11 +234,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
             MaximumSize = new Vector2(800, 2000),
         };
 
-        Mediator.Subscribe<OpenSettingsUiMessage>(this, (_) => Toggle());
         Mediator.Subscribe<SwitchToIntroUiMessage>(this, (_) => IsOpen = false);
         Mediator.Subscribe<CutsceneStartMessage>(this, (_) => UiSharedService_GposeStart());
         Mediator.Subscribe<CutsceneEndMessage>(this, (_) => UiSharedService_GposeEnd());
-        Mediator.Subscribe<CharacterDataCreatedMessage>(this, (msg) => LastCreatedCharacterData = msg.CharacterData);
         Mediator.Subscribe<DownloadStartedMessage>(this, (msg) => _currentDownloads[msg.DownloadId] = msg.DownloadStatus);
         Mediator.Subscribe<DownloadFinishedMessage>(this, (msg) => _currentDownloads.TryRemove(msg.DownloadId, out _));
         Mediator.Subscribe<CompactUiChange>(this, (msg) => { _currentCompactUiSize = msg.Size; _compactUiHasLayoutInfo = true; });
@@ -259,7 +250,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         });
     }
 
-    public CharacterData? LastCreatedCharacterData { private get; set; }
     private ApiController ApiController => _uiShared.ApiController;
 
     public override void OnOpen()
@@ -692,149 +682,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             _logger.LogWarning(ex, "Failed to get download server list");
             throw new InvalidOperationException("Failed to get download server list", ex);
         }
-    }
-
-    private void DrawDebug()
-    {
-        DrawSettingsPageHeader(DiagnosticsPageLabel, "Diagnostics and troubleshooting tools for sync, logs, and runtime status.");
-        DrawSettingsCard("Diagnostic Data", FontAwesomeIcon.Database, () =>
-        {
-#if IS_TEST_BUILD
-        if (LastCreatedCharacterData != null && SpheneUI.Controls.CollapsibleSection("Last created character data"))
-        {
-            var lastCreatedJson = JsonSerializer.Serialize(LastCreatedCharacterData, new JsonSerializerOptions() { WriteIndented = true });
-            if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Copy, "Copy to clipboard##lastCreatedCharacterData"))
-            {
-                ImGui.SetClipboardText(lastCreatedJson);
-            }
-            foreach (var l in lastCreatedJson.Split('\n'))
-            {
-                SpheneUI.Text.Plain($"{l}");
-            }
-        }
-#endif
-        if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Copy, "[DIAGNOSTIC] Copy Last created Character Data to clipboard"))
-        {
-            if (LastCreatedCharacterData != null)
-            {
-                ImGui.SetClipboardText(JsonSerializer.Serialize(LastCreatedCharacterData, new JsonSerializerOptions() { WriteIndented = true }));
-            }
-            else
-            {
-                ImGui.SetClipboardText("ERROR: No created character data, cannot copy.");
-            }
-        }
-        SpheneUI.AttachTooltip("Use this when reporting modifications being rejected from the Network.");
-
-        DebugOptionBlock.DrawLogLevelOption(_configService, _uiShared, "DebugLogLevel");
-        });
-
-        DrawSettingsCard("Performance Metrics", FontAwesomeIcon.ChartBar, () =>
-        {
-        bool logPerformance = DebugOptionBlock.DrawLogNetworkPerformanceMetricsOption(_configService, _uiShared, "DebugLogNetworkPerformanceMetrics");
-        DebugOptionBlock.DrawPrintNetworkMetricsActions(_uiShared, logPerformance, () => _performanceCollector.PrintPerformanceStats(), () => _performanceCollector.PrintPerformanceStats(60), "DebugPrintNetworkMetricsActions");
-        DebugOptionBlock.DrawDoNotNotifyForModifiedGameFilesOrEnabledLodOption(_configService, _uiShared, "DebugDoNotNotifyForModifiedGameFilesOrEnabledLod");
-        });
-
-        DrawSettingsCard("Diagnostic Windows", FontAwesomeIcon.Tools, () =>
-        {
-        DebugOptionBlock.DrawOpenAcknowledgmentMonitorAction(_uiShared, Mediator, "DebugOpenAcknowledgmentMonitor");
-        DebugOptionBlock.DrawOpenStatusDebugAction(_uiShared, Mediator, "DebugOpenStatusDebug");
-        }, "Open dedicated windows for acknowledgment and status monitoring.");
-
-        DrawSettingsCard("GIF API Usage", FontAwesomeIcon.ChartLine, () =>
-        {
-        var snap = _gifProvider.Usage;
-        var state = _gifProvider.Available ? "active"
-            : _gifProvider.RateLimited ? "rate-limited"
-            : _gifProvider.IsConfigured ? "waiting for media consent"
-            : "disabled (no server capability or key)";
-        SpheneUI.Text.Plain($"{_gifProvider.DisplayName} · {state}");
-        SpheneUI.Text.Muted($"Last 60 min · this installation only - provider-side analytics are authoritative for shared-key usage.");
-        SpheneUI.Text.Plain($"Search {snap.Search}  ·  Trending {snap.Trending}  ·  Lookup {snap.Lookup}  ·  Share {snap.Share}");
-        SpheneUI.Text.Plain($"API calls {snap.ApiCalls}/{snap.Limit} configured budget · est. remaining {snap.EstimatedRemaining}");
-        SpheneUI.Text.Muted($"Errors {snap.Errors} · HTTP 429 {snap.Throttled} · media {snap.MediaDownloads} + previews {snap.PreviewDownloads} (not API-counted)");
-        }, "Rolling 60-minute GIF-provider request counts for this installation. The test-key budget figure is a local estimate, not authoritative global usage.");
-
-        DrawSettingsCard("Active Mismatch Tracker", FontAwesomeIcon.Search, () =>
-        {
-        DebugOptionBlock.DrawActiveMismatchTrackerFilterOptions(_configService, _uiShared, "DebugMismatchTrackerFilters");
-        }, "Control which paths and file types are recorded and shown.");
-
-        DrawSettingsCard("Supporter Nameplates", FontAwesomeIcon.Crown, () =>
-        {
-            SupporterNameplateOptionBlock.DrawSupporterDebugOverlayOption(_configService, "DebugSupporterDebugOverlay");
-            SupporterNameplateOptionBlock.DrawSupporterDebugOverlayFiltersOption(_configService, "DebugSupporterDebugOverlayFilters");
-            SupporterNameplateOptionBlock.DrawSupporterTestRectOption(_configService, "DebugSupporterTestRect");
-            SupporterNameplateOptionBlock.DrawSupporterDebugLogOption(_configService, "DebugSupporterDebugLog");
-            SupporterNameplateOptionBlock.DrawSupporterAnchorExtrapolateOption(_configService, "DebugSupporterAnchorExtrapolate");
-            SupporterNameplateOptionBlock.DrawSupporterDebugInfoWindowOption(_configService, "DebugSupporterInfoWindow");
-            SupporterNameplateOptionBlock.DrawSupporterNameplateTuningOption(_configService, "DebugSupporterNameplateTuning");
-        }, "Development diagnostics for supporter nameplate text masking · block frames, line bands, mask quads and anchor tuning.");
-
-        DrawSettingsCard("Design Lint", FontAwesomeIcon.ClipboardCheck, () =>
-        {
-        var lintEnabled = SpheneUI.Lint.Enabled;
-        if (SpheneUI.Controls.Toggle("Highlight layout violations##designLintEnabled", ref lintEnabled))
-        {
-            SpheneUI.Lint.Enabled = lintEnabled;
-        }
-        SpheneUI.AttachTooltip("When enabled, shared UI controls are checked against the card bounds every " +
-            "frame. Controls that overshoot the card edge get a red outline and are listed below.");
-
-        if (SpheneUI.Lint.Enabled)
-        {
-            var violations = SpheneUI.Lint.Violations;
-            if (violations.Count == 0)
-            {
-                SpheneUI.Text.Colored("No layout violations detected this frame.", ImGuiColors.DalamudGrey3);
-            }
-            else
-            {
-                SpheneUI.Text.Colored($"{violations.Count} violation(s) this frame:", ImGuiColors.DalamudYellow);
-                for (var i = 0; i < violations.Count; i++)
-                {
-                    var violation = violations[i];
-                    SpheneUI.Text.ColoredWrapped(
-                        $"• {violation.Context} · {violation.Rule}: {violation.Detail}", ImGuiColors.DalamudGrey3);
-                }
-            }
-        }
-        }, "Runtime checks that flag controls poking past the shared card edge.");
-
-        DrawSettingsCard("Design System", FontAwesomeIcon.Swatchbook, () =>
-        {
-        SpheneUI.Text.SectionHeader("Text & Icons");
-        SpheneUI.Text.Plain("Plain body text");
-        SpheneUI.Text.Muted("Muted secondary text");
-        SpheneUI.Text.Colored("Accent text", SpheneUI.Colors.Accent);
-        SpheneUI.Icons.Icon(FontAwesomeIcon.InfoCircle, SpheneUI.Colors.Accent);
-        ImGui.SameLine();
-        SpheneUI.Text.Plain("Icon with inline label");
-        SpheneUI.Controls.HelpText("Help icons dock to the shared trailing column.");
-
-        SpheneUI.Layout.SectionSeparator("Controls");
-        SpheneUI.Controls.Toggle("Toggle control##styleguideToggle", ref _styleguideToggle);
-        SpheneUI.Controls.SliderFloat("Slider##styleguideSlider", ref _styleguideSlider, 0f, 100f, "%.0f");
-        SpheneUI.Controls.InputText("Input##styleguideInput", ref _styleguideInput, 64);
-        var comboIndex = _styleguideComboIndex;
-        if (SpheneUI.Controls.LabeledCombo("Combo##styleguideCombo", ref comboIndex, StyleguideComboItems,
-            StyleguideComboItems.Length))
-        {
-            _styleguideComboIndex = comboIndex;
-        }
-        SpheneUI.Controls.Button("Standard button");
-        ImGui.SameLine();
-        SpheneUI.Icons.TextButton(FontAwesomeIcon.Save, "Icon button");
-
-        SpheneUI.Layout.SectionSeparator("Feedback");
-        SpheneUI.Controls.StatusDot("Online service", true);
-        SpheneUI.Controls.ProgressBar("Transfer", 0.65f, "65%");
-
-        SpheneUI.Layout.SectionSeparator("Media");
-        SpheneUI.Media.Placeholder(new Vector2(96f * SpheneUI.Scale));
-        SpheneUI.AttachTooltip("Media.Image / Avatar / ImageBackground render here once a texture is bound.");
-        }, "Live preview of the shared design-system controls (SpheneUI facade).");
     }
 
     private void DrawFileStorageSettings()
@@ -1777,13 +1624,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         return (true, failedConversions.Count != 0, sb.ToString());
     }
 
-    internal static string DiagnosticsPageLabel =>
-#if IS_TEST_BUILD
-        "Debug Build";
-#else
-        "Diagnostics";
-#endif
-
     /// <summary>
     /// The settings nav items · shared between the standalone sidebar and
     /// the Sphene Hub rail so both compute the same rail width.
@@ -1803,7 +1643,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         (FontAwesomeIcon.Hdd, "Storage"),
         (FontAwesomeIcon.SyncAlt, "Sync"),
         (FontAwesomeIcon.Handshake, "Acknowledgment"),
-        (FontAwesomeIcon.Bug, DiagnosticsPageLabel),
     ];
 
     private void DrawSettingsContent()
@@ -1944,13 +1783,20 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
         SidebarCategory("Advanced", accentAdvanced);
         SidebarButton("Performance", FontAwesomeIcon.TachometerAlt, SettingsPage.Performance, accentAdvanced);
-        SidebarButton(DiagnosticsPageLabel, FontAwesomeIcon.Bug, SettingsPage.Debug, accentAdvanced);
+        // The debug tooling lives in the Hub's own Debug section - the nav
+        // entry under Advanced deep-links there instead of owning a page.
+        if (SpheneUI.Layout.NavRailSegmentItem("Debug", FontAwesomeIcon.Bug, false, accentAdvanced))
+        {
+            Mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.Debug));
+        }
+#if SPHENE_UI_WORKBENCH
+        WorkbenchLayoutProbeSink.ProbeCurrentItem("settings-nav-debug", "clickable");
+#endif
     }
 
     /// <summary>
     /// The settings nav rendered inside the Sphene Hub rail · same items as
-    /// the standalone sidebar plus a pop-out shortcut so the windowed
-    /// settings stay one click away. When <paramref name="pinnedCategories"/>
+    /// the standalone sidebar. When <paramref name="pinnedCategories"/>
     /// is supplied, category labels are recorded so the hub can pin the
     /// current one below its own fixed header · same behavior as the
     /// standalone sidebar band.
@@ -1964,14 +1810,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         try
         {
             DrawSettingsNavButtons(pinnedCategories, pinnedCenterY);
-            var theme = SpheneTheme.Current;
-            SpheneUI.Layout.NavRailDivider(theme.AccentBlue, theme.AccentBlue);
-            if (SpheneUI.Layout.NavRailSegmentItem("Pop Out", FontAwesomeIcon.ExternalLinkAlt,
-                    false, theme.AccentBlue))
-            {
-                Mediator.Publish(new UiToggleMessage(typeof(SettingsUi)));
-            }
-            SpheneUI.AttachTooltip("Open Settings in a separate window");
         }
         finally
         {
@@ -2058,7 +1896,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
     }
 
-    private static (string Category, string Label) SettingsCrumbInfo(string diagnosticsPageLabel, SettingsPage page)
+    private static (string Category, string Label) SettingsCrumbInfo(SettingsPage page)
         => page switch
         {
             SettingsPage.Home => ("General", "Home"),
@@ -2077,7 +1915,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             SettingsPage.SupporterNameplate => ("Supporter", "Nameplate"),
             SettingsPage.SupporterListRow => ("Supporter", "List Row"),
             SettingsPage.ReleaseNotes => ("General", "Update"),
-            SettingsPage.Debug => ("Advanced", diagnosticsPageLabel),
             _ => ("General", "Home")
         };
 
@@ -2176,9 +2013,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     break;
                 case SettingsPage.ReleaseNotes:
                     _releaseChangelogUi.DrawEmbedded();
-                    break;
-                case SettingsPage.Debug:
-                    DrawDebug();
                     break;
             }
             contentIndent?.Dispose();
@@ -4745,7 +4579,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         {
             return;
         }
-        var (category, label) = SettingsCrumbInfo(DiagnosticsPageLabel, _activeSettingsPage);
+        var (category, label) = SettingsCrumbInfo(_activeSettingsPage);
         SpheneUI.Chrome.CrumbPill(
             new Vector2(crumbX, zoneMin.Y + (zoneHeight - pillH) * 0.5f),
             zoneMax.X - crumbX, category, label, null);
@@ -4758,7 +4592,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
     internal SettingsPage ActiveSettingsPageValue => _embeddedSettingsPage;
 
     /// <summary>Label of the embedded settings page for the hub breadcrumb.</summary>
-    internal string ActiveCrumbLabel => SettingsCrumbInfo(DiagnosticsPageLabel, _embeddedSettingsPage).Label;
+    internal string ActiveCrumbLabel => SettingsCrumbInfo(_embeddedSettingsPage).Label;
 
     /// <summary>Applies a page to the Hub-embedded settings without recording it in history · used for hub-driven restores.</summary>
     /// <summary>Selects a release in the release-notes view (news cards,

@@ -965,12 +965,12 @@ public class TopTabMenu
         ImGui.SameLine();
         if (SpheneUI.Icons.TextButton(FontAwesomeIcon.PersonCircleQuestion, "Chara Data Analysis", buttonX))
         {
-            _spheneMediator.Publish(new UiToggleMessage(typeof(DataAnalysisUi)));
+            _spheneMediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.DataAnalysis));
         }
         SpheneUI.AttachTooltip("View and analyze your generated character data");
         if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Running, "Character Data Hub", availableWidth))
         {
-            _spheneMediator.Publish(new UiToggleMessage(typeof(CharaDataHubUi)));
+            _spheneMediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.CharacterData));
         }
     }
 
