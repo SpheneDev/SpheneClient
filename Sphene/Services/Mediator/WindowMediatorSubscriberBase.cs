@@ -29,6 +29,9 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
             if (msg.UiType == GetType())
             {
                 var wasOpen = IsOpen;
+#if SPHENE_DEV_BRIDGE
+                Sphene.Development.DevBridge.DevBridgeUiUserInteraction.Report(GetType());
+#endif
                 _logger.LogDebug("UiToggleMessage received for {type}. Toggling window. Previous IsOpen={wasOpen}", GetType().Name, wasOpen);
                 Toggle();
                 _logger.LogDebug("Window toggled for {type}. New IsOpen={isOpen}", GetType().Name, IsOpen);
@@ -208,6 +211,7 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
             _liveCapturePos = ImGui.GetWindowPos();
             _liveCaptureSize = ImGui.GetWindowSize();
             _liveCaptureDrawList = ImGui.GetWindowDrawList();
+            ReportDevBridgeUserInteraction();
 #endif
             // A throw mid-surface would otherwise strand the split depth for
             // the rest of the session - every card after would draw chrome-less.
@@ -253,6 +257,27 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
                 GetType().Name, WindowName);
         }
     }
+
+#if SPHENE_DEV_BRIDGE
+    private void ReportDevBridgeUserInteraction()
+    {
+        var type = GetType();
+        if (!Sphene.Development.DevBridge.DevBridgeUiUserInteraction.IsTracked(type)) return;
+        var io = ImGui.GetIO();
+        var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.RootAndChildWindows);
+        var focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
+        var clicked = hovered
+            && (ImGui.IsMouseClicked(ImGuiMouseButton.Left)
+                || ImGui.IsMouseClicked(ImGuiMouseButton.Right)
+                || ImGui.IsMouseClicked(ImGuiMouseButton.Middle));
+        var wheeled = hovered && MathF.Abs(io.MouseWheel) > float.Epsilon;
+        var itemActive = focused && ImGui.IsAnyItemActive();
+        if (clicked || wheeled || itemActive)
+        {
+            Sphene.Development.DevBridge.DevBridgeUiUserInteraction.Report(type);
+        }
+    }
+#endif
 
     public override void OnOpen()
     {

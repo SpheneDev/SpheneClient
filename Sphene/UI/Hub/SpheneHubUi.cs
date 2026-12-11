@@ -407,6 +407,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         Mediator.Subscribe<OpenSpheneHubMessage>(this, (msg) =>
         {
+#if SPHENE_DEV_BRIDGE
+            Development.DevBridge.DevBridgeUiUserInteraction.Report(GetType());
+#endif
             if (!string.IsNullOrEmpty(msg.GroupGid))
             {
                 NavigateTo(new HubLocation(SpheneHubPage.Syncshells, msg.GroupGid, null,
