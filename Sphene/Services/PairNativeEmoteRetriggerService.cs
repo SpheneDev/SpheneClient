@@ -645,7 +645,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         // Never pass a null options pointer: the native function is only ever exercised
         // by the game with a real options struct, and a null deref inside it crashes the
         // process uncatchably. A zeroed struct is the valid-memory equivalent of no options.
-        var fallbackOption = new EmoteController.PlayEmoteOption();
+        var fallbackOption = new EmoteController.PlayEmoteOption { DisableLogMessage = true };
 
         var sentinelContent = $"{path}:{emoteId}:{context}";
         try
@@ -800,11 +800,12 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
                 option.Layout = null;
                 option.Flags = 0;
                 option.DisableSitDownAnimation = false;
+                option.DisableLogMessage = true;
                 return controller->PlayEmote(pending.EmoteId, &option) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
             }
 
             // Never pass a null options pointer - see InvokePlayEmoteGuarded.
-            var fallbackOption = new EmoteController.PlayEmoteOption();
+            var fallbackOption = new EmoteController.PlayEmoteOption { DisableLogMessage = true };
             return controller->PlayEmote(pending.EmoteId, &fallbackOption) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
         }
         finally
