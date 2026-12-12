@@ -564,6 +564,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<SpheneMediator>(), s.GetRequiredService<PairManager>(), s.GetRequiredService<ApiController>()));
             collection.AddSingleton<Lazy<ApiController>>(s => new Lazy<ApiController>(() => s.GetRequiredService<ApiController>()));
             collection.AddSingleton<Lazy<PairManager>>(s => new Lazy<PairManager>(() => s.GetRequiredService<PairManager>()));
+            collection.AddSingleton<Lazy<SpheneProfileManager>>(s => new Lazy<SpheneProfileManager>(() => s.GetRequiredService<SpheneProfileManager>()));
             collection.AddSingleton<Lazy<VisibleUserDataDistributor>>(s => new Lazy<VisibleUserDataDistributor>(() => s.GetRequiredService<VisibleUserDataDistributor>()));
             collection.AddSingleton<Lazy<AreaBoundSyncshellService>>(s => new Lazy<AreaBoundSyncshellService>(() => s.GetRequiredService<AreaBoundSyncshellService>()));
             collection.AddSingleton(s => new AcknowledgmentTimeoutManager(s.GetRequiredService<ILogger<AcknowledgmentTimeoutManager>>(),
@@ -577,7 +578,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<AcknowledgmentTimeoutManager>(), s.GetRequiredService<Lazy<AreaBoundSyncshellService>>(),
                 s.GetRequiredService<VisibilityGateService>(), s.GetRequiredService<PairCharacterCacheConfigService>(),
                 s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<PlayerPerformanceConfigService>(),
-                s.GetRequiredService<ServerConfigurationManager>()));
+                s.GetRequiredService<ServerConfigurationManager>(), s.GetRequiredService<Lazy<SpheneProfileManager>>()));
 #if SPHENE_EMOTE_SYNC
             collection.AddSingleton<LocalPairEmoteForceSyncService>();
 #endif

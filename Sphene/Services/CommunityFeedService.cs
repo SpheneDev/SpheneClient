@@ -103,12 +103,13 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         _ = Refresh();
     }
 
-    /// <summary>Drops the cache; the next <see cref="EnsureRequested"/> refetches.
+    /// <summary>Marks the cache stale; the next <see cref="EnsureRequested"/>
+    /// refetches in the background while the last page stays visible.
     /// In-flight responses bound to the old generation are discarded.</summary>
     public void Invalidate()
     {
-        _store.Invalidate();
-        _forYouStore.Invalidate();
+        _store.Refresh();
+        _forYouStore.Refresh();
     }
 
     private void ActivityChanged()

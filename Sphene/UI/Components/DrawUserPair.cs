@@ -52,9 +52,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
     private readonly ChatService _chatService;
     private object? _staffRoleStateSource;
     private List<SyncshellStaffRoleDto>? _staffRoleCache;
-    private byte[] _avatarBytes = [];
     private byte[] _rowImageBytes = [];
-    private byte[] _bannerBytes = [];
     private float _menuWidth = -1;
     private bool _wasHovered = false;
     private bool _avatarHovered = false;
@@ -281,30 +279,21 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         color.Dispose();
     }
 
-    /// <summary>Pair's cached avatar texture · reloads from the media cache when the profile bytes change.</summary>
+    /// <summary>Pair's cached avatar texture · the media cache is
+    /// content-aware, so changed bytes swap seamlessly in place.</summary>
     private IDalamudTextureWrap? PairAvatar(SpheneProfileData profile)
     {
         var data = profile.ImageData.Value;
-        var key = $"compact:avatar:{_pair.UserData.UID}";
-        if (!ReferenceEquals(_avatarBytes, data) && !_avatarBytes.AsSpan().SequenceEqual(data))
-        {
-            _avatarBytes = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return data.Length == 0 ? null : SpheneUI.Media.Texture(key, data);
+        return data.Length == 0 ? null
+            : SpheneUI.Media.Texture($"compact:avatar:{_pair.UserData.UID}", data);
     }
 
     /// <summary>Pair's cached banner texture for the tooltip's profile strip.</summary>
     private IDalamudTextureWrap? PairBanner(SpheneProfileData profile)
     {
         var data = profile.BannerImageData.Value;
-        var key = $"compact:banner:{_pair.UserData.UID}";
-        if (!ReferenceEquals(_bannerBytes, data) && !_bannerBytes.AsSpan().SequenceEqual(data))
-        {
-            _bannerBytes = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return data.Length == 0 ? null : SpheneUI.Media.Texture(key, data);
+        return data.Length == 0 ? null
+            : SpheneUI.Media.Texture($"compact:banner:{_pair.UserData.UID}", data);
     }
 
     /// <summary>Pair's cached row strip image (supporter perk) for the row backdrop.</summary>

@@ -933,9 +933,12 @@ use `Controls.Checkbox` (compact themed box, label flows inline) there.
 `ImDrawListPtr.AddImage` are banned outside `UI/Design` (RS0030, see
 `BannedSymbols.txt`; CompactUI is exempt).
 
-- `Media.Texture(key, dataSource)` - async cache: returns `null` until the
-  wrap is ready, never blocks the UI thread (no `.Result`). Evict via
-  `Media.Evict(key)`.
+- `Media.Texture(key, dataSource)` / `Media.Texture(key, data)` - async
+  cache: returns `null` until the wrap is ready, never blocks the UI
+  thread (no `.Result`). The byte[] overload is content-aware: changed
+  bytes re-decode in place and the previous wrap serves until the swap
+  lands - no manual `Media.Evict(key)` needed (Evict remains for
+  dataSource callers and explicit invalidation).
 - `Media.Image(wrap, size, fit, rounding, border)` - inline image;
   `ImageInRect(drawList, …, rounding, corners)` for draw-list placement -
   pass `ImDrawFlags` corner flags to round only the edges that sit on a

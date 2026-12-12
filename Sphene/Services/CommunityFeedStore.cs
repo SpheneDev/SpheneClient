@@ -229,6 +229,25 @@ public sealed class CommunityFeedStore
         }
     }
 
+    /// <summary>Marks the cached page stale without dropping visible items -
+    /// the next request refetches in the background and the completion swaps
+    /// the page atomically, so a change push never flashes an empty feed.
+    /// Responses bound to older generations are still discarded.</summary>
+    public void Refresh()
+    {
+        lock (_lock)
+        {
+            _generation++;
+            _requested = false;
+            _loading = false;
+            _nextCursor = null;
+            _nextRetryUtc = default;
+            _refreshFailed = false;
+            _pageFailed = false;
+            _nextEventRequested = false;
+        }
+    }
+
     /// <summary>Drops the cache and bumps the generation - responses bound to
     /// older generations are discarded on arrival.</summary>
     public void Invalidate()

@@ -31,12 +31,32 @@ public static partial class SpheneUI
         private sealed class TextureEntry
         {
             public Task<IDalamudTextureWrap>? Task;
+            /// <summary>Swap decode in flight - <see cref="Task"/> keeps
+            /// serving until this lands, so updated content never flashes
+            /// the placeholder. Replaces the old eviction+recreate pattern:
+            /// byte[] callers carry their content, so a warm entry survives
+            /// identical bytes and only changed bytes trigger a re-decode.</summary>
+            public Task<IDalamudTextureWrap>? Pending;
+            /// <summary>Bytes the current task/pending decode was started for.</summary>
+            public byte[]? Data;
             public bool Failed;
+            /// <summary>Next allowed swap attempt after a failed swap decode -
+            /// corrupt payloads must not burn a decode every frame.</summary>
+            public long SwapRetryTicks;
+            /// <summary>Set once the entry left the dictionary - a prewarm
+            /// arriving late must not attach a swap to a dead entry.</summary>
+            public bool Retired;
             public long LastUsedTicks;
         }
 
         private static readonly ConcurrentDictionary<string, TextureEntry> _textures = new(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, long> _pendingEvict = new(StringComparer.Ordinal);
+        /// <summary>Wraps retired by content swaps - disposed after
+        /// <see cref="EvictDelayMs"/> like evicted wraps, since a frame in
+        /// flight may still reference them.</summary>
+        private static readonly List<(Task<IDalamudTextureWrap> Task, long Ticks)> _superseded = new();
+        private static readonly Lock _supersededLock = new();
+        private const long SwapRetryDelayMs = 3000;
         private static long _animatedDrawCount;
         /// <summary>Monotonic count of animated draws executed by
         /// <see cref="AnimatedInRect"/>; hosts diff it per frame to detect
@@ -53,6 +73,7 @@ public static partial class SpheneUI
                 foreach (var kv in _textures)
                 {
                     if (kv.Value.Task is { IsCompleted: false }) pending++;
+                    if (kv.Value.Pending is { IsCompleted: false }) pending++;
                 }
                 foreach (var kv in _animated)
                 {
@@ -101,11 +122,30 @@ public static partial class SpheneUI
         /// Cache-owned texture for <paramref name="data"/>, keyed by
         /// <paramref name="key"/>. Returns null while the texture is still
         /// decoding · render <see cref="Placeholder"/> meanwhile. The cache
-        /// owns the wrap: callers must not dispose it. Call
-        /// <see cref="Evict"/> when the underlying bytes change.
+        /// owns the wrap: callers must not dispose it. Content-aware: changed
+        /// bytes re-decode inside the entry and the previous wrap keeps
+        /// serving until the swap lands - no <see cref="Evict"/> needed.
         /// </summary>
         public static IDalamudTextureWrap? Texture(string key, byte[] data)
-            => Texture(key, () => data);
+        {
+            FlushEvictions();
+            if (_textures.TryGetValue(key, out var entry))
+            {
+                var cached = entry.Data;
+                if (cached == null
+                    || ReferenceEquals(cached, data)
+                    || (cached.Length == data.Length && cached.AsSpan().SequenceEqual(data)))
+                {
+                    return TryResolve(entry, key);
+                }
+                if (Environment.TickCount64 < entry.SwapRetryTicks)
+                {
+                    return TryResolve(entry, key);
+                }
+                return SwapData(key, entry, data);
+            }
+            return data.Length == 0 || _provider == null ? null : CreateEntry(key, data);
+        }
 
         /// <summary>
         /// Cache-owned texture resolved lazily: <paramref name="dataSource"/>
@@ -134,15 +174,77 @@ public static partial class SpheneUI
             {
                 return null;
             }
+            return CreateEntry(key, data);
+        }
 
-            entry = new TextureEntry { LastUsedTicks = Environment.TickCount64 };
+        /// <summary>Warms a decode ahead of the draw path so the first real
+        /// frame resolves instantly. Safe from any thread - it only inserts
+        /// or queues a pending swap; wrap disposal stays on the draw-time
+        /// flush. Existing entries keep their content unless the bytes
+        /// differ, in which case a background swap re-decodes.</summary>
+        internal static void Prewarm(string key, byte[] data)
+        {
+            if (_provider == null || data.Length == 0)
+            {
+                return;
+            }
+            if (_textures.TryGetValue(key, out var entry))
+            {
+                var cached = entry.Data;
+                if (cached == null
+                    || ReferenceEquals(cached, data)
+                    || (cached.Length == data.Length && cached.AsSpan().SequenceEqual(data)))
+                {
+                    return;
+                }
+                Task<IDalamudTextureWrap>? next = null;
+                try
+                {
+                    next = StartDecode(data);
+                }
+                catch (Exception ex)
+                {
+                    LogError(ex, $"Media: failed to start texture prewarm swap for {key}");
+                    return;
+                }
+                lock (entry)
+                {
+                    if (entry.Retired)
+                    {
+                        Supersede(next);
+                        return;
+                    }
+                    Supersede(entry.Pending);
+                    entry.Pending = next;
+                    entry.Data = data;
+                }
+                return;
+            }
+            var created = new TextureEntry { Data = data, LastUsedTicks = Environment.TickCount64 };
+            if (!_textures.TryAdd(key, created))
+            {
+                return;
+            }
+            try
+            {
+                created.Task = StartDecode(data);
+            }
+            catch (Exception ex)
+            {
+                created.Failed = true;
+                _textures.TryRemove(key, out _);
+                LogError(ex, $"Media: failed to start texture prewarm for {key}");
+            }
+        }
+
+        private static IDalamudTextureWrap? CreateEntry(string key, byte[] data)
+        {
+            var entry = new TextureEntry { Data = data, LastUsedTicks = Environment.TickCount64 };
             _textures[key] = entry;
             TrimCapacity();
             try
             {
-                entry.Task = IsWebP(data)
-                    ? TranscodeToPngAsync(data)
-                    : _provider.CreateFromImageAsync(data);
+                entry.Task = StartDecode(data);
             }
             catch (Exception ex)
             {
@@ -151,6 +253,46 @@ public static partial class SpheneUI
                 return null;
             }
             return TryResolve(entry, key);
+        }
+
+        /// <summary>Content swap on a live key - the new bytes decode as
+        /// <see cref="TextureEntry.Pending"/> while the previous wrap keeps
+        /// serving; an updated avatar swaps seamlessly instead of falling
+        /// back to the placeholder.</summary>
+        private static IDalamudTextureWrap? SwapData(string key, TextureEntry entry, byte[] data)
+        {
+            Task<IDalamudTextureWrap> next;
+            try
+            {
+                next = StartDecode(data);
+            }
+            catch (Exception ex)
+            {
+                LogError(ex, $"Media: failed to start texture swap for {key}");
+                return TryResolve(entry, key);
+            }
+            lock (entry)
+            {
+                Supersede(entry.Pending);
+                entry.Pending = next;
+                entry.Data = data;
+            }
+            return TryResolve(entry, key);
+        }
+
+        private static Task<IDalamudTextureWrap> StartDecode(byte[] data)
+            => IsWebP(data) ? TranscodeToPngAsync(data) : _provider!.CreateFromImageAsync(data);
+
+        private static void Supersede(Task<IDalamudTextureWrap>? task)
+        {
+            if (task == null)
+            {
+                return;
+            }
+            lock (_supersededLock)
+            {
+                _superseded.Add((task, Environment.TickCount64));
+            }
         }
 
         /// <summary>RIFF/WEBP magic check - the provider's stb decoder can't
@@ -173,6 +315,28 @@ public static partial class SpheneUI
 
         private static IDalamudTextureWrap? TryResolve(TextureEntry entry, string key)
         {
+            lock (entry)
+            {
+                var pending = entry.Pending;
+                if (pending != null)
+                {
+                    if (pending.IsCompletedSuccessfully)
+                    {
+                        var retired = entry.Task;
+                        entry.Task = pending;
+                        entry.Pending = null;
+                        entry.Failed = false;
+                        Supersede(retired);
+                    }
+                    else if (pending.IsCompleted)
+                    {
+                        entry.Pending = null;
+                        entry.SwapRetryTicks = Environment.TickCount64 + SwapRetryDelayMs;
+                        LogError(pending.Exception ?? new Exception("texture decode failed"),
+                            $"Media: texture swap decode failed for {key}");
+                    }
+                }
+            }
             var task = entry.Task;
             if (task == null || entry.Failed)
             {
@@ -222,9 +386,11 @@ public static partial class SpheneUI
         }
 
         /// <summary>Disposes wraps whose eviction delay elapsed · called
-        /// lazily from the texture entry points on the UI thread.</summary>
+        /// lazily from the texture entry points on the UI thread. Swap-
+        /// retired wraps ride the same delay.</summary>
         private static void FlushEvictions()
         {
+            FlushSuperseded();
             if (_pendingEvict.IsEmpty)
             {
                 return;
@@ -236,15 +402,54 @@ public static partial class SpheneUI
                 {
                     continue;
                 }
-                if (_textures.TryRemove(kv.Key, out var entry)
-                    && entry.Task is { IsCompletedSuccessfully: true } t)
+                if (_textures.TryRemove(kv.Key, out var entry))
                 {
-                    t.Result.Dispose();
+                    Task<IDalamudTextureWrap>? orphan;
+                    lock (entry)
+                    {
+                        entry.Retired = true;
+                        orphan = entry.Pending;
+                        entry.Pending = null;
+                    }
+                    if (entry.Task is { IsCompletedSuccessfully: true } t)
+                    {
+                        t.Result.Dispose();
+                    }
+                    // a swap decode abandoned mid-flight still finishes -
+                    // park it on the deferred list so its wrap gets disposed
+                    Supersede(orphan);
                 }
                 if (_animated.TryRemove(kv.Key, out var anim)
                     && anim is { IsCompletedSuccessfully: true } at)
                 {
                     at.Result?.Dispose();
+                }
+            }
+        }
+
+        /// <summary>Disposes swap-retired wraps once their delay elapsed and
+        /// the decode finished - incomplete tasks stay parked until then.</summary>
+        private static void FlushSuperseded()
+        {
+            if (_superseded.Count == 0)
+            {
+                return;
+            }
+            var now = Environment.TickCount64;
+            lock (_supersededLock)
+            {
+                for (var i = _superseded.Count - 1; i >= 0; i--)
+                {
+                    var (task, ticks) = _superseded[i];
+                    if (now - ticks < EvictDelayMs || !task.IsCompleted)
+                    {
+                        continue;
+                    }
+                    if (task.IsCompletedSuccessfully)
+                    {
+                        task.Result.Dispose();
+                    }
+                    _superseded.RemoveAt(i);
                 }
             }
         }

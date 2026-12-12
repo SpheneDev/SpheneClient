@@ -15,7 +15,9 @@ namespace Sphene.UI.Components;
 /// blog pages. Owns per-target state (roots page, reply caches, composer and
 /// edit buffers); every network call goes through <see cref="CommentOps"/>
 /// supplied by the host so community and blog surfaces share one impl.
-/// Depth-2 threading mirrors the server: replies flatten under their root.
+/// Depth-2 threading mirrors the server: replies page flat under their
+/// depth-0 root, but each carries the comment it actually answered -
+/// replies to replies render a "Replying to" attribution line.
 /// </summary>
 public sealed class CommentThreadView
 {
@@ -72,6 +74,12 @@ public sealed class CommentThreadView
         /// <summary>Roots whose reply pages came back empty during a focus
         /// walk - a stale ReplyCount must not retrigger fetches forever.</summary>
         public readonly HashSet<long> FocusExhaustedRoots = [];
+        /// <summary>Set by a soft invalidation - the next Draw refetches in
+        /// the background and swaps the content atomically, so a push or an
+        /// own write never collapses the visible thread back to the loader.</summary>
+        public bool RefreshPending;
+        /// <summary>One background refresh at a time.</summary>
+        public bool Refreshing;
 
         /// <summary>Drops all loaded content so the next Draw refetches.
         /// Expander state and in-progress drafts survive.</summary>
@@ -88,6 +96,21 @@ public sealed class CommentThreadView
                 Replies.Clear();
                 NextCursor = null;
                 FocusExhaustedRoots.Clear();
+                RefreshPending = false;
+                Refreshing = false;
+            }
+        }
+
+        /// <summary>Marks the loaded content stale - the next Draw runs a
+        /// background refresh that swaps the new page in atomically instead
+        /// of dropping everything to the loading placeholder first. Threads
+        /// that never loaded fall back to <see cref="Reset"/>.</summary>
+        public void Refresh()
+        {
+            lock (Gate)
+            {
+                if (Loaded) RefreshPending = true;
+                else Reset();
             }
         }
     }
@@ -138,13 +161,15 @@ public sealed class CommentThreadView
     private static void ScrollToDiscussion()
         => ImGui.SetScrollFromPosY(ImGui.GetCursorScreenPos().Y - ImGui.GetWindowPos().Y, 0.12f);
 
-    /// <summary>Drops the cached thread for one target - the next Draw
-    /// reloads roots, replies and reaction summaries.</summary>
+    /// <summary>Marks the cached thread for one target stale - the next Draw
+    /// refreshes it in the background and swaps content atomically, keeping
+    /// the last page visible instead of flashing a loader. Threads that never
+    /// loaded reset plainly.</summary>
     public void Invalidate(CommentTargetKind kind, long targetId)
     {
         lock (_threadsGate)
         {
-            if (_threads.TryGetValue($"{(int)kind}:{targetId}", out var st)) st.Reset();
+            if (_threads.TryGetValue($"{(int)kind}:{targetId}", out var st)) st.Refresh();
 #if SPHENE_DEV_BRIDGE
             Development.DevBridge.Presentation.DevBridgeCommentThreadRegistry.Remove(
                 _devRegistryInstanceId, kind.ToString(), targetId);
@@ -152,13 +177,14 @@ public sealed class CommentThreadView
         }
     }
 
-    /// <summary>Drops every cached thread - for pushes without a precise
-    /// target (reaction changes) and whole-profile refreshes.</summary>
+    /// <summary>Marks every cached thread stale - for pushes without a
+    /// precise target (reaction changes) and whole-profile refreshes. Loaded
+    /// threads refresh silently; empty ones reset to the loader.</summary>
     public void InvalidateAll()
     {
         lock (_threadsGate)
         {
-            foreach (var st in _threads.Values) st.Reset();
+            foreach (var st in _threads.Values) st.Refresh();
 #if SPHENE_DEV_BRIDGE
             Development.DevBridge.Presentation.DevBridgeCommentThreadRegistry.RemoveAll(_devRegistryInstanceId);
 #endif
@@ -295,6 +321,11 @@ public sealed class CommentThreadView
                         captured.Loading = false;
                     }
                 });
+            }
+            if (st.RefreshPending && !st.Refreshing && !st.Loading
+                && ops.LoadRoots != null)
+            {
+                RefreshThread(ops, st);
             }
             if (PendingDiscussion == (kind, targetId))
             {
@@ -596,6 +627,22 @@ public sealed class CommentThreadView
         // (avatar + gap) - the rail runs free through the avatar gutter
         using (ImRaii.PushIndent(AuthorAvatarSize + SpheneUI.Spacing.X4.Scaled))
         {
+            // replies to replies name their anchor - the thread renders flat
+            // under the root, so the answered comment's author carries the
+            // context the rail cannot
+            if (c.RootId is { } listRoot && c.ParentId is { } anchor
+                && anchor != listRoot)
+            {
+                var anchorName = "a comment";
+                if (st.Replies.TryGetValue(listRoot, out var thread)
+                    && thread.FirstOrDefault(r => r.Id == anchor) is { } parent)
+                {
+                    anchorName = (parent.Author?.UID is { } puid
+                            ? ops.DisplayName?.Invoke(puid) : null)
+                        ?? AuthorName(parent.Author) ?? "a comment";
+                }
+                SpheneUI.Text.Muted($"Replying to {anchorName}");
+            }
             if (st.EditingId == c.Id && ops.Save != null)
             {
                 // own id scope: the composer's Save/Cancel/emoji widgets must
@@ -672,10 +719,10 @@ public sealed class CommentThreadView
                 {
                     if (SpheneUI.Icons.TextButton(FontAwesomeIcon.PaperPlane, "Reply"))
                     {
-                        // replying to a reply still attaches to the root -
-                        // the server model is flat depth-2
+                        // anchor on the comment actually answered - the
+                        // server derives the depth-0 root for paging itself
                         Submit(kind, targetId, ownerUid, groupGid, ops, st,
-                            c.ParentId ?? c.Id);
+                            c.Id);
                     }
                 }
                 ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
@@ -908,14 +955,18 @@ public sealed class CommentThreadView
                 {
                     st.ReplyDraft = string.Empty;
                     st.ReplyTo = null;
-                    if (!st.Replies.TryGetValue(parentId.Value, out var replies))
+                    // replies page under their depth-0 RootId - the saved
+                    // DTO carries it; ParentId can point at a nested reply
+                    // whose key owns no list.
+                    var listKey = saved.RootId ?? parentId.Value;
+                    if (!st.Replies.TryGetValue(listKey, out var replies))
                     {
-                        st.Replies[parentId.Value] = replies = [];
+                        st.Replies[listKey] = replies = [];
                     }
                     if (!replies.Any(reply => reply.Id == saved.Id))
                     {
                         replies.Add(saved);
-                        BumpRootReplyCount(st, parentId.Value, +1);
+                        BumpRootReplyCount(st, listKey, +1);
                     }
                 }
             }
@@ -1104,6 +1155,68 @@ public sealed class CommentThreadView
                 }
             }
         }
+    }
+
+    /// <summary>Background revalidation after a soft invalidation: refetches
+    /// the first roots page plus one fresh replies page per thread that had
+    /// a loaded list, then swaps everything under the gate. The visible
+    /// content stays on screen until the swap - no loader flash on own
+    /// writes or profile pushes.</summary>
+    private static void RefreshThread(CommentOps ops, ThreadState st)
+    {
+        st.Refreshing = true;
+        st.RefreshPending = false;
+        // cancel in-flight pagination/focus applies - their pages predate the swap
+        st.Generation++;
+        st.FocusBusy = false;
+        st.FocusExhaustedRoots.Clear();
+        var generation = st.Generation;
+        var loadedLists = st.Replies.Where(kv => kv.Value.Count > 0)
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
+        _ = Task.Run(async () =>
+        {
+            var page = await ops.LoadRoots!(null).ConfigureAwait(false);
+            if (page == null)
+            {
+                lock (st.Gate)
+                {
+                    if (st.Generation == generation) st.Refreshing = false;
+                }
+                return;
+            }
+            var replies = new Dictionary<long, List<CommunityCommentDto>>(
+                page.ReplyPreviews ?? []);
+            if (ops.LoadReplies != null)
+            {
+                foreach (var (rootId, previous) in loadedLists)
+                {
+                    if (!page.Roots.Any(r => r.Id == rootId)) continue;
+                    var rp = await ops.LoadReplies(rootId, null).ConfigureAwait(false);
+                    if (rp != null && rp.Roots.Count > 0)
+                    {
+                        replies[rootId] = rp.Roots;
+                    }
+                    else if (rp == null)
+                    {
+                        // a failed refetch keeps the previous list - better
+                        // slightly stale than an emptied expanded thread
+                        replies[rootId] = previous;
+                    }
+                }
+            }
+            lock (st.Gate)
+            {
+                if (st.Generation != generation) return;
+                st.Roots = page.Roots;
+                st.NextCursor = page.NextCursor;
+                st.Replies.Clear();
+                foreach (var kv in replies)
+                {
+                    st.Replies[kv.Key] = kv.Value;
+                }
+                st.Refreshing = false;
+            }
+        });
     }
 
     private static void LoadMoreRoots(CommentOps ops, ThreadState st)

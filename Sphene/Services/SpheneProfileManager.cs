@@ -2,7 +2,9 @@ using Sphene.API.Data;
 using Sphene.API.Data.Comparer;
 using Sphene.SpheneConfiguration;
 using Sphene.Services.Mediator;
+using Sphene.UI.Design;
 using Sphene.WebAPI;
+using Dalamud.Plugin;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 
@@ -24,6 +26,15 @@ public class SpheneProfileManager : MediatorSubscriberBase
     /// <summary>Last seen identity row per uid - DisplayName/Alias resolve
     /// for surfaces that only carry a uid (comments, staff rosters).</summary>
     private readonly ConcurrentDictionary<string, UserData> _userIdentities = new(StringComparer.Ordinal);
+    /// <summary>Entries the last-known payload stays visible for while a
+    /// background fetch revalidates - a change push never flashes the
+    /// placeholder. Carried lazily when the clear lands while offline.</summary>
+    private readonly ConcurrentDictionary<UserData, byte> _staleProfiles = new(UserDataComparer.Instance);
+    private readonly ConcurrentDictionary<UserData, byte> _staleExtras = new(UserDataComparer.Instance);
+    /// <summary>One disk-seed per user per session - the disk cache
+    /// warm-starts the memory cache; the fetch still runs for freshness.</summary>
+    private readonly ConcurrentDictionary<UserData, byte> _diskSeedAttempts = new(UserDataComparer.Instance);
+    private readonly ProfileDiskCache _profileDiskCache;
     private static readonly TimeSpan _profileFetchRetryDelay = TimeSpan.FromSeconds(15);
     private readonly ProfileFetchTracker<UserData> _profileFetchTracker = new(UserDataComparer.Instance, _profileFetchRetryDelay);
     private readonly ProfileFetchTracker<UserData> _extrasFetchTracker = new(UserDataComparer.Instance, _profileFetchRetryDelay);
@@ -33,20 +44,24 @@ public class SpheneProfileManager : MediatorSubscriberBase
     private readonly SpheneProfileData _nsfwProfileData = new(IsFlagged: false, IsNSFW: false, _spheneLogoNsfw, string.Empty, _nsfw);
 
     public SpheneProfileManager(ILogger<SpheneProfileManager> logger, SpheneConfigService SpheneConfigService,
-        SpheneMediator mediator, ApiController apiController) : base(logger, mediator)
+        SpheneMediator mediator, ApiController apiController,
+        IDalamudPluginInterface pluginInterface) : base(logger, mediator)
     {
         _SpheneConfigService = SpheneConfigService;
         _apiController = apiController;
+        _profileDiskCache = new ProfileDiskCache(logger,
+            pluginInterface.ConfigDirectory.FullName);
 
         Mediator.Subscribe<ClearProfileDataMessage>(this, (msg) =>
         {
             if (msg.UserData != null)
             {
-                _spheneProfiles.Remove(msg.UserData, out _);
-                _spheneProfileExtras.Remove(msg.UserData, out _);
-                _userIdentities.Remove(msg.UserData.UID, out _);
-                _profileFetchTracker.Drop(msg.UserData);
-                _extrasFetchTracker.Drop(msg.UserData);
+                // keep the last-known payload visible - the background
+                // revalidation swaps it atomically instead of flashing the
+                // placeholder profile for a frame or more
+                _staleProfiles[msg.UserData] = 0;
+                _staleExtras[msg.UserData] = 0;
+                TryRefreshStale(msg.UserData);
             }
             else
             {
@@ -55,6 +70,9 @@ public class SpheneProfileManager : MediatorSubscriberBase
                 _userIdentities.Clear();
                 _profileFetchTracker.Reset();
                 _extrasFetchTracker.Reset();
+                _staleProfiles.Clear();
+                _staleExtras.Clear();
+                _diskSeedAttempts.Clear();
             }
         });
         Mediator.Subscribe<DisconnectedMessage>(this, (_) =>
@@ -64,6 +82,9 @@ public class SpheneProfileManager : MediatorSubscriberBase
             _userIdentities.Clear();
             _profileFetchTracker.Reset();
             _extrasFetchTracker.Reset();
+            _staleProfiles.Clear();
+            _staleExtras.Clear();
+            _diskSeedAttempts.Clear();
         });
         Mediator.Subscribe<ConnectedMessage>(this, (_) =>
         {
@@ -71,11 +92,23 @@ public class SpheneProfileManager : MediatorSubscriberBase
             _extrasFetchTracker.ResetFailures();
             // Entries parked on the placeholder after a failed fetch are
             // dropped so the next read pulls the real profile instead of
-            // waiting out the retry cooldown.
+            // waiting out the retry cooldown. Everything else survived the
+            // disconnect and goes stale - each next read revalidates lazily.
             foreach (var kvp in _spheneProfiles)
             {
                 if (ReferenceEquals(kvp.Value, _defaultProfileData))
+                {
                     _spheneProfiles.TryRemove(kvp.Key, out var _);
+                }
+                else
+                {
+                    _staleProfiles[kvp.Key] = 0;
+                    _staleExtras[kvp.Key] = 0;
+                }
+            }
+            foreach (var kvp in _spheneProfileExtras)
+            {
+                _staleExtras[kvp.Key] = 0;
             }
         });
     }
@@ -85,7 +118,15 @@ public class SpheneProfileManager : MediatorSubscriberBase
         if (_spheneProfiles.TryGetValue(data, out var profile)
             && !ReferenceEquals(profile, _defaultProfileData))
         {
+            TryRefreshStale(data);
             return profile;
+        }
+
+        // the persisted payload warm-starts the memory cache once per
+        // session - avatars render before the first server answer even lands
+        if (_diskSeedAttempts.TryAdd(data, 0))
+        {
+            _ = Task.Run(() => SeedFromDisk(data));
         }
 
         // A hub read only makes sense while connected - offline reads return
@@ -97,12 +138,39 @@ public class SpheneProfileManager : MediatorSubscriberBase
 
         if (_profileFetchTracker.TryBeginFetch(data, DateTimeOffset.UtcNow))
         {
-            _spheneProfiles[data] = _loadingProfileData;
+            // a disk seed may land between the miss check and this store -
+            // never downgrade a real payload back to the loading placeholder
+            var entry = _spheneProfiles.AddOrUpdate(data, _loadingProfileData,
+                (_, existing) => ReferenceEquals(existing, _defaultProfileData)
+                    ? _loadingProfileData : existing);
             _ = Task.Run(() => GetSpheneProfileFromService(data));
-            return _loadingProfileData;
+            return entry;
         }
 
         return profile ?? _loadingProfileData;
+    }
+
+    /// <summary>Warms the caches for a freshly added pair ahead of the first
+    /// row render: the persisted payload seeds memory (avatars survive
+    /// restarts/reconnects) and the live fetch revalidates it - by the time
+    /// the UI opens, real data is already in place.</summary>
+    public void WarmStart(UserData data)
+    {
+        if (_diskSeedAttempts.TryAdd(data, 0))
+        {
+            _ = Task.Run(() => SeedFromDisk(data));
+        }
+        if (!_apiController.IsConnected)
+        {
+            return;
+        }
+        if (_profileFetchTracker.TryBeginFetch(data, DateTimeOffset.UtcNow))
+        {
+            _spheneProfiles.AddOrUpdate(data, _loadingProfileData,
+                (_, existing) => ReferenceEquals(existing, _defaultProfileData)
+                    ? _loadingProfileData : existing);
+            _ = Task.Run(() => GetSpheneProfileFromService(data));
+        }
     }
 
     internal SpheneProfileData? GetAvatarProfile(UserData data)
@@ -131,7 +199,12 @@ public class SpheneProfileManager : MediatorSubscriberBase
     {
         if (_spheneProfileExtras.TryGetValue(data, out var extras))
         {
+            TryRefreshStale(data);
             return extras;
+        }
+        if (_diskSeedAttempts.TryAdd(data, 0))
+        {
+            _ = Task.Run(() => SeedFromDisk(data));
         }
         if (!_apiController.IsConnected)
         {
@@ -205,11 +278,12 @@ public class SpheneProfileManager : MediatorSubscriberBase
         return result;
     }
 
-    /// <summary>Drops the cached extras so the next read refetches.</summary>
+    /// <summary>Marks the cached extras stale - the next read keeps serving
+    /// the last payload while a background fetch swaps it atomically.</summary>
     public void InvalidateProfileExtras(UserData data)
     {
-        _spheneProfileExtras.Remove(data, out _);
-        _extrasFetchTracker.Drop(data);
+        _staleExtras[data] = 0;
+        TryRefreshStale(data);
     }
 
     private async Task GetProfileExtrasFromService(UserData data)
@@ -218,7 +292,9 @@ public class SpheneProfileManager : MediatorSubscriberBase
         {
             var extras = await _apiController.UserGetProfileExtras(new API.Dto.User.UserDto(data)).ConfigureAwait(false);
             _spheneProfileExtras[data] = extras;
+            _profileDiskCache.StoreExtras(data.UID, extras);
             _extrasFetchTracker.ReportSucceeded(data);
+            _staleExtras.TryRemove(data, out _);
         }
         catch (Exception ex)
         {
@@ -234,32 +310,126 @@ public class SpheneProfileManager : MediatorSubscriberBase
         {
             var profile = await _apiController.UserGetProfile(new API.Dto.User.UserDto(data)).ConfigureAwait(false);
             if (profile.User != null) _userIdentities[profile.User.UID] = profile.User;
-            SpheneProfileData profileData = new(profile.Disabled, profile.IsNSFW ?? false,
-                string.IsNullOrEmpty(profile.ProfilePictureBase64) ? _spheneLogo : profile.ProfilePictureBase64,
-                !string.IsNullOrEmpty(data.Alias) && !string.Equals(data.Alias, data.UID, StringComparison.Ordinal) ? _spheneSupporter : string.Empty,
-                string.IsNullOrEmpty(profile.Description) ? _noDescription : profile.Description,
-                profile.StatusMessage ?? string.Empty, profile.Tags ?? string.Empty,
-                profile.BannerImageBase64 ?? string.Empty, profile.Theme ?? string.Empty,
-                profile.Visibility ?? 0, profile.RowImageBase64 ?? string.Empty,
-                profile.Links, profile.PublicProfile ?? false,
-                profile.Audience ?? 0);
-            if (profileData.IsNSFW && !_SpheneConfigService.Current.ProfilesAllowNsfw && !string.Equals(_apiController.UID, data.UID, StringComparison.Ordinal))
-            {
-                _spheneProfiles[data] = _nsfwProfileData;
-            }
-            else
-            {
-                _spheneProfiles[data] = profileData;
-            }
+            _profileDiskCache.StoreProfile(profile);
+            _spheneProfiles.TryGetValue(data, out var previous);
+            var mapped = ApplyNsfwGate(data, MapProfileData(profile, data));
+            _spheneProfiles[data] = mapped;
+            PrewarmMedia(data, previous, mapped);
             _profileFetchTracker.ReportSucceeded(data);
+            _staleProfiles.TryRemove(data, out _);
         }
         catch (Exception ex)
         {
             // The placeholder is parked but retryable - a failure must not pin
-            // it for the rest of the session.
+            // it for the rest of the session. A revalidation failure keeps
+            // the last-known profile rather than downgrading it.
             Logger.LogWarning(ex, "Failed to get Profile from service for user {user}", data);
-            _spheneProfiles[data] = _defaultProfileData;
+            if (!_spheneProfiles.TryGetValue(data, out var existing)
+                || ReferenceEquals(existing, _loadingProfileData))
+            {
+                _spheneProfiles[data] = _defaultProfileData;
+            }
             _profileFetchTracker.ReportFailed(data, DateTimeOffset.UtcNow);
         }
     }
+
+    /// <summary>Revalidates entries marked stale by a change push - lazy so
+    /// a reconnect cannot stampede, and skipped while a fetch is in
+    /// flight.</summary>
+    private void TryRefreshStale(UserData data)
+    {
+        if (!_apiController.IsConnected) return;
+        var now = DateTimeOffset.UtcNow;
+        if (_staleProfiles.ContainsKey(data)
+            && _profileFetchTracker.TryBeginFetch(data, now))
+        {
+            _ = Task.Run(() => GetSpheneProfileFromService(data));
+        }
+        if (_staleExtras.ContainsKey(data)
+            && _extrasFetchTracker.TryBeginFetch(data, now))
+        {
+            _ = Task.Run(() => GetProfileExtrasFromService(data));
+        }
+    }
+
+    /// <summary>Seeds the memory caches from the persisted payload - runs
+    /// once per user per session, only fills entries that are still
+    /// missing/loading.</summary>
+    private void SeedFromDisk(UserData data)
+    {
+        try
+        {
+            // a failure-parked default entry counts as missing - the disk
+            // payload is a better placeholder than the logo either way
+            if (!_spheneProfiles.TryGetValue(data, out var current)
+                || ReferenceEquals(current, _loadingProfileData)
+                || ReferenceEquals(current, _defaultProfileData))
+            {
+                var cached = _profileDiskCache.TryLoadProfile(data.UID);
+                if (cached != null)
+                {
+                    if (cached.User != null) _userIdentities[cached.User.UID] = cached.User;
+                    var mapped = ApplyNsfwGate(data, MapProfileData(cached, data));
+                    _spheneProfiles[data] = mapped;
+                    PrewarmMedia(data, null, mapped);
+                    Logger.LogDebug("Profile disk seed hit for {user} avatar={avatar} banner={banner}",
+                        data.AliasOrUID, mapped.ImageData.Value.Length, mapped.BannerImageData.Value.Length);
+                }
+            }
+            if (!_spheneProfileExtras.ContainsKey(data))
+            {
+                var extras = _profileDiskCache.TryLoadExtras(data.UID);
+                if (extras != null)
+                {
+                    _spheneProfileExtras[data] = extras;
+                    // seeded extras are last-known data - the first read
+                    // revalidates them in the background
+                    _staleExtras[data] = 0;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Profile disk seed failed for {user}", data);
+        }
+    }
+
+    /// <summary>Kicks compact avatar/banner decodes off the draw path when a
+    /// payload lands with changed bytes - the first rendered frame after a
+    /// seed or fetch finds the wrap already decoding.</summary>
+    private void PrewarmMedia(UserData data, SpheneProfileData? previous, SpheneProfileData current)
+    {
+        if (ReferenceEquals(current, _nsfwProfileData) || ReferenceEquals(current, _loadingProfileData)
+            || ReferenceEquals(current, _defaultProfileData))
+        {
+            return;
+        }
+        var avatar = current.ImageData.Value;
+        if (avatar.Length > 0 && !ReferenceEquals(avatar, previous?.ImageData.Value))
+        {
+            SpheneUI.Media.Prewarm($"compact:avatar:{data.UID}", avatar);
+        }
+        var banner = current.BannerImageData.Value;
+        if (banner.Length > 0 && !ReferenceEquals(banner, previous?.BannerImageData.Value))
+        {
+            SpheneUI.Media.Prewarm($"compact:banner:{data.UID}", banner);
+        }
+    }
+
+    private static SpheneProfileData MapProfileData(API.Dto.User.UserProfileDto profile, UserData data)
+        => new(profile.Disabled, profile.IsNSFW ?? false,
+            string.IsNullOrEmpty(profile.ProfilePictureBase64) ? _spheneLogo : profile.ProfilePictureBase64,
+            !string.IsNullOrEmpty(data.Alias) && !string.Equals(data.Alias, data.UID, StringComparison.Ordinal) ? _spheneSupporter : string.Empty,
+            string.IsNullOrEmpty(profile.Description) ? _noDescription : profile.Description,
+            profile.StatusMessage ?? string.Empty, profile.Tags ?? string.Empty,
+            profile.BannerImageBase64 ?? string.Empty, profile.Theme ?? string.Empty,
+            profile.Visibility ?? 0, profile.RowImageBase64 ?? string.Empty,
+            profile.Links, profile.PublicProfile ?? false,
+            profile.Audience ?? 0);
+
+    private SpheneProfileData ApplyNsfwGate(UserData data, SpheneProfileData profileData)
+        => profileData.IsNSFW && !_SpheneConfigService.Current.ProfilesAllowNsfw
+            && !string.Equals(_apiController.UID, data.UID, StringComparison.Ordinal)
+            ? _nsfwProfileData
+            : profileData;
 }

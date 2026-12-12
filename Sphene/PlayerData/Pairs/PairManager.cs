@@ -42,6 +42,9 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
     private readonly DalamudUtilService _dalamudUtilService;
     private readonly PlayerPerformanceConfigService _playerPerformanceConfigService;
     private readonly ServerConfigurationManager _serverConfigurationManager;
+    /// <summary>Lazy - ApiController sits upstream of PairManager, so the
+    /// profile manager cannot be resolved at construction.</summary>
+    private readonly Lazy<SpheneProfileManager> _spheneProfileManager;
     private const int LegacyAckAssumeSuccessSeconds = 5;
     private readonly ConcurrentDictionary<string, Timer> _legacyAckAssumeSuccessTimers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _pendingOfflineGrace = new(StringComparer.Ordinal);
@@ -71,8 +74,10 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
                 Lazy<AreaBoundSyncshellService> areaBoundSyncshellService,
                 VisibilityGateService visibilityGateService, PairCharacterCacheConfigService pairCharacterCacheConfigService,
                 DalamudUtilService dalamudUtilService, PlayerPerformanceConfigService playerPerformanceConfigService,
-                ServerConfigurationManager serverConfigurationManager) : base(logger, mediator)
+                ServerConfigurationManager serverConfigurationManager,
+                Lazy<SpheneProfileManager> spheneProfileManager) : base(logger, mediator)
     {
+        _spheneProfileManager = spheneProfileManager;
         _pairFactory = pairFactory;
         _configurationService = configurationService;
         _dalamudContextMenu = dalamudContextMenu;
@@ -384,6 +389,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         }
 
         RestorePairCharacterDataFromCache(_allClientPairs[dto.User], created);
+        _spheneProfileManager.Value.WarmStart(dto.User);
         ProcessPendingPairEvents(dto.User.UID);
         RecreateLazy();
     }
@@ -451,6 +457,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             dto.User.AliasOrUID, _allClientPairs[dto.User].UserPair.IndividualPairStatus,
             dto.IsOutgoingIndividualPair, created, declinedInbound);
         RestorePairCharacterDataFromCache(_allClientPairs[dto.User], created);
+        _spheneProfileManager.Value.WarmStart(dto.User);
         ProcessPendingPairEvents(dto.User.UID);
         UpdateIndividualPairRequestState(dto.User, dto.IndividualPairStatus, dto.IsOutgoingIndividualPair);
         RecreateLazy();
@@ -491,6 +498,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             dto.User.AliasOrUID, _allClientPairs[dto.User].UserPair.IndividualPairStatus,
             dto.IsOutgoingIndividualPair, created, declinedInbound);
         RestorePairCharacterDataFromCache(_allClientPairs[dto.User], created);
+        _spheneProfileManager.Value.WarmStart(dto.User);
         ProcessPendingPairEvents(dto.User.UID);
         UpdateIndividualPairRequestState(dto.User, dto.IndividualPairStatus, dto.IsOutgoingIndividualPair);
         RecreateLazy();
