@@ -904,7 +904,12 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
                 {
                     await Task.Delay(2000).ConfigureAwait(false);
                     await LoadOnlinePairsAsync().ConfigureAwait(false);
-                    Mediator.Publish(new DelayedFrameworkUpdateMessage());
+                    // SameThreadMessage subscribers run on the publisher's
+                    // thread - marshal so framework-bound handlers (visible
+                    // user scan, IPC checks) do not hit EnsureIsOnFramework
+                    await _dalamudUtil.RunOnFrameworkThread(
+                        () => Mediator.Publish(new DelayedFrameworkUpdateMessage()))
+                        .ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

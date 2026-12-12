@@ -189,8 +189,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private string? _profileAlias;
     private byte[]? _profileAvatarBytes;
     private byte[]? _profileBannerBytes;
-    private byte[] _lastDraftAvatarBytes = [];
-    private byte[] _lastDraftBannerBytes = [];
     private readonly UnsavedChangesToast _profileToast = new();
 
     /// <summary>Contextual post/event/photo editors · anchored flyouts on the community page.</summary>
@@ -257,12 +255,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly CommunityFeedStore _friendActivity = new();
     private Pair? _viewingFriend;
     private readonly Dictionary<string, SyncshellAdminUI> _embeddedAdminPanels = new(StringComparer.Ordinal);
-    private byte[] _lastAvatarBytes = [];
-    private byte[] _lastBannerBytes = [];
-    private byte[] _friendAvatarBytes = [];
-    private byte[] _friendBannerBytes = [];
-    private readonly Dictionary<string, byte[]> _friendListImageBytes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, byte[]> _friendRowImageBytes = new(StringComparer.Ordinal);
     private string? _noteEditUid;
     private string _noteEditBuffer = string.Empty;
     private List<AreaBoundSyncshellDto>? _areaBoundShells;
@@ -575,19 +567,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         });
         Mediator.Subscribe<ClearProfileDataMessage>(this, (msg) =>
         {
-            if (msg.UserData == null || string.Equals(msg.UserData.UID, _apiController.UID, StringComparison.Ordinal))
-            {
-                SpheneUI.Media.Evict(AvatarKey);
-                SpheneUI.Media.Evict(BannerKey);
-            }
+            // avatar/banner textures swap content-aware inside the media
+            // cache - the push already refreshed the profile data they read
             if (msg.UserData == null
                 || (_viewingFriend != null
                     && string.Equals(msg.UserData.UID, _viewingFriend.UserData.UID, StringComparison.Ordinal)))
             {
-                SpheneUI.Media.Evict(FriendAvatarKey);
-                SpheneUI.Media.Evict(FriendBannerKey);
-                _friendAvatarBytes = [];
-                _friendBannerBytes = [];
                 _friendActivity.Invalidate();
             }
             // Comment threads cache per post and only refetch on invalidate -
@@ -1744,8 +1729,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         if (!ReferenceEquals(nextFriend, _viewingFriend))
         {
             _viewingFriend = nextFriend;
-            _friendAvatarBytes = [];
-            _friendBannerBytes = [];
         }
         if (_activePage != target.Page)
         {
@@ -1921,8 +1904,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private void ClearViewingFriend()
     {
         _viewingFriend = null;
-        _friendAvatarBytes = [];
-        _friendBannerBytes = [];
     }
 
     protected override void Dispose(bool disposing)
@@ -2712,66 +2693,28 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private IDalamudTextureWrap? GetAvatarTexture(SpheneProfileData profile)
     {
-        if (!profile.ImageData.Value.SequenceEqual(_lastAvatarBytes))
-        {
-            _lastAvatarBytes = profile.ImageData.Value;
-            SpheneUI.Media.Evict(AvatarKey);
-        }
-        return SpheneUI.Media.Texture(AvatarKey, _lastAvatarBytes);
+        var data = profile.ImageData.Value;
+        return data.Length == 0 ? null : SpheneUI.Media.Texture(AvatarKey, data);
     }
 
     private IDalamudTextureWrap? GetBannerTexture(SpheneProfileData profile)
     {
         var data = profile.BannerImageData.Value;
-        if (data.Length == 0)
-        {
-            return null;
-        }
-        if (!data.SequenceEqual(_lastBannerBytes))
-        {
-            _lastBannerBytes = data;
-            SpheneUI.Media.Evict(BannerKey);
-        }
-        return SpheneUI.Media.Texture(BannerKey, _lastBannerBytes);
+        return data.Length == 0 ? null : SpheneUI.Media.Texture(BannerKey, data);
     }
 
-    private static IDalamudTextureWrap? GetFriendTexture(string key, byte[] data, ref byte[] last)
-    {
-        if (data.Length == 0)
-        {
-            return null;
-        }
-        if (!data.SequenceEqual(last))
-        {
-            last = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return SpheneUI.Media.Texture(key, last);
-    }
+    /// <summary>Content-aware texture lookup - the media cache swaps on
+    /// changed bytes itself, no caller-side eviction needed.</summary>
+    private static IDalamudTextureWrap? GetFriendTexture(string key, byte[] data)
+        => data.Length == 0 ? null : SpheneUI.Media.Texture(key, data);
 
-    private SpheneUI.Media.AnimatedImage? GetFriendRowImage(string uid, byte[] data)
-    {
-        var key = $"friendrow:{uid}";
-        if (!_friendRowImageBytes.TryGetValue(uid, out var last)
-            || !last.SequenceEqual(data))
-        {
-            _friendRowImageBytes[uid] = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return SpheneUI.Media.Animated(key, data);
-    }
+    private static SpheneUI.Media.AnimatedImage? GetFriendRowImage(string uid, byte[] data)
+        => data.Length == 0 ? null : SpheneUI.Media.Animated($"friendrow:{uid}", data);
 
-    private IDalamudTextureWrap? FriendListAvatar(string uid, SpheneProfileData profile)
+    private static IDalamudTextureWrap? FriendListAvatar(string uid, SpheneProfileData profile)
     {
         var data = profile.ImageData.Value;
-        var key = $"hubfriend-list:{uid}";
-        if (!_friendListImageBytes.TryGetValue(uid, out var last)
-            || !last.SequenceEqual(data))
-        {
-            _friendListImageBytes[uid] = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return SpheneUI.Media.Texture(key, data);
+        return data.Length == 0 ? null : SpheneUI.Media.Texture($"hubfriend-list:{uid}", data);
     }
 
     /// <summary>Home world of an online pair · empty while the remote
@@ -2808,12 +2751,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var profile = _spheneProfileManager.GetSpheneProfile(new UserData(_apiController.UID));
         var renderProfile = EffectiveProfilePreview(profile);
         var pfpWrap = _profileAvatarBytes != null
-            ? GetFriendTexture("hub:profile-draft:avatar", _profileAvatarBytes,
-                ref _lastDraftAvatarBytes)
+            ? GetFriendTexture("hub:profile-draft:avatar", _profileAvatarBytes)
             : GetAvatarTexture(profile);
         var bannerWrap = _profileBannerBytes != null
-            ? GetFriendTexture("hub:profile-draft:banner", _profileBannerBytes,
-                ref _lastDraftBannerBytes)
+            ? GetFriendTexture("hub:profile-draft:banner", _profileBannerBytes)
             : GetBannerTexture(profile);
         var profileTheme = renderProfile.ProfileTheme.Value;
 
@@ -3511,12 +3452,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var previewTheme = PreviewStyleTheme();
 
         var pfpWrap = _profileAvatarBytes != null
-            ? GetFriendTexture("hub:profile-draft:avatar", _profileAvatarBytes,
-                ref _lastDraftAvatarBytes)
+            ? GetFriendTexture("hub:profile-draft:avatar", _profileAvatarBytes)
             : GetAvatarTexture(previewProfile);
         var bannerWrap = _profileBannerBytes != null
-            ? GetFriendTexture("hub:profile-draft:banner", _profileBannerBytes,
-                ref _lastDraftBannerBytes)
+            ? GetFriendTexture("hub:profile-draft:banner", _profileBannerBytes)
             : GetBannerTexture(previewProfile);
 
         // Save/Reset stay docked right on the action row · the profile card
@@ -8360,8 +8299,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var theme = SpheneTheme.Current;
         var profile = _spheneProfileManager.GetSpheneProfile(pair.UserData);
         var friendTheme = profile.ProfileTheme.Value;
-        var avatar = GetFriendTexture(FriendAvatarKey, profile.ImageData.Value, ref _friendAvatarBytes);
-        var banner = GetFriendTexture(FriendBannerKey, profile.BannerImageData.Value, ref _friendBannerBytes);
+        var avatar = GetFriendTexture(FriendAvatarKey, profile.ImageData.Value);
+        var banner = GetFriendTexture(FriendBannerKey, profile.BannerImageData.Value);
 
         var friendSubtitle = !string.IsNullOrWhiteSpace(pair.UserData.Alias)
             ? "@" + pair.UserData.Alias

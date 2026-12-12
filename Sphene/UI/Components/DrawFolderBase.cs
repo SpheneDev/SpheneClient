@@ -42,7 +42,7 @@ public abstract class DrawFolderBase : IDrawFolder
     /// <summary>Whether the header shows the online/total count pill.</summary>
     protected virtual bool ShowCountBadge => true;
 
-    /// <summary>Accent tinting the header zone inside the shared surface —
+    /// <summary>Accent tinting the header zone inside the shared surface -
     /// per-folder semantics (offline reads warm, the rest stays accent).</summary>
     protected virtual Vector4 SurfaceHeaderAccent => SpheneTheme.Current.CompactAccent;
 
@@ -52,11 +52,11 @@ public abstract class DrawFolderBase : IDrawFolder
     /// <summary>Whether the folder has visible rows to show when expanded.</summary>
     internal bool HasVisiblePairs => DrawPairs.Any();
 
-    /// <summary>Body indent shared by the folder body — the consistent inner
+    /// <summary>Body indent shared by the folder body - the consistent inner
     /// group margin the rows keep from their parent surface.</summary>
     internal static float BodyIndent => 10f * SpheneUI.Scale;
 
-    /// <summary>Right inset folder bodies keep from their parent surface —
+    /// <summary>Right inset folder bodies keep from their parent surface -
     /// mirrors <see cref="BodyIndent"/> so rows sit symmetric inside it.</summary>
     private static float RowBodyRightInset => 10f * SpheneUI.Scale;
 
@@ -74,11 +74,11 @@ public abstract class DrawFolderBase : IDrawFolder
         }
 
         // Expanded: the header stays the exact same standalone glass pill as
-        // in the collapsed state — full border all around, nothing about it
+        // in the collapsed state - full border all around, nothing about it
         // changes. The group body grows out from underneath it: a border-only
         // outline in the uniform group color whose top edge hides behind the
         // opaque pill, so the sides read as continuous edges emerging from
-        // the header. The body interior stays transparent — rows rest on the
+        // the header. The body interior stays transparent - rows rest on the
         // window backdrop.
         var theme = SpheneTheme.Current;
         var dl = ImGui.GetWindowDrawList();
@@ -112,7 +112,7 @@ public abstract class DrawFolderBase : IDrawFolder
 
     /// <summary>The expanded body inside the shared surface: indented rows or
     /// the empty message, with no separating rules between them. Rows keep the
-    /// body margin on both sides — the right bound is pulled in from the
+    /// body margin on both sides - the right bound is pulled in from the
     /// active content bound so the row edge does not glue to the surface edge.
     /// <paramref name="applyIndent"/> is false inside nested containers where
     /// the caller already positioned the body; <paramref name="insetFromBound"/>
@@ -165,7 +165,7 @@ public abstract class DrawFolderBase : IDrawFolder
         }
     }
 
-    /// <summary>The collapse header merged into a host container's top edge —
+    /// <summary>The collapse header merged into a host container's top edge -
     /// the nested syncshell container shows the same header-zone treatment as
     /// the parent group surface, not an inset band.</summary>
     internal void DrawMergedHeader() => DrawFolderHeader();
@@ -175,7 +175,7 @@ public abstract class DrawFolderBase : IDrawFolder
 
     /// <summary>
     /// A compact informational strip for an expanded folder with nothing to
-    /// show — drawn INSIDE the owning container's surface (the nested group
+    /// show - drawn INSIDE the owning container's surface (the nested group
     /// container or the shared folder surface), never floating on the
     /// backdrop. The border stays subtle but must be a visible stroke.
     /// </summary>
@@ -184,7 +184,7 @@ public abstract class DrawFolderBase : IDrawFolder
         var text = EmptyFolderMessage();
         if (string.IsNullOrEmpty(text)) return;
 
-        // Just the muted line centered inside the container's body — no own
+        // Just the muted line centered inside the container's body - no own
         // background or frame, the container surface carries it.
         var width = MathF.Max(1f, SpheneUI.Controls.BoundedAvailX());
         var min = ImGui.GetCursorScreenPos();
@@ -234,7 +234,7 @@ public abstract class DrawFolderBase : IDrawFolder
             var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * scale), headerH * 0.5f);
             if (!inSurface)
             {
-                // collapsed band — same arcane glass family as the expanded
+                // collapsed band - same arcane glass family as the expanded
                 // surface, so the contracted state doesn't fall back to the
                 // old flat look
                 SpheneUI.CompactGlass.GlassSurface(dl, min, max, rounding,
@@ -250,7 +250,7 @@ public abstract class DrawFolderBase : IDrawFolder
             }
 
             var lineTop = min.Y + MathF.Max(0f, (headerH - ImGui.GetFrameHeight()) * 0.5f);
-            // caret glyph optically centered in the band — the caret shape
+            // caret glyph optically centered in the band - the caret shape
             // sits high inside its line box, so it is positioned by its real
             // glyph size instead of the frame metrics
             var caretGlyph = open ? FontAwesomeIcon.CaretDown : FontAwesomeIcon.CaretRight;
@@ -260,14 +260,14 @@ public abstract class DrawFolderBase : IDrawFolder
                 caretSize = ImGui.CalcTextSize(caretGlyph.ToIconString());
             }
             // optical nudge: the caret glyph's visual mass sits high inside
-            // its line box — shift it down by a quarter line height so it
+            // its line box - shift it down by a quarter line height so it
             // centers on the text/icons beside it, not on the em box
-            // caret-right sits lower inside its em box than caret-down —
+            // caret-right sits lower inside its em box than caret-down -
             // it needs a slightly stronger upward correction to read centered
             var caretNudge = open ? 0.0f : -0.06f;
             var caretTop = min.Y + MathF.Max(0f, (headerH - caretSize.Y) * 0.5f)
                 + caretSize.Y * caretNudge;
-            // layout item stays on the normal line top — SameLine must align
+            // layout item stays on the normal line top - SameLine must align
             // the rest of the row there, not at the nudged caret position
             ImGui.SetCursorScreenPos(new Vector2(min.X + SpheneUI.Spacing.X8.Scaled, lineTop));
             ImGui.Dummy(new Vector2(caretSize.X, ImGui.GetFrameHeight()));
@@ -320,7 +320,7 @@ public abstract class DrawFolderBase : IDrawFolder
         SpheneUI.Layout.Badge(countText, SpheneTheme.Current.CompactAccent);
         SpheneUI.AttachTooltip(OnlinePairs + " online" + Environment.NewLine + TotalPairs + " total");
         // the badge's repositioned item leaves CursorPosPrevLine anchored at
-        // the pill's centered offset — re-anchor the line start to the row top
+        // the pill's centered offset - re-anchor the line start to the row top
         ImGui.SetCursorScreenPos(new Vector2(pillPos.X + pillW, pillPos.Y - padY));
         ImGui.Dummy(Vector2.Zero);
         return pillLeft;

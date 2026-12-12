@@ -95,7 +95,10 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
     /// </summary>
     public void EnsureRequested()
     {
-        if (!_store.ShouldRequest(DateTime.UtcNow))
+        // fetching while the hub is still building throws - stay pending
+        // and let the first post-connect ensure trigger the real request
+        if (!_apiController.IsConnected
+            || !_store.ShouldRequest(DateTime.UtcNow))
         {
             return;
         }
@@ -135,7 +138,8 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
     /// bound to the For You store's own generation.</summary>
     public void EnsureForYouRequested()
     {
-        if (!_forYouStore.ShouldRequest(DateTime.UtcNow)) return;
+        if (!_apiController.IsConnected
+            || !_forYouStore.ShouldRequest(DateTime.UtcNow)) return;
         _forYouStore.MarkRequested();
         _ = RefreshForYou();
     }
@@ -155,7 +159,8 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
     /// <summary>Fetches the ranked slice; dedupes concurrent calls.</summary>
     public async Task RefreshForYou()
     {
-        if (!_forYouStore.TryBeginRefresh(out var request)) return;
+        if (!_apiController.IsConnected
+            || !_forYouStore.TryBeginRefresh(out var request)) return;
         try
         {
             var page = await _apiController.UserGetForYouFeed(
@@ -173,7 +178,8 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
     /// <summary>Fetches the first page; dedupes concurrent calls.</summary>
     public async Task Refresh()
     {
-        if (!_store.TryBeginRefresh(out var request)) return;
+        if (!_apiController.IsConnected
+            || !_store.TryBeginRefresh(out var request)) return;
         try
         {
             await _store.ReadVisiblePages(request, _apiController.GroupGetCommunityFeedPage).ConfigureAwait(false);

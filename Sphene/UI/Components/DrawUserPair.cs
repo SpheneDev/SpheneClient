@@ -52,7 +52,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
     private readonly ChatService _chatService;
     private object? _staffRoleStateSource;
     private List<SyncshellStaffRoleDto>? _staffRoleCache;
-    private byte[] _rowImageBytes = [];
+
     private float _menuWidth = -1;
     private bool _wasHovered = false;
     private bool _avatarHovered = false;
@@ -186,7 +186,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         var hasTimingLeader = _localPairEmoteForceSyncService.IsLeader(_pair.UserData.UID);
 #endif
         var rowTheme = SpheneTheme.Current;
-        // the flat hover wash is deliberately weakened — the pair's own
+        // the flat hover wash is deliberately weakened - the pair's own
         // RowHover gradient keeps ownership of the hover interior; the theme
         // token still controls hue, only its strength is dampened
         var hoverWash = rowTheme.CompactPairRowHover;
@@ -209,7 +209,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             var rowRadius = MathF.Min(rowRounding, rowHeight * 0.5f);
 
             // the pair's own list-row styling: theme effects plus the supporter
-            // row image strip — chrome paints only while hovered, rows stay
+            // row image strip - chrome paints only while hovered, rows stay
             // bare on the group surface at rest; hover adds the dimensional
             // glass contour on top of the runtime backdrop
             var profile = _spheneProfileManager.GetSpheneProfile(_pair.UserData);
@@ -224,7 +224,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 SpheneUI.Profile.RowBackdrop(drawList, rowMin, rowMax, accent, _wasHovered, hoverT,
                     profileTheme.RowHover, profileTheme.RowIdle, rowImage, rowRadius,
                     whiteWashScale: 0.1f, edgeScale: 0.45f);
-                // glass contour on top of the runtime backdrop — translucent,
+                // glass contour on top of the runtime backdrop - translucent,
                 // so the user's own gradient keeps ownership of the interior
                 var rowDepth = SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.25f);
                 SpheneUI.CompactGlass.FillRoundedVerticalGradient(drawList, rowMin, rowMax, rowRadius,
@@ -300,13 +300,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
     private SpheneUI.Media.AnimatedImage? PairRowImage(SpheneProfileData profile)
     {
         var data = profile.RowImageData.Value;
-        var key = $"compact:row:{_pair.UserData.UID}";
-        if (!ReferenceEquals(_rowImageBytes, data) && !_rowImageBytes.AsSpan().SequenceEqual(data))
-        {
-            _rowImageBytes = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return SpheneUI.Media.Animated(key, data);
+        return data.Length == 0 ? null
+            : SpheneUI.Media.Animated($"compact:row:{_pair.UserData.UID}", data);
     }
 
 #if SPHENE_EMOTE_SYNC

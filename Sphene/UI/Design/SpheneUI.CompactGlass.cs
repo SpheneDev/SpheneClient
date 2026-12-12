@@ -7,7 +7,7 @@ namespace Sphene.UI.Design;
 /// <summary>
 /// Procedural dark-fantasy glass drawing primitives for the Compact UI
 /// (Arcane Glass Overdrive experiment). Every color derives from the active
-/// theme tokens at call time — nothing is hardcoded — so user-configured
+/// theme tokens at call time - nothing is hardcoded - so user-configured
 /// themes keep ownership of the base palette while the glass treatment
 /// adds depth, highlights and luminous edges on top.
 /// </summary>
@@ -30,7 +30,7 @@ public static partial class SpheneUI
     public static Vector4 VioletShift(Vector4 c, float t)
         => SpheneUI.ColorUtils.LerpColor(c, new Vector4(0.57f, 0.40f, 0.93f, c.W), t);
 
-    /// Biases a color toward the electric-blue end — used to distinguish
+    /// Biases a color toward the electric-blue end - used to distinguish
     /// nested syncshell children from their violet parent shells.
     public static Vector4 BlueShift(Vector4 c, float t)
         => SpheneUI.ColorUtils.LerpColor(c, new Vector4(0.42f, 0.60f, 1.0f, c.W), t);
@@ -41,7 +41,7 @@ public static partial class SpheneUI
     // geometry helpers
     // ------------------------------------------------------------------
 
-    /// Segmented circular arc with free sweep direction — 0 = +x, positive
+    /// Segmented circular arc with free sweep direction - 0 = +x, positive
     /// angles rotate clockwise in y-down screen space. The caller must have
     /// the path positioned at the arc start; the first emitted point is the
     /// first interpolated step.
@@ -62,7 +62,7 @@ public static partial class SpheneUI
 
     /// <summary>
     /// Vertical gradient inside a rounded rectangle. Drawn per pixel-row so
-    /// the silhouette follows the exact corner-circle geometry — no corner
+    /// the silhouette follows the exact corner-circle geometry - no corner
     /// artifacts, no rectangular clipping seams.
     /// </summary>
     public static void FillRoundedVerticalGradient(ImDrawListPtr dl, Vector2 min, Vector2 max,
@@ -84,7 +84,7 @@ public static partial class SpheneUI
             var rowMid = y + rowStep * 0.5f;
             var t = Math.Clamp((rowMid - min.Y) / height, 0f, 1f);
             // exponent > 1 keeps the color near the top stop longer and then
-            // falls off fast — reads as a harder transition into the body
+            // falls off fast - reads as a harder transition into the body
             if (MathF.Abs(exponent - 1f) > 0.001f) t = MathF.Pow(t, exponent);
             var rowColor = U32(SpheneUI.ColorUtils.LerpColor(top, bottom, t));
             var insetL = CornerInset(rowMid, min.Y, max.Y, rtl, rbl);
@@ -94,7 +94,7 @@ public static partial class SpheneUI
         }
     }
 
-    /// Horizontal inset of a rounded corner circle at a scanline — zero
+    /// Horizontal inset of a rounded corner circle at a scanline - zero
     /// outside the corner zones, following the exact circle geometry inside.
     private static float CornerInset(float rowMid, float minY, float maxY, float rTop, float rBottom)
     {
@@ -112,7 +112,7 @@ public static partial class SpheneUI
     }
 
     /// <summary>
-    /// Simulated outer glow — a few expanding translucent rounded strokes.
+    /// Simulated outer glow - a few expanding translucent rounded strokes.
     /// intensity scales the alpha of every layer.
     /// </summary>
     public static void GlowBorder(ImDrawListPtr dl, Vector2 min, Vector2 max,
@@ -130,7 +130,7 @@ public static partial class SpheneUI
     }
 
     /// <summary>
-    /// Bright inner edge along the top of a rounded surface — the glass
+    /// Bright inner edge along the top of a rounded surface - the glass
     /// reflection line. Fades toward the sides.
     /// </summary>
     public static void InnerTopHighlight(ImDrawListPtr dl, Vector2 min, Vector2 max,
@@ -154,14 +154,14 @@ public static partial class SpheneUI
             PathArcSegs(dl, new Vector2(max.X - rounding, min.Y + rounding), rounding - 0.5f, -halfPi, 0f);
             dl.PathStroke(col, ImDrawFlags.None, 1f);
         }
-        // side fade-down — short vertical bright wisps at both upper corners
+        // side fade-down - short vertical bright wisps at both upper corners
         var wispCol = U32(SpheneUI.ColorUtils.WithAlpha(color, alpha * 0.45f));
         dl.AddLine(new Vector2(min.X + 1f, min.Y + rounding), new Vector2(min.X + 1f, min.Y + rounding + 3f * SpheneUI.Scale), wispCol);
         dl.AddLine(new Vector2(max.X - 1f, min.Y + rounding), new Vector2(max.X - 1f, min.Y + rounding + 3f * SpheneUI.Scale), wispCol);
     }
 
     /// <summary>
-    /// Rounded border whose alpha fades vertically — bright at the top edge,
+    /// Rounded border whose alpha fades vertically - bright at the top edge,
     /// quiet at the bottom, so the contour follows the surface gradient
     /// instead of ringing the shape with uniform light. Drawn as clipped
     /// horizontal bands of the same rounded path, so corners and arcs stay
@@ -186,7 +186,7 @@ public static partial class SpheneUI
 
     /// <summary>
     /// Flat header band with a soft dissolve into the body: the band itself
-    /// carries no gradient — one even luminous tone edge to edge — and only
+    /// carries no gradient - one even luminous tone edge to edge - and only
     /// below the band edge a gentle fade runs from the band color out into
     /// the body over <paramref name="fadeH"/>.
     /// </summary>
@@ -206,7 +206,7 @@ public static partial class SpheneUI
         }
     }
 
-    /// <summary>The uniform group border tone — one derivation shared by every
+    /// <summary>The uniform group border tone - one derivation shared by every
     /// group container, so all collapse bodies read as the same family while
     /// only their header bands carry per-type color.</summary>
     public static Vector4 UniformGroupBorder(Vector4 accent) => VioletShift(accent, 0.35f);
@@ -237,7 +237,7 @@ public static partial class SpheneUI
     // ornaments
     // ------------------------------------------------------------------
 
-    /// <summary>Four-point arcane star (sparkle) — two elongated diamonds.</summary>
+    /// <summary>Four-point arcane star (sparkle) - two elongated diamonds.</summary>
     public static void OrnamentStar4(ImDrawListPtr dl, Vector2 center, float radius,
         Vector4 color, float alpha, float waist = 0.16f)
     {
@@ -262,7 +262,7 @@ public static partial class SpheneUI
             U32(SpheneUI.ColorUtils.WithAlpha(Brighten(color, 0.6f), alpha)));
     }
 
-    /// <summary>Thin symmetric arc pair — a quiet magical flourish.</summary>
+    /// <summary>Thin symmetric arc pair - a quiet magical flourish.</summary>
     public static void OrnamentArcPair(ImDrawListPtr dl, Vector2 center, float radius,
         Vector4 color, float alpha)
     {
@@ -275,7 +275,7 @@ public static partial class SpheneUI
         dl.PathStroke(col, ImDrawFlags.None, 1f);
     }
 
-    /// <summary>Elegant corner flourish — quarter arc plus a small dot.</summary>
+    /// <summary>Elegant corner flourish - quarter arc plus a small dot.</summary>
     public static void OrnamentCorner(ImDrawListPtr dl, Vector2 corner, float radius,
         Vector4 color, float alpha, bool mirrorX = false, bool mirrorY = false)
     {

@@ -228,6 +228,9 @@ public sealed class SessionAcknowledgmentState
         {
             if (_latestAcknowledgments.TryRemove(entry.UserUid, out _))
             {
+                RemoveFromHistory(entry.UserUid, entry.AckId);
+                AddToProcessed(entry.UserUid, entry.AckId);
+
                 Interlocked.Increment(ref _resultTotal);
                 Interlocked.Increment(ref _resultFail);
                 Interlocked.Add(ref _resultResponseTotalMs, entry.ResponseMs);

@@ -1521,13 +1521,6 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// Per-uid texture-key byte cache for staff avatars/row images · the
-    /// shared media cache keys on the texture name, so we evict when the
-    /// profile bytes change. Bounded by staff count per shell.
-    /// </summary>
-    private static readonly Dictionary<string, byte[]> _staffImageBytes = new(StringComparer.Ordinal);
-
     private static void EnsureAreaDestinations(CommunityPageState page,
         CommunityAreaTravel area)
     {
@@ -1553,26 +1546,10 @@ internal static partial class SyncshellCommunityView
     }
 
     private static IDalamudTextureWrap? StaffAvatar(string prefix, string uid, byte[] data)
-    {
-        var key = $"{prefix}av:{uid}";
-        if (!_staffImageBytes.TryGetValue(key, out var last) || !last.SequenceEqual(data))
-        {
-            _staffImageBytes[key] = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return SpheneUI.Media.Texture(key, data);
-    }
+        => data.Length == 0 ? null : SpheneUI.Media.Texture($"{prefix}av:{uid}", data);
 
     private static SpheneUI.Media.AnimatedImage? StaffRowImage(string prefix, string uid, byte[] data)
-    {
-        var key = $"{prefix}row:{uid}";
-        if (!_staffImageBytes.TryGetValue(key, out var last) || !last.SequenceEqual(data))
-        {
-            _staffImageBytes[key] = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return SpheneUI.Media.Animated(key, data);
-    }
+        => data.Length == 0 ? null : SpheneUI.Media.Animated($"{prefix}row:{uid}", data);
 
     /// <summary>
     /// One staff member as a friends-list row: avatar ring, display name,

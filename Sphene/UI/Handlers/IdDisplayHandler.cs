@@ -185,7 +185,7 @@ public class IdDisplayHandler
             ? MathF.Max(0f, rightBound.Value - textPosX - nameGap)
             : float.PositiveInfinity;
 
-        // names render slightly larger — the rows have the headroom — and on
+        // names render slightly larger - the rows have the headroom - and on
         // hover they light up with a quiet glyph-centric glow in the pair's
         // own accent color. The invisible layout item keeps metrics, hover
         // and middle-click while the visible glyphs draw manually.
@@ -193,7 +193,7 @@ public class IdDisplayHandler
         var uid = pair.UserData.UID;
         if (string.Equals(_editPairUid, uid, StringComparison.Ordinal))
         {
-            // inline nickname editing — enter saves, escape/right-click cancels
+            // inline nickname editing - enter saves, escape/right-click cancels
             var editWidth = float.IsPositiveInfinity(availableNameWidth)
                 ? SpheneUI.Controls.BoundedAvailX() - 4f * SpheneUI.Scale
                 : MathF.Max(SpheneUI.Spacing.X24.Scaled, availableNameWidth);
@@ -226,7 +226,7 @@ public class IdDisplayHandler
         var nameRender = GetPairNameRender(id, text, availableNameWidth);
         var displayText = nameRender.DisplayText;
         var isTruncated = nameRender.IsTruncated;
-        // vertical alignment — AlignTextToFramePadding centers the font line
+        // vertical alignment - AlignTextToFramePadding centers the font line
         // box, but the visible glyph mass of cap/lowercase text sits in the
         // upper part of that box; at 1.1x scale the bias is noticeable.
         // Empirically calibrated against frame-centered row buttons: shift
@@ -240,7 +240,7 @@ public class IdDisplayHandler
         if (hovered)
         {
             var accent = hoverAccent!.Value;
-            // quiet glow — deliberately weaker than the button glow: a single
+            // quiet glow - deliberately weaker than the button glow: a single
             // ring of offset copies at low alpha in the pair's accent color
             var glowU32 = SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.22f));
             for (var d = 0; d < 8; d++)
@@ -286,7 +286,7 @@ public class IdDisplayHandler
 
         if (hasNickname && ImGui.IsItemClicked(ImGuiMouseButton.Left))
         {
-            // single clicks flip the display — the second click of a double
+            // single clicks flip the display - the second click of a double
             // click flips back, so editing never leaves the toggle inverted
             _hideNicknameForEntry[uid] = !hidden;
         }
@@ -339,7 +339,7 @@ public class IdDisplayHandler
             groupText = group.GroupAliasOrGID;
         }
 
-        // mono is reserved for the raw identifier — aliases and notes are
+        // mono is reserved for the raw identifier - aliases and notes are
         // human names and render in the default font like every other
         // group header; the mono font also has a taller line box, which
         // inflated syncshell header bands beyond the standard height

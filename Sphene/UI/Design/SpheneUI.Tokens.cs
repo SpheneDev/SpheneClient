@@ -422,7 +422,7 @@ public static partial class SpheneUI
                 : Theme.Current.FrameRounding);
 
         /// <summary>Scoped override for <see cref="ControlRadius"/> and
-        /// <see cref="ButtonRadius"/> — container hosts use it to give
+        /// <see cref="ButtonRadius"/> - container hosts use it to give
         /// grouped controls rounded corners instead of pill silhouettes.</summary>
         private static float? _controlRoundingOverride;
 

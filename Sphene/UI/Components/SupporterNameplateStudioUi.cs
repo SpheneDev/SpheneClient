@@ -459,8 +459,6 @@ public sealed class SupporterNameplateStudioUi
         });
     }
 
-    private byte[] _ownAvatarBytes = [];
-    private byte[] _ownRowBytes = [];
     private Vector4 _rowCustomFrom = new(0.05f, 0.45f, 0.55f, 1f);
     private Vector4 _rowCustomTo = new(0.02f, 0.05f, 0.20f, 1f);
     private bool _rowCustomReverse;
@@ -863,16 +861,11 @@ public sealed class SupporterNameplateStudioUi
     }
 
     /// <summary>Own avatar for the preview · profile bytes first, Lodestone
-    /// portrait or the logo as fallback, evicted whenever the bytes change.</summary>
+    /// portrait or the logo as fallback; the media cache swaps on change.</summary>
     private IDalamudTextureWrap? OwnAvatar(SpheneProfileData profile)
     {
         var data = profile.ImageData.Value;
         var key = $"supporterownavatar:{_apiController.UID}";
-        if (!data.SequenceEqual(_ownAvatarBytes))
-        {
-            _ownAvatarBytes = data;
-            SpheneUI.Media.Evict(key);
-        }
         var wrap = data.Length > 0 ? SpheneUI.Media.Texture(key, data) : null;
         return wrap ?? (_lodestoneAvatarService.PrefetchedPortrait is { } portrait
             ? SpheneUI.Media.Texture("lodestone:preview", portrait)
@@ -883,15 +876,7 @@ public sealed class SupporterNameplateStudioUi
     /// decoder keeps GIF frames, so this is the same path the style preview
     /// uses instead of the single-frame preset trick.</summary>
     private SpheneUI.Media.AnimatedImage? OwnRowImage(byte[] data)
-    {
-        var key = $"supporterownrow:{_apiController.UID}";
-        if (!data.SequenceEqual(_ownRowBytes))
-        {
-            _ownRowBytes = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return SpheneUI.Media.Animated(key, data);
-    }
+        => SpheneUI.Media.Animated($"supporterownrow:{_apiController.UID}", data);
 
     /// <summary>The studio sub-page content (Settings › Supporter › Nameplate Studio).</summary>
     public void DrawStudioPage()

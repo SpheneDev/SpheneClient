@@ -408,11 +408,20 @@ public class SpheneProfileManager : MediatorSubscriberBase
         if (avatar.Length > 0 && !ReferenceEquals(avatar, previous?.ImageData.Value))
         {
             SpheneUI.Media.Prewarm($"compact:avatar:{data.UID}", avatar);
+            SpheneUI.Media.Prewarm($"hubfriend-list:{data.UID}", avatar);
+            SpheneUI.Media.Prewarm($"sphenehub:friendavatar:{data.UID}", avatar);
         }
         var banner = current.BannerImageData.Value;
         if (banner.Length > 0 && !ReferenceEquals(banner, previous?.BannerImageData.Value))
         {
             SpheneUI.Media.Prewarm($"compact:banner:{data.UID}", banner);
+            SpheneUI.Media.Prewarm($"sphenehub:friendbanner:{data.UID}", banner);
+        }
+        var rowImage = current.RowImageData.Value;
+        if (rowImage.Length > 0 && !ReferenceEquals(rowImage, previous?.RowImageData.Value))
+        {
+            SpheneUI.Media.PrewarmAnimated($"compact:row:{data.UID}", rowImage);
+            SpheneUI.Media.PrewarmAnimated($"friendrow:{data.UID}", rowImage);
         }
     }
 

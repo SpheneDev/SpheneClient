@@ -47,7 +47,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
     private readonly IpcManager _ipcManager;
     private readonly IObjectTable _objectTable;
     private readonly SpheneProfileManager _spheneProfileManager;
-    private byte[] _lastProfileAvatarBytes = [];
     private readonly UiSharedService _uiSharedService;
     private readonly PlayerPerformanceConfigService _playerPerformanceConfig;
     private readonly TransientResourceManager _transientResourceManager;
@@ -624,16 +623,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             return null;
         }
         var bytes = _spheneProfileManager.GetSpheneProfile(new UserData(uid)).ImageData.Value;
-        if (bytes.Length == 0)
-        {
-            return null;
-        }
-        if (!bytes.SequenceEqual(_lastProfileAvatarBytes))
-        {
-            _lastProfileAvatarBytes = bytes;
-            SpheneUI.Media.Evict(ProfileAvatarKey);
-        }
-        return SpheneUI.Media.Texture(ProfileAvatarKey, bytes);
+        return bytes.Length == 0 ? null : SpheneUI.Media.Texture(ProfileAvatarKey, bytes);
     }
 
     private string ProfileAvatarKey => $"dataanalysis:avatar:{_apiController.UID}";

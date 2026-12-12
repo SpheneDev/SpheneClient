@@ -65,7 +65,6 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         = new(StringComparer.OrdinalIgnoreCase);
     // Last decoded avatar bytes per user · a new array instance means the
     // profile was (re)fetched and the cached texture must be evicted.
-    private readonly Dictionary<string, byte[]> _avatarBytes = new(StringComparer.Ordinal);
     private float _sendTailReserve = -1f;
     private float _debugHostScroll;
     private float _debugHostScrollMax = -1f;
@@ -336,14 +335,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         var uid = userData.UID;
         if (string.IsNullOrWhiteSpace(uid)) return null;
         var bytes = _spheneProfileManager.GetSpheneProfile(userData).ImageData.Value;
-        if (bytes.Length == 0) return null;
-        var key = $"modshare:avatar:{uid}";
-        if (!_avatarBytes.TryGetValue(uid, out var cached) || !ReferenceEquals(cached, bytes))
-        {
-            _avatarBytes[uid] = bytes;
-            SpheneUI.Media.Evict(key);
-        }
-        return SpheneUI.Media.Texture(key, bytes);
+        return bytes.Length == 0 ? null : SpheneUI.Media.Texture($"modshare:avatar:{uid}", bytes);
     }
 
     /// <summary>Requests mod metadata once per folder; returns it once the task resolved.</summary>

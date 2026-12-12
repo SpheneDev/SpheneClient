@@ -34,8 +34,6 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
     private string _authorName = "Author";
     private Vector4 _accent = SpheneUI.Palette.SpheneGold;
     private IDalamudTextureWrap? _avatarWrap;
-    private string _avatarKey = string.Empty;
-    private byte[] _lastAvatarBytes = [];
     private bool _widthInitialized;
 
     public ChroniclePreviewUi(ILogger<ChroniclePreviewUi> logger, SpheneMediator mediator,
@@ -110,15 +108,10 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
             {
                 bytes = [];
             }
-            if (!bytes.SequenceEqual(_lastAvatarBytes))
-            {
-                SpheneUI.Media.Evict(_avatarKey);
-                _lastAvatarBytes = bytes;
-                _avatarKey = $"chronicle-preview:{_authorUid}:{bytes.GetHashCode()}";
-                _avatarWrap = null;
-            }
-            _avatarWrap ??= bytes.Length == 0 ? null
-                : SpheneUI.Media.Texture(_avatarKey, () => bytes);
+            // stable key - the content-aware media cache swaps changed
+            // avatar bytes in the background instead of flickering
+            _avatarWrap = bytes.Length == 0 ? null
+                : SpheneUI.Media.Texture($"chronicle-preview:{_authorUid}", () => bytes);
             // Same card surface the published entries render inside, so
             // card geometry, fills and bounds match the list exactly.
             SpheneUI.Layout.Surface(() =>

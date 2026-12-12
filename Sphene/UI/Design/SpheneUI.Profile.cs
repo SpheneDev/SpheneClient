@@ -2028,7 +2028,7 @@ public static partial class SpheneUI
             }
             if (hover.HasFlag(ProfileRowFx.Glow))
             {
-                // the glow treatment draws its own white baseline film — when a
+                // the glow treatment draws its own white baseline film - when a
                 // caller dampens the wash the accent edge keeps full strength
                 // so the user's configured glow color stays dominant
                 if (whiteWashScale >= 0.999f)

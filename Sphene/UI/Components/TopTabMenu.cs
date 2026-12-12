@@ -220,7 +220,7 @@ public class TopTabMenu
             return;
         }
 
-        // Expanded panel — a container grown out of the selected pill, like
+        // Expanded panel - a container grown out of the selected pill, like
         // the collapse containers below the group headers. The panel floats
         // below the rail with a small air gap; the selected pill loses its
         // rounded corners and dissolves into the panel through a vertical
@@ -238,7 +238,7 @@ public class TopTabMenu
             if (cell.Selected) selectedCell = cell;
         }
 
-        // deterministic panel top — newline/item-spacing contributions vary
+        // deterministic panel top - newline/item-spacing contributions vary
         // with density, so the visual gap is pinned to railGap directly
         var panelTop = selectedCell.Max.Y + railGap;
         ImGui.SetCursorScreenPos(new Vector2(ImGui.GetCursorScreenPos().X, panelTop));
@@ -290,7 +290,7 @@ public class TopTabMenu
         var panelBorderCol = SpheneUI.ColorUtils.ToU32(
             SpheneUI.ColorUtils.WithAlpha(theme.CompactBorder, 0.20f));
 
-        // connector geometry — edge cells (cap edge == panel edge) weld into
+        // connector geometry - edge cells (cap edge == panel edge) weld into
         // a continuous straight vertical with a square panel corner; inner
         // sides get a vertical leg that turns through a rounded flare arc
         // into the panel's horizontal top border
@@ -302,7 +302,7 @@ public class TopTabMenu
         var tlR = edgeL ? 0f : panelRounding;
         var trR = edgeR ? 0f : panelRounding;
 
-        // panel fill — convex path so edge-consumed corners can be square
+        // panel fill - convex path so edge-consumed corners can be square
         drawList.PathClear();
         drawList.PathLineTo(new Vector2(panelMin.X + tlR, panelTop));
         drawList.PathLineTo(new Vector2(panelMax.X - trR, panelTop));
@@ -314,7 +314,7 @@ public class TopTabMenu
         drawList.PathLineTo(new Vector2(panelMin.X, panelTop + tlR));
         if (tlR > 0.5f) PathArcSegs(drawList, new Vector2(panelMin.X + tlR, panelTop + tlR), tlR, MathF.PI, MathF.PI * 1.5f);
         drawList.PathFillConvex(SpheneUI.ColorUtils.ToU32(panelFill));
-        // arcane glass depth — the panel's upper rows continue the weld with
+        // arcane glass depth - the panel's upper rows continue the weld with
         // the EXACT same opaque color the connector fade ends in, so no
         // horizontal seam can exist at the panel's top edge; the luminance
         // then dissolves downward into the deep body tone
@@ -327,7 +327,7 @@ public class TopTabMenu
             SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Deepen(theme.CompactWindowBg, 0.3f), 0.22f),
             topLeftRounding: tlR, topRightRounding: trR);
 
-        // cap fill — top rounding intact, bottom square; arcane glass
+        // cap fill - top rounding intact, bottom square; arcane glass
         // enrichment: luminous violet gradient + soft glow so the open tab
         // reads as the illuminated control the panel grows out of
         drawList.AddRectFilled(capMin, capMax, SpheneUI.ColorUtils.ToU32(capFill),
@@ -341,11 +341,11 @@ public class TopTabMenu
         SpheneUI.CompactGlass.InnerTopHighlight(drawList, capMin, capMax, capRounding,
             SpheneUI.CompactGlass.Brighten(capAccent, 0.5f), 0.6f);
 
-        // connector fill — per-pixel-row opaque gradient that widens into the
+        // connector fill - per-pixel-row opaque gradient that widens into the
         // flare arcs following the exact circle geometry, so the transition
         // zone is fully filled with no hollow wedges and no seam. The weld is
         // luminous: the rows continue the cap's violet energy and only ease
-        // into the panel tone at the bottom — never a dead dark band
+        // into the panel tone at the bottom - never a dead dark band
         var capBottomComposite = SpheneUI.ColorUtils.LerpColor(
             SpheneUI.ColorUtils.LerpColor(theme.CompactWindowBg, theme.CompactAccent, 0.22f),
             capAccent, 0.32f);
@@ -375,7 +375,7 @@ public class TopTabMenu
                 new Vector2(capMax.X + extR, ry + 1f), rowCol);
         }
 
-        // unified border — one continuous stroke for cap outline, legs, flare
+        // unified border - one continuous stroke for cap outline, legs, flare
         // arcs and horizontal top segments, so no overlapping strokes create
         // doubled thickness; panel sides/bottom keep the subtle panel tone
         var halfPi = MathF.PI / 2f;
@@ -410,7 +410,7 @@ public class TopTabMenu
         }
         drawList.PathStroke(accentBorderCol, ImDrawFlags.None, 1f);
 
-        // panel shell border — subtle tone, continuous with the accent ends
+        // panel shell border - subtle tone, continuous with the accent ends
         drawList.PathClear();
         drawList.PathLineTo(new Vector2(panelMax.X - trR, panelTop));
         if (trR > 0.5f) PathArcSegs(drawList, new Vector2(panelMax.X - trR, panelTop + trR), trR, -halfPi, 0f);
@@ -547,11 +547,11 @@ public class TopTabMenu
     }
 
     /// <summary>
-    /// Chrome painted beneath the tab row: five separate rounded pills — no
+    /// Chrome painted beneath the tab row: five separate rounded pills - no
     /// common enclosing rail. Each cell carries its own subtle surface; the
     /// active tab reads as a filled, accent-outlined pill. When the expanded
     /// panel follows (<paramref name="panelWillOpen"/>), the selected pill is
-    /// skipped here — the panel pass repaints it as an open-bottomed tab cap.
+    /// skipped here - the panel pass repaints it as an open-bottomed tab cap.
     /// </summary>
     private static void DrawTabRail(ImDrawListPtr drawList, TabCell[] cells, bool panelWillOpen)
     {
@@ -565,7 +565,7 @@ public class TopTabMenu
             var pillRounding = MathF.Min(6f * SpheneUI.Scale, (pillMax.Y - pillMin.Y) * 0.5f);
             if (cell.Selected)
             {
-                // illuminated glass control — rich accent body, luminous
+                // illuminated glass control - rich accent body, luminous
                 // border, visible outer glow
                 var accent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.45f);
                 SpheneUI.CompactGlass.GlassSurface(drawList, pillMin, pillMax, pillRounding,
@@ -574,7 +574,7 @@ public class TopTabMenu
             }
             else
             {
-                // tactile dark glass — visible depth at rest, brighter when
+                // tactile dark glass - visible depth at rest, brighter when
                 // hovered
                 var lift = cell.Hovered ? 0.10f : 0f;
                 var inactiveAccent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.30f);
@@ -588,7 +588,7 @@ public class TopTabMenu
         }
     }
 
-    // Appends a circular arc as line segments in either sweep direction —
+    // Appends a circular arc as line segments in either sweep direction -
     // ImGui's PathArcTo only sweeps one way, but connector flares turn both
     // left and right. Angles in radians, 0 = +x, positive = visually
     // clockwise (y-down screen space).

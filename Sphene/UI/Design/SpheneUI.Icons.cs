@@ -70,7 +70,7 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Glyph-centric glow — light emanating from the icon shape itself:
+        /// Glyph-centric glow - light emanating from the icon shape itself:
         /// offset copies of the glyph at growing radius and fading alpha,
         /// drawn beneath where the crisp original will follow. Must be called
         /// inside a pushed icon font.
@@ -165,7 +165,7 @@ public static partial class SpheneUI
                 buttonWidth += overrideStyle.WidthDelta;
                 buttonHeight += overrideStyle.HeightDelta;
             }
-            // Icon-only buttons render as ghosts: no background at rest — the
+            // Icon-only buttons render as ghosts: no background at rest - the
             // glyph sits bare on the surface and hover wraps it in light that
             // emanates from the icon shape itself. The style picker keeps the
             // classic frame so edited Button/Hover/Active colors stay visible

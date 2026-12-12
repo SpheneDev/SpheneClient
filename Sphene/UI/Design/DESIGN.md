@@ -1292,14 +1292,20 @@ chevron slides in) and `Profile.StatTile` (eased fill/border).
 ## Animated images (`Media.Animated`)
 
 - `Media.Animated(key, byte[])` - cache-owned `AnimatedImage` decoding
-  off the UI thread: GIF/WebP frames are composited into a horizontal
-  atlas in a single texture wrap with per-frame durations (PNG decodes to
+  off the UI thread: GIF/WebP frames are composited into an atlas grid
+  in a single texture wrap with per-frame durations (PNG decodes to
   a single static frame). Capped at 48 frames and 512px per side.
+  Content-aware like `Media.Texture`: unchanged bytes are a cheap hit;
+  changed bytes decode as a pending swap while the previous atlas keeps
+  animating - the swap lands invisibly, no caller-side eviction needed.
+  `Media.PrewarmAnimated(key, data)` decodes ahead of the first frame
+  (off-thread safe) so row strips are ready before the UI opens.
 - `AnimatedImage.FrameIndexAt(time)` / `IsAnimated` - looping frame
   lookup; `AnimatedInRect(drawList, anim, min, max, fit, tint, rounding)`
   draws the current frame with the standard fit/tint/rounding pipeline.
 - `Media.Evict(key)` drops both the static and animated cache entries -
-  call it whenever the underlying bytes change.
+  keep it for lifecycle (conversation/asset teardown), never for
+  content updates.
 
 Used for the supporter-only animated row background: owners upload a PNG
 or GIF via the Style page - `ImageCropUi` (`CropKind.RowImage`) locks

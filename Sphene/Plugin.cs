@@ -785,7 +785,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<CommunityFeedService>();
             collection.AddSingleton<PublicProfileService>();
             collection.AddSingleton<CommunityMediaClientService>();
-            collection.AddSingleton<AnnouncementService>();
+            collection.AddSingleton(s => new AnnouncementService(s.GetRequiredService<ILogger<AnnouncementService>>(),
+                s.GetRequiredService<SpheneMediator>(), s.GetRequiredService<ApiController>(),
+                s.GetRequiredService<HttpClient>(), _pluginInterface.ConfigDirectory.FullName));
             collection.AddSingleton<ChatService>();
             collection.AddSingleton(s => new Services.Gifs.KlipyGifProvider(
                 s.GetRequiredService<ILogger<Services.Gifs.KlipyGifProvider>>(),
@@ -853,7 +855,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddHostedService(p => p.GetRequiredService<LoginHandler>());
             collection.AddHostedService(p => p.GetRequiredService<LodestoneAvatarService>());
             collection.AddHostedService(p => p.GetRequiredService<UpdateCheckService>());
-            collection.AddSingleton<ChangelogService>();
+            collection.AddSingleton(s => new ChangelogService(s.GetRequiredService<ILogger<ChangelogService>>(),
+                s.GetRequiredService<HttpClient>(), _pluginInterface.ConfigDirectory.FullName));
             collection.AddSingleton<ReleaseChangelogStartupService>();
             collection.AddHostedService(p => p.GetRequiredService<ReleaseChangelogStartupService>());
             collection.AddHostedService(p => p.GetRequiredService<ShrinkUHostService>());

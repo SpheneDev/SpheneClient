@@ -1,188 +1,121 @@
 using Microsoft.Extensions.Logging;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 
 namespace Sphene.Services;
 
+/// <summary>
+/// Release changelog document cache. The raw JSON persists under
+/// ConfigDirectory/changelog-cache.json together with the ETag, so restarts
+/// render instantly from the last-known payload while a conditional GET
+/// (If-None-Match) revalidates it - a 304 or identical body produces no
+/// re-parse and no UI swap; only real content changes land in a new list.
+/// Entry images resolve through <see cref="RemoteImageCache"/> (memory +
+/// disk) so banners survive restarts as well.
+/// </summary>
 public sealed class ChangelogService
 {
     private readonly ILogger<ChangelogService> _logger;
     private readonly HttpClient _httpClient;
+    private readonly string _cacheFilePath;
+    private readonly RemoteImageCache _imageCache;
     private const string DefaultUrl = "https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/changelogs/sphene.json";
+    /// <summary>Minimum gap between HTTP revalidations - opens within the
+    /// window serve from memory without a network roundtrip.</summary>
+    private const double RevalidateMinIntervalSeconds = 30;
 
-    public ChangelogService(ILogger<ChangelogService> logger, HttpClient httpClient)
+    private readonly Lock _docLock = new();
+    private string? _rawJson;
+    private string? _etag;
+    private List<ReleaseChangelogViewEntry>? _entries;
+    private DateTime _fetchedUtc;
+    private int _revalidateInFlight;
+    private bool _seeded;
+
+    public ChangelogService(ILogger<ChangelogService> logger, HttpClient httpClient,
+        string cacheDirectory)
     {
         _logger = logger;
         _httpClient = httpClient;
+        _cacheFilePath = Path.Combine(cacheDirectory, "changelog-cache.json");
+        _imageCache = new RemoteImageCache(logger, httpClient,
+            Path.Combine(cacheDirectory, "changelog-media"));
     }
 
-    public async Task<string?> GetChangelogTextForVersionAsync(string version, CancellationToken ct = default, bool requireExactVersion = false)
+    private sealed record ChangelogDiskCache(string? ETag, string? Raw, DateTime FetchedUtc);
+
+    /// <summary>Last-known entries without any fetch - the UI renders them
+    /// instantly and lets the async path swap in fresher data.</summary>
+    public bool TryGetCachedEntries(out List<ReleaseChangelogViewEntry> entries)
     {
-        var url = DefaultUrl;
-
-        try
+        EnsureSeeded();
+        lock (_docLock)
         {
-            _logger.LogDebug("Fetching release changelog from {url}", url);
-            using var resp = await _httpClient.GetAsync(url, ct).ConfigureAwait(false);
-            resp.EnsureSuccessStatusCode();
-            using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            entries = _entries ?? [];
+            return _entries != null;
+        }
+    }
 
-            using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-            var root = jsonDoc.RootElement;
-            if (!root.TryGetProperty("changelogs", out var changelogs) || changelogs.ValueKind != JsonValueKind.Array)
+    /// <summary>
+    /// Entries for the release list. Returns the cached list immediately
+    /// when present (the same instance when the revalidation found no
+    /// change - callers can ReferenceEquals-guard their swap); the first
+    /// cold call fetches. Every call revalidates once the minimum interval
+    /// passed, so changes propagate without a manual refresh.
+    /// </summary>
+    public async Task<List<ReleaseChangelogViewEntry>> GetChangelogEntriesAsync(CancellationToken ct = default)
+    {
+        EnsureSeeded();
+        List<ReleaseChangelogViewEntry>? cached;
+        lock (_docLock)
+        {
+            cached = _entries;
+        }
+        if (cached != null)
+        {
+            await RevalidateAsync(ct).ConfigureAwait(false);
+            lock (_docLock)
             {
-                _logger.LogWarning("Changelog JSON did not contain an array 'changelogs'");
-                return null;
+                return _entries ?? cached;
             }
+        }
+        return await FetchDocumentAsync(ct).ConfigureAwait(false);
+    }
 
-            JsonElement? selected = null;
+    /// <summary>
+    /// Changelog text for a single version (startup popup, update check).
+    /// Shares the cached document - no extra download.
+    /// </summary>
+    public async Task<string?> GetChangelogTextForVersionAsync(string version,
+        CancellationToken ct = default, bool requireExactVersion = false)
+    {
+        var entries = await GetChangelogEntriesAsync(ct).ConfigureAwait(false);
+        var selected = SelectEntry(entries, version, requireExactVersion);
+        if (selected == null)
+        {
             if (requireExactVersion)
             {
-                var requestedNormalized = ParseVersionSafe(version);
-                JsonElement? normalizedMatch = null;
-                JsonElement? coreMatch = null;
-                foreach (var item in changelogs.EnumerateArray())
-                {
-                    if (item.ValueKind != JsonValueKind.Object)
-                        continue;
-
-                    string v = item.TryGetProperty("version", out var vProp) && vProp.ValueKind == JsonValueKind.String
-                        ? vProp.GetString() ?? string.Empty
-                        : string.Empty;
-
-                    if (!string.IsNullOrEmpty(v) && string.Equals(v, version, StringComparison.OrdinalIgnoreCase))
-                    {
-                        selected = item;
-                        break;
-                    }
-
-                    var parsedCandidate = ParseVersionSafe(v);
-                    if (normalizedMatch == null && parsedCandidate.Equals(requestedNormalized))
-                    {
-                        normalizedMatch = item;
-                    }
-                    if (coreMatch == null && SameCoreVersion(parsedCandidate, requestedNormalized))
-                    {
-                        coreMatch = item;
-                    }
-                }
-
-                selected ??= normalizedMatch ?? coreMatch;
+                _logger.LogDebug("No changelog entry found for version {version}", version);
             }
             else
             {
-                var requestedVersion = ParseVersionSafe(version);
-                Version bestVersion = new Version(0, 0, 0, 0);
-                foreach (var item in changelogs.EnumerateArray())
-                {
-                    if (item.ValueKind != JsonValueKind.Object)
-                        continue;
-
-                    string v = item.TryGetProperty("version", out var vProp) && vProp.ValueKind == JsonValueKind.String
-                        ? vProp.GetString() ?? string.Empty
-                        : string.Empty;
-
-                    if (!string.IsNullOrEmpty(v) && string.Equals(v, version, StringComparison.OrdinalIgnoreCase))
-                    {
-                        selected = item;
-                        break;
-                    }
-
-                    var parsed = ParseVersionSafe(v);
-                    if (parsed <= requestedVersion && parsed > bestVersion)
-                    {
-                        bestVersion = parsed;
-                        selected = item;
-                    }
-                }
+                _logger.LogWarning("No matching or fallback changelog entry found");
             }
-
-            if (selected is null)
-            {
-                if (requireExactVersion)
-                {
-                    _logger.LogDebug("No changelog entry found for version {version}", version);
-                }
-                else
-                {
-                    _logger.LogWarning("No matching or fallback changelog entry found");
-                }
-                return null;
-            }
-
-            var builder = new System.Text.StringBuilder();
-            if (selected.Value.TryGetProperty("title", out var titleProp) && titleProp.ValueKind == JsonValueKind.String)
-            {
-                var title = titleProp.GetString();
-                if (!string.IsNullOrWhiteSpace(title)) builder.AppendLine(title!.Trim());
-            }
-
-            if (selected.Value.TryGetProperty("description", out var descProp) && descProp.ValueKind == JsonValueKind.String)
-            {
-                var description = descProp.GetString();
-                if (!string.IsNullOrWhiteSpace(description)) builder.AppendLine(description!.Trim());
-            }
-
-            if (selected.Value.TryGetProperty("changes", out var changesProp) && changesProp.ValueKind == JsonValueKind.Array)
-            {
-                builder.AppendLine();
-                foreach (var change in changesProp.EnumerateArray())
-                {
-                    if (change.ValueKind == JsonValueKind.String)
-                    {
-                        var line = change.GetString();
-                        if (!string.IsNullOrWhiteSpace(line)) builder.AppendLine($"• {line}");
-                    }
-                    else if (change.ValueKind == JsonValueKind.Object)
-                    {
-                        string text = string.Empty;
-                        if (change.TryGetProperty("description", out var dProp) && dProp.ValueKind == JsonValueKind.String)
-                            text = dProp.GetString() ?? string.Empty;
-
-                        var subLines = new List<string>();
-                        var hasSubArray = change.TryGetProperty("sub", out var subProp) && subProp.ValueKind == JsonValueKind.Array;
-                        if (hasSubArray)
-                            subLines = ParseSubLines(subProp);
-
-                        if (hasSubArray && subLines.Count == 0)
-                            continue;
-
-                        if (!string.IsNullOrWhiteSpace(text))
-                        {
-                            builder.AppendLine($"• {text}");
-                            foreach (var subLine in subLines)
-                            {
-                                builder.AppendLine($"  • {subLine}");
-                            }
-                        }
-                    }
-                }
-            }
-
-            return builder.ToString().Trim();
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogError(ex, "HTTP error fetching release changelog JSON");
             return null;
         }
-        catch (JsonException ex)
-        {
-            _logger.LogError(ex, "JSON parse error in release changelog");
-            return null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to fetch or parse release changelog JSON");
-            return null;
-        }
+        return BuildText(selected);
     }
-
-    private readonly Dictionary<string, byte[]?> _imageCache = new(StringComparer.Ordinal);
 
     /// <summary>Fetches an image referenced by a changelog field (banner,
     /// gallery). Relative paths resolve against the changelog repo; a leading
     /// "repo/" prefix (repo-folder style) is stripped. Cached per URL.</summary>
+    public byte[]? GetCachedImage(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        return _imageCache.Get(ResolveImageUrl(url));
+    }
+
     /// <summary>Base URL for repo-relative changelog assets - derived from
     /// the changelog URL's directory (".../changelogs/" → repo root).</summary>
     private static string ResolveImageUrl(string path)
@@ -202,169 +135,340 @@ public sealed class ChangelogService
         return baseUrl + p;
     }
 
-    public byte[]? GetCachedImage(string url)
+    /// <summary>Seeds the document cache from disk once per session -
+    /// synchronous file IO, cheap and only on the first call.</summary>
+    private void EnsureSeeded()
     {
-        if (string.IsNullOrWhiteSpace(url)) return null;
-        url = ResolveImageUrl(url);
-        if (_imageCache.TryGetValue(url, out var cached)) return cached;
-        _imageCache[url] = null;
-        _ = Task.Run(async () =>
+        if (_seeded)
         {
-            try
-            {
-                _imageCache[url] = await _httpClient.GetByteArrayAsync(url)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Changelog image fetch failed: {url}", url);
-            }
-        });
-        return null;
-    }
-
-public async Task<List<ReleaseChangelogViewEntry>> GetChangelogEntriesAsync(CancellationToken ct = default)
-    {
-        var url = DefaultUrl;
-        var result = new List<ReleaseChangelogViewEntry>();
+            return;
+        }
+        _seeded = true;
         try
         {
-            _logger.LogDebug("Fetching release changelog entries from {url}", url);
-            using var resp = await _httpClient.GetAsync(url, ct).ConfigureAwait(false);
-            resp.EnsureSuccessStatusCode();
-            using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-
-            using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-            var root = jsonDoc.RootElement;
-            if (!root.TryGetProperty("changelogs", out var changelogs) || changelogs.ValueKind != JsonValueKind.Array)
+            if (!File.Exists(_cacheFilePath))
             {
-                _logger.LogWarning("Changelog JSON did not contain an array 'changelogs'");
-                return result;
+                return;
             }
-
-            foreach (var item in changelogs.EnumerateArray())
+            var doc = JsonSerializer.Deserialize<ChangelogDiskCache>(File.ReadAllText(_cacheFilePath));
+            if (doc?.Raw == null)
             {
-                if (item.ValueKind != JsonValueKind.Object)
-                    continue;
-
-                var entry = new ReleaseChangelogViewEntry();
-                entry.Version = item.TryGetProperty("version", out var vProp) && vProp.ValueKind == JsonValueKind.String
-                    ? vProp.GetString() ?? string.Empty
-                    : string.Empty;
-                entry.Title = item.TryGetProperty("title", out var tProp) && tProp.ValueKind == JsonValueKind.String
-                    ? (tProp.GetString() ?? string.Empty).Trim()
-                    : string.Empty;
-                entry.Date = item.TryGetProperty("date", out var dateProp) && dateProp.ValueKind == JsonValueKind.String
-                    ? (dateProp.GetString() ?? string.Empty).Trim()
-                    : string.Empty;
-                entry.Description = item.TryGetProperty("description", out var dProp) && dProp.ValueKind == JsonValueKind.String
-                    ? (dProp.GetString() ?? string.Empty).Trim()
-                    : string.Empty;
-                entry.IsPrerelease = item.TryGetProperty("isPrerelease", out var prProp) && prProp.ValueKind == JsonValueKind.True;
-                // structure v3 · optional presentation fields, all absent-tolerant
-                if (item.TryGetProperty("banner", out var bProp) && bProp.ValueKind == JsonValueKind.String)
-                    entry.Banner = bProp.GetString() ?? string.Empty;
-                if (item.TryGetProperty("author", out var aProp) && aProp.ValueKind == JsonValueKind.String)
-                    entry.Author = aProp.GetString() ?? string.Empty;
-                if (item.TryGetProperty("pinned", out var pProp) && pProp.ValueKind == JsonValueKind.True)
-                    entry.Pinned = true;
-                if (item.TryGetProperty("highlights", out var hProp) && hProp.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var h in hProp.EnumerateArray())
-                    {
-                        var hv = new ReleaseHighlightView();
-                        if (h.TryGetProperty("icon", out var hi) && hi.ValueKind == JsonValueKind.String)
-                            hv.Icon = hi.GetString() ?? string.Empty;
-                        if (h.TryGetProperty("title", out var ht) && ht.ValueKind == JsonValueKind.String)
-                            hv.Title = ht.GetString() ?? string.Empty;
-                        if (h.TryGetProperty("text", out var hx) && hx.ValueKind == JsonValueKind.String)
-                            hv.Text = hx.GetString() ?? string.Empty;
-                        if (hv.Title.Length > 0) entry.Highlights.Add(hv);
-                    }
-                }
-                if (item.TryGetProperty("gallery", out var gProp) && gProp.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var g in gProp.EnumerateArray())
-                    {
-                        if (g.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(g.GetString()))
-                            entry.Gallery.Add(g.GetString()!);
-                    }
-                }
-                if (item.TryGetProperty("links", out var lProp) && lProp.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var l in lProp.EnumerateArray())
-                    {
-                        var lv = new ReleaseLinkView();
-                        if (l.TryGetProperty("label", out var ll) && ll.ValueKind == JsonValueKind.String)
-                            lv.Label = ll.GetString() ?? string.Empty;
-                        if (l.TryGetProperty("url", out var lu) && lu.ValueKind == JsonValueKind.String)
-                            lv.Url = lu.GetString() ?? string.Empty;
-                        if (lv.Label.Length > 0 && lv.Url.Length > 0) entry.Links.Add(lv);
-                    }
-                }
-                ExtractLegacyTitleDate(entry);
-
-                if (item.TryGetProperty("changes", out var changesProp) && changesProp.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var change in changesProp.EnumerateArray())
-                    {
-                        var view = new ReleaseChangeView();
-                        if (change.ValueKind == JsonValueKind.String)
-                        {
-                            var line = change.GetString();
-                            if (!string.IsNullOrWhiteSpace(line))
-                            {
-                                view.Text = line!.Trim();
-                                entry.Changes.Add(view);
-                            }
-                        }
-                        else if (change.ValueKind == JsonValueKind.Object)
-                        {
-                            string text = string.Empty;
-                            if (change.TryGetProperty("description", out var cdProp) && cdProp.ValueKind == JsonValueKind.String)
-                                text = cdProp.GetString() ?? string.Empty;
-
-                            var subLines = new List<string>();
-                            var hasSubArray = change.TryGetProperty("sub", out var subProp) && subProp.ValueKind == JsonValueKind.Array;
-                            if (hasSubArray)
-                                subLines = ParseSubLines(subProp);
-
-                            if (hasSubArray && subLines.Count == 0)
-                                continue;
-
-                            if (!string.IsNullOrWhiteSpace(text))
-                            {
-                                view.Text = text.Trim();
-                                foreach (var subLine in subLines)
-                                {
-                                    view.Sub.Add(subLine);
-                                }
-
-                                entry.Changes.Add(view);
-                            }
-                        }
-                    }
-                }
-
-                result.Add(entry);
+                return;
             }
-
-            // Sort descending by version
-            result.Sort((a, b) => ParseVersionSafe(b.Version).CompareTo(ParseVersionSafe(a.Version)));
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogError(ex, "HTTP error fetching release changelog entries");
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogError(ex, "JSON parse error in release changelog entries");
+            var entries = ParseEntries(doc.Raw);
+            if (entries.Count == 0)
+            {
+                return;
+            }
+            lock (_docLock)
+            {
+                _rawJson = doc.Raw;
+                _etag = doc.ETag;
+                _entries = entries;
+                _fetchedUtc = doc.FetchedUtc;
+            }
+            _logger.LogDebug("Changelog disk seed: {count} entries", entries.Count);
         }
         catch (Exception ex)
         {
+            _logger.LogDebug(ex, "Changelog disk seed failed");
+        }
+    }
+
+    /// <summary>Conditional revalidation - skips the request inside the
+    /// throttle window, dedupes concurrent calls. A 304 or identical body
+    /// only refreshes the timestamp; changed bytes re-parse and persist.</summary>
+    private async Task RevalidateAsync(CancellationToken ct)
+    {
+        string? etag;
+        lock (_docLock)
+        {
+            if (DateTime.UtcNow - _fetchedUtc < TimeSpan.FromSeconds(RevalidateMinIntervalSeconds))
+            {
+                return;
+            }
+            etag = _etag;
+        }
+        if (Interlocked.Exchange(ref _revalidateInFlight, 1) != 0)
+        {
+            return;
+        }
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, DefaultUrl);
+            if (etag != null)
+            {
+                req.Headers.TryAddWithoutValidation("If-None-Match", etag);
+            }
+            using var resp = await _httpClient.SendAsync(req, ct).ConfigureAwait(false);
+            if (resp.StatusCode == HttpStatusCode.NotModified)
+            {
+                lock (_docLock)
+                {
+                    _fetchedUtc = DateTime.UtcNow;
+                }
+                return;
+            }
+            resp.EnsureSuccessStatusCode();
+            var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            ApplyDocument(raw, resp.Headers.ETag?.ToString());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Changelog revalidation failed - keeping cached entries");
+            lock (_docLock)
+            {
+                // push the next attempt out so a flaky link does not
+                // retry on every single open
+                _fetchedUtc = DateTime.UtcNow;
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _revalidateInFlight, 0);
+        }
+    }
+
+    /// <summary>Cold fetch for the very first load - returns the last-known
+    /// list when the request fails so callers never see an empty feed.</summary>
+    private async Task<List<ReleaseChangelogViewEntry>> FetchDocumentAsync(CancellationToken ct)
+    {
+        try
+        {
+            _logger.LogDebug("Fetching release changelog entries from {url}", DefaultUrl);
+            using var resp = await _httpClient.GetAsync(DefaultUrl, ct).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+            var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            ApplyDocument(raw, resp.Headers.ETag?.ToString());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
             _logger.LogError(ex, "Failed to fetch or parse release changelog entries");
         }
+        lock (_docLock)
+        {
+            return _entries ?? [];
+        }
+    }
 
+    /// <summary>Swaps the document when the body actually changed - equal
+    /// bytes keep the parsed list (and its image keys) untouched.</summary>
+    private void ApplyDocument(string raw, string? etag)
+    {
+        var changed = false;
+        lock (_docLock)
+        {
+            _fetchedUtc = DateTime.UtcNow;
+            if (string.Equals(raw, _rawJson, StringComparison.Ordinal))
+            {
+                _etag = etag ?? _etag;
+            }
+            else
+            {
+                _rawJson = raw;
+                _etag = etag;
+                _entries = ParseEntries(raw);
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            _ = Task.Run(() => PersistDocument(raw, etag));
+        }
+    }
+
+    private void PersistDocument(string raw, string? etag)
+    {
+        try
+        {
+            var json = JsonSerializer.Serialize(new ChangelogDiskCache(etag, raw, DateTime.UtcNow));
+            var tmp = _cacheFilePath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, _cacheFilePath, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Changelog disk persist failed");
+        }
+    }
+
+    /// <summary>Version matching shared by the text path - exact first,
+    /// then normalized equality, then same core version.</summary>
+    private static ReleaseChangelogViewEntry? SelectEntry(List<ReleaseChangelogViewEntry> entries,
+        string version, bool requireExactVersion)
+    {
+        var requested = ParseVersionSafe(version);
+        ReleaseChangelogViewEntry? normalizedMatch = null;
+        ReleaseChangelogViewEntry? coreMatch = null;
+        ReleaseChangelogViewEntry? bestBelow = null;
+        var bestVersion = new Version(0, 0, 0, 0);
+        foreach (var item in entries)
+        {
+            if (!string.IsNullOrEmpty(item.Version)
+                && string.Equals(item.Version, version, StringComparison.OrdinalIgnoreCase))
+            {
+                return item;
+            }
+            var parsed = ParseVersionSafe(item.Version);
+            if (requireExactVersion)
+            {
+                normalizedMatch ??= parsed.Equals(requested) ? item : null;
+                coreMatch ??= SameCoreVersion(parsed, requested) ? item : null;
+            }
+            else if (parsed <= requested && parsed > bestVersion)
+            {
+                bestVersion = parsed;
+                bestBelow = item;
+            }
+        }
+        return requireExactVersion ? normalizedMatch ?? coreMatch : bestBelow;
+    }
+
+    private static string BuildText(ReleaseChangelogViewEntry selected)
+    {
+        var builder = new System.Text.StringBuilder();
+        if (!string.IsNullOrWhiteSpace(selected.Title))
+        {
+            builder.AppendLine(selected.Title);
+        }
+        if (!string.IsNullOrWhiteSpace(selected.Description))
+        {
+            builder.AppendLine(selected.Description);
+        }
+        if (selected.Changes.Count > 0)
+        {
+            builder.AppendLine();
+            foreach (var change in selected.Changes)
+            {
+                builder.AppendLine($"• {change.Text}");
+                foreach (var subLine in change.Sub)
+                {
+                    builder.AppendLine($"  • {subLine}");
+                }
+            }
+        }
+        return builder.ToString().Trim();
+    }
+
+    private static List<ReleaseChangelogViewEntry> ParseEntries(string raw)
+    {
+        var result = new List<ReleaseChangelogViewEntry>();
+        using var jsonDoc = JsonDocument.Parse(raw);
+        var root = jsonDoc.RootElement;
+        if (!root.TryGetProperty("changelogs", out var changelogs) || changelogs.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var item in changelogs.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+                continue;
+
+            var entry = new ReleaseChangelogViewEntry();
+            entry.Version = item.TryGetProperty("version", out var vProp) && vProp.ValueKind == JsonValueKind.String
+                ? vProp.GetString() ?? string.Empty
+                : string.Empty;
+            entry.Title = item.TryGetProperty("title", out var tProp) && tProp.ValueKind == JsonValueKind.String
+                ? (tProp.GetString() ?? string.Empty).Trim()
+                : string.Empty;
+            entry.Date = item.TryGetProperty("date", out var dateProp) && dateProp.ValueKind == JsonValueKind.String
+                ? (dateProp.GetString() ?? string.Empty).Trim()
+                : string.Empty;
+            entry.Description = item.TryGetProperty("description", out var dProp) && dProp.ValueKind == JsonValueKind.String
+                ? (dProp.GetString() ?? string.Empty).Trim()
+                : string.Empty;
+            entry.IsPrerelease = item.TryGetProperty("isPrerelease", out var prProp) && prProp.ValueKind == JsonValueKind.True;
+            // structure v3 · optional presentation fields, all absent-tolerant
+            if (item.TryGetProperty("banner", out var bProp) && bProp.ValueKind == JsonValueKind.String)
+                entry.Banner = bProp.GetString() ?? string.Empty;
+            if (item.TryGetProperty("author", out var aProp) && aProp.ValueKind == JsonValueKind.String)
+                entry.Author = aProp.GetString() ?? string.Empty;
+            if (item.TryGetProperty("pinned", out var pProp) && pProp.ValueKind == JsonValueKind.True)
+                entry.Pinned = true;
+            if (item.TryGetProperty("highlights", out var hProp) && hProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var h in hProp.EnumerateArray())
+                {
+                    var hv = new ReleaseHighlightView();
+                    if (h.TryGetProperty("icon", out var hi) && hi.ValueKind == JsonValueKind.String)
+                        hv.Icon = hi.GetString() ?? string.Empty;
+                    if (h.TryGetProperty("title", out var ht) && ht.ValueKind == JsonValueKind.String)
+                        hv.Title = ht.GetString() ?? string.Empty;
+                    if (h.TryGetProperty("text", out var hx) && hx.ValueKind == JsonValueKind.String)
+                        hv.Text = hx.GetString() ?? string.Empty;
+                    if (hv.Title.Length > 0) entry.Highlights.Add(hv);
+                }
+            }
+            if (item.TryGetProperty("gallery", out var gProp) && gProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var g in gProp.EnumerateArray())
+                {
+                    if (g.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(g.GetString()))
+                        entry.Gallery.Add(g.GetString()!);
+                }
+            }
+            if (item.TryGetProperty("links", out var lProp) && lProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var l in lProp.EnumerateArray())
+                {
+                    var lv = new ReleaseLinkView();
+                    if (l.TryGetProperty("label", out var ll) && ll.ValueKind == JsonValueKind.String)
+                        lv.Label = ll.GetString() ?? string.Empty;
+                    if (l.TryGetProperty("url", out var lu) && lu.ValueKind == JsonValueKind.String)
+                        lv.Url = lu.GetString() ?? string.Empty;
+                    if (lv.Label.Length > 0 && lv.Url.Length > 0) entry.Links.Add(lv);
+                }
+            }
+            ExtractLegacyTitleDate(entry);
+
+            if (item.TryGetProperty("changes", out var changesProp) && changesProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var change in changesProp.EnumerateArray())
+                {
+                    var view = new ReleaseChangeView();
+                    if (change.ValueKind == JsonValueKind.String)
+                    {
+                        var line = change.GetString();
+                        if (!string.IsNullOrWhiteSpace(line))
+                        {
+                            view.Text = line!.Trim();
+                            entry.Changes.Add(view);
+                        }
+                    }
+                    else if (change.ValueKind == JsonValueKind.Object)
+                    {
+                        string text = string.Empty;
+                        if (change.TryGetProperty("description", out var cdProp) && cdProp.ValueKind == JsonValueKind.String)
+                            text = cdProp.GetString() ?? string.Empty;
+
+                        var subLines = new List<string>();
+                        var hasSubArray = change.TryGetProperty("sub", out var subProp) && subProp.ValueKind == JsonValueKind.Array;
+                        if (hasSubArray)
+                            subLines = ParseSubLines(subProp);
+
+                        if (hasSubArray && subLines.Count == 0)
+                            continue;
+
+                        if (!string.IsNullOrWhiteSpace(text))
+                        {
+                            view.Text = text.Trim();
+                            foreach (var subLine in subLines)
+                            {
+                                view.Sub.Add(subLine);
+                            }
+
+                            entry.Changes.Add(view);
+                        }
+                    }
+                }
+            }
+
+            result.Add(entry);
+        }
+
+        // Sort descending by version
+        result.Sort((a, b) => ParseVersionSafe(b.Version).CompareTo(ParseVersionSafe(a.Version)));
         return result;
     }
 
@@ -393,7 +497,6 @@ public async Task<List<ReleaseChangelogViewEntry>> GetChangelogEntriesAsync(Canc
                 {
                     if (item.ValueKind != JsonValueKind.String)
                         continue;
-
                     var itemText = (item.GetString() ?? string.Empty).Trim();
                     if (string.IsNullOrWhiteSpace(itemText))
                         continue;
@@ -458,18 +561,8 @@ public async Task<List<ReleaseChangelogViewEntry>> GetChangelogEntriesAsync(Canc
         if (string.IsNullOrWhiteSpace(v)) return new Version(0,0,0,0);
         try
         {
-            var parts = v.Trim().Split('-', StringSplitOptions.RemoveEmptyEntries);
-            var core = parts[0].Trim();
-            if (core.StartsWith("v", StringComparison.OrdinalIgnoreCase))
-            {
-                core = core[1..].Trim();
-            }
-            var parsed = Version.Parse(core);
-            var major = parsed.Major < 0 ? 0 : parsed.Major;
-            var minor = parsed.Minor < 0 ? 0 : parsed.Minor;
-            var build = parsed.Build < 0 ? 0 : parsed.Build;
-            var revision = parsed.Revision < 0 ? 0 : parsed.Revision;
-            return new Version(major, minor, build, revision);
+            var clean = v.Trim().TrimStart('v', 'V');
+            return new Version(clean);
         }
         catch
         {

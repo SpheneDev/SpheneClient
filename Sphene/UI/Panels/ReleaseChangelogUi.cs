@@ -24,6 +24,9 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     private string _version = string.Empty;
     private volatile bool _loading;
     private List<ReleaseChangelogViewEntry> _entries = new();
+    /// <summary>Service list the current <see cref="_entries"/> was built
+    /// from - lets <see cref="ApplyEntries"/> no-op on identical payloads.</summary>
+    private List<ReleaseChangelogViewEntry>? _appliedListSource;
     private bool _showTestBuildReleases;
     private string _pendingExpandVersion = string.Empty;
     private bool _embeddedInitialized;
@@ -57,8 +60,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         {
             _version = msg.CurrentVersion;
             WindowName = $"Sphene Release Notes - {_version}";
-            _loading = true;
-            _entries = new List<ReleaseChangelogViewEntry>();
             _pendingExpandVersion = string.Empty;
             IsOpen = true;
 
@@ -83,9 +84,19 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     private void StartLoadingEntries()
     {
         _entriesRequested = true;
-        _loading = true;
-        _entries = new List<ReleaseChangelogViewEntry>();
         _pendingExpandVersion = string.Empty;
+        // cached entries render instantly - the list stays put while the
+        // revalidation runs and swaps in one step on change (no clear, no
+        // loader flash); only a cold start shows the loading state
+        if (_changelogService.TryGetCachedEntries(out var cached))
+        {
+            ApplyEntries(cached);
+            _loading = false;
+        }
+        else
+        {
+            _loading = true;
+        }
 
         _ = Task.Run(async () =>
         {
@@ -93,12 +104,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             {
                 var list = await _changelogService.GetChangelogEntriesAsync().ConfigureAwait(false);
                 _entriesFetchedUtc = DateTime.UtcNow;
-                _entries = list
-                    .OrderByDescending(e => ParseVersionSafe(e.Version))
-                    .ToList();
-                _pendingExpandVersion = !string.IsNullOrEmpty(_selectedVersion)
-                    ? _selectedVersion
-                    : _entries.FirstOrDefault()?.Version ?? string.Empty;
+                ApplyEntries(list);
             }
             catch (Exception ex)
             {
@@ -109,6 +115,28 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
                 _loading = false;
             }
         });
+    }
+
+    /// <summary>Swaps the rendered list only when the service produced a new
+    /// instance - identical payloads keep the current rows (and their
+    /// scroll/expansion state) untouched.</summary>
+    private void ApplyEntries(List<ReleaseChangelogViewEntry> list)
+    {
+        if (ReferenceEquals(list, _appliedListSource))
+        {
+            return;
+        }
+        var wasEmpty = _entries.Count == 0;
+        _appliedListSource = list;
+        _entries = list
+            .OrderByDescending(e => ParseVersionSafe(e.Version))
+            .ToList();
+        if (wasEmpty || !string.IsNullOrEmpty(_selectedVersion))
+        {
+            _pendingExpandVersion = !string.IsNullOrEmpty(_selectedVersion)
+                ? _selectedVersion
+                : _entries.FirstOrDefault()?.Version ?? string.Empty;
+        }
     }
 
     public override void OnClose()

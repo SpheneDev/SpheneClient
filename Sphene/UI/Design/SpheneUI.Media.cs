@@ -49,12 +49,33 @@ public static partial class SpheneUI
             public long LastUsedTicks;
         }
 
+        /// <summary>Animated-atlas cache slot - mirrors <see cref="TextureEntry"/>:
+        /// the current task keeps serving while a changed-byte swap decodes
+        /// into <see cref="Pending"/>, so row strips/GIFs never fall back to
+        /// a placeholder on content updates.</summary>
+        private sealed class AnimatedEntry
+        {
+            public Task<AnimatedImage?>? Task;
+            public Task<AnimatedImage?>? Pending;
+            /// <summary>Bytes the current task/pending decode was started for.</summary>
+            public byte[]? Data;
+            public bool Failed;
+            /// <summary>Next allowed swap attempt after a failed swap decode.</summary>
+            public long SwapRetryTicks;
+            /// <summary>Set once the entry left the dictionary.</summary>
+            public bool Retired;
+            public long LastUsedTicks;
+        }
+
         private static readonly ConcurrentDictionary<string, TextureEntry> _textures = new(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, long> _pendingEvict = new(StringComparer.Ordinal);
         /// <summary>Wraps retired by content swaps - disposed after
         /// <see cref="EvictDelayMs"/> like evicted wraps, since a frame in
         /// flight may still reference them.</summary>
         private static readonly List<(Task<IDalamudTextureWrap> Task, long Ticks)> _superseded = new();
+        /// <summary>Animated atlases retired by content swaps - flushed under
+        /// the same lock and delay as <see cref="_superseded"/>.</summary>
+        private static readonly List<(Task<AnimatedImage?> Task, long Ticks)> _supersededAnimated = new();
         private static readonly Lock _supersededLock = new();
         private const long SwapRetryDelayMs = 3000;
         private static long _animatedDrawCount;
@@ -77,7 +98,8 @@ public static partial class SpheneUI
                 }
                 foreach (var kv in _animated)
                 {
-                    if (!kv.Value.IsCompleted) pending++;
+                    if (kv.Value.Task is { IsCompleted: false }) pending++;
+                    if (kv.Value.Pending is { IsCompleted: false }) pending++;
                 }
                 return pending;
             }
@@ -273,6 +295,14 @@ public static partial class SpheneUI
             }
             lock (entry)
             {
+                if (entry.Retired)
+                {
+                    // eviction won the race - park the fresh decode so its
+                    // wrap still gets disposed, the next call creates a
+                    // brand-new entry for the key
+                    Supersede(next);
+                    return null;
+                }
                 Supersede(entry.Pending);
                 entry.Pending = next;
                 entry.Data = data;
@@ -317,6 +347,12 @@ public static partial class SpheneUI
         {
             lock (entry)
             {
+                if (entry.Retired)
+                {
+                    // entry left the dictionary and its wrap may already be
+                    // disposed - never serve a stale/disposed handle
+                    return null;
+                }
                 var pending = entry.Pending;
                 if (pending != null)
                 {
@@ -419,19 +455,30 @@ public static partial class SpheneUI
                     // park it on the deferred list so its wrap gets disposed
                     Supersede(orphan);
                 }
-                if (_animated.TryRemove(kv.Key, out var anim)
-                    && anim is { IsCompletedSuccessfully: true } at)
+                if (_animated.TryRemove(kv.Key, out var anim))
                 {
-                    at.Result?.Dispose();
+                    Task<AnimatedImage?>? orphan;
+                    lock (anim)
+                    {
+                        anim.Retired = true;
+                        orphan = anim.Pending;
+                        anim.Pending = null;
+                    }
+                    if (anim.Task is { IsCompletedSuccessfully: true } at)
+                    {
+                        at.Result?.Dispose();
+                    }
+                    SupersedeAnimated(orphan);
                 }
             }
         }
 
-        /// <summary>Disposes swap-retired wraps once their delay elapsed and
-        /// the decode finished - incomplete tasks stay parked until then.</summary>
+        /// <summary>Disposes swap-retired wraps and atlases once their delay
+        /// elapsed and the decode finished - incomplete tasks stay parked
+        /// until then.</summary>
         private static void FlushSuperseded()
         {
-            if (_superseded.Count == 0)
+            if (_superseded.Count == 0 && _supersededAnimated.Count == 0)
             {
                 return;
             }
@@ -450,6 +497,19 @@ public static partial class SpheneUI
                         task.Result.Dispose();
                     }
                     _superseded.RemoveAt(i);
+                }
+                for (var i = _supersededAnimated.Count - 1; i >= 0; i--)
+                {
+                    var (task, ticks) = _supersededAnimated[i];
+                    if (now - ticks < EvictDelayMs || !task.IsCompleted)
+                    {
+                        continue;
+                    }
+                    if (task.IsCompletedSuccessfully)
+                    {
+                        task.Result?.Dispose();
+                    }
+                    _supersededAnimated.RemoveAt(i);
                 }
             }
         }
@@ -499,7 +559,7 @@ public static partial class SpheneUI
             public void Dispose() => Atlas.Dispose();
         }
 
-        private static readonly ConcurrentDictionary<string, Task<AnimatedImage?>> _animated
+        private static readonly ConcurrentDictionary<string, AnimatedEntry> _animated
             = new(StringComparer.Ordinal);
         /// <summary>Animated decode (ImageSharp + atlas composite + PNG
         /// encode + texture upload) saturates a whole core per job - a full
@@ -609,22 +669,193 @@ public static partial class SpheneUI
         /// <summary>
         /// Cache-owned animated texture for <paramref name="data"/> (GIF/WebP,
         /// static images decode to a single frame). Frames are composited into
-        /// a horizontal atlas off the UI thread; returns null while decoding.
+        /// an atlas grid off the UI thread; returns null while decoding.
         /// The cache owns the atlas · callers must not dispose it.
+        /// Content-aware like <see cref="Texture(string, byte[])"/>: changed
+        /// bytes re-decode as a pending swap while the previous atlas keeps
+        /// animating - no <see cref="Evict"/> needed for content updates.
         /// </summary>
         public static AnimatedImage? Animated(string key, byte[] data)
         {
             FlushEvictions();
-            if (_animated.TryGetValue(key, out var task))
+            if (_animated.TryGetValue(key, out var entry))
             {
-                return task is { IsCompletedSuccessfully: true } ? task.Result : null;
+                var cached = entry.Data;
+                if (cached == null
+                    || ReferenceEquals(cached, data)
+                    || (cached.Length == data.Length && cached.AsSpan().SequenceEqual(data)))
+                {
+                    return TryResolveAnimated(entry, key);
+                }
+                if (Environment.TickCount64 < entry.SwapRetryTicks)
+                {
+                    return TryResolveAnimated(entry, key);
+                }
+                return SwapAnimatedData(key, entry, data);
             }
+            return data.Length == 0 || _provider == null ? null : CreateAnimatedEntry(key, data);
+        }
+
+        /// <summary>Warms an animated decode ahead of the draw path so the
+        /// first real frame already has an atlas. Off-thread safe like
+        /// <see cref="Prewarm"/>; identical bytes are a no-op, changed bytes
+        /// queue a background swap.</summary>
+        internal static void PrewarmAnimated(string key, byte[] data)
+        {
             if (_provider == null || data.Length == 0)
+            {
+                return;
+            }
+            if (_animated.TryGetValue(key, out var entry))
+            {
+                var cached = entry.Data;
+                if (cached == null
+                    || ReferenceEquals(cached, data)
+                    || (cached.Length == data.Length && cached.AsSpan().SequenceEqual(data)))
+                {
+                    return;
+                }
+                Task<AnimatedImage?>? next = null;
+                try
+                {
+                    next = Task.Run(() => DecodeAnimatedAsync(data));
+                }
+                catch (Exception ex)
+                {
+                    LogError(ex, $"Media: failed to start animated prewarm swap for {key}");
+                    return;
+                }
+                lock (entry)
+                {
+                    if (entry.Retired)
+                    {
+                        SupersedeAnimated(next);
+                        return;
+                    }
+                    SupersedeAnimated(entry.Pending);
+                    entry.Pending = next;
+                    entry.Data = data;
+                }
+                return;
+            }
+            var created = new AnimatedEntry { Data = data, LastUsedTicks = Environment.TickCount64 };
+            if (!_animated.TryAdd(key, created))
+            {
+                return;
+            }
+            try
+            {
+                created.Task = Task.Run(() => DecodeAnimatedAsync(data));
+            }
+            catch (Exception ex)
+            {
+                created.Failed = true;
+                _animated.TryRemove(key, out _);
+                LogError(ex, $"Media: failed to start animated prewarm for {key}");
+            }
+        }
+
+        private static AnimatedImage? CreateAnimatedEntry(string key, byte[] data)
+        {
+            var entry = new AnimatedEntry { Data = data, LastUsedTicks = Environment.TickCount64 };
+            _animated[key] = entry;
+            try
+            {
+                entry.Task = Task.Run(() => DecodeAnimatedAsync(data));
+            }
+            catch (Exception ex)
+            {
+                entry.Failed = true;
+                LogError(ex, $"Media: failed to start animated decode for {key}");
+                return null;
+            }
+            return TryResolveAnimated(entry, key);
+        }
+
+        /// <summary>Content swap on a live animated key - the new bytes
+        /// decode as <see cref="AnimatedEntry.Pending"/> while the previous
+        /// atlas keeps animating; a changed row strip swaps seamlessly
+        /// instead of dropping the backdrop.</summary>
+        private static AnimatedImage? SwapAnimatedData(string key, AnimatedEntry entry, byte[] data)
+        {
+            Task<AnimatedImage?> next;
+            try
+            {
+                next = Task.Run(() => DecodeAnimatedAsync(data));
+            }
+            catch (Exception ex)
+            {
+                LogError(ex, $"Media: failed to start animated swap for {key}");
+                return TryResolveAnimated(entry, key);
+            }
+            lock (entry)
+            {
+                if (entry.Retired)
+                {
+                    SupersedeAnimated(next);
+                    return null;
+                }
+                SupersedeAnimated(entry.Pending);
+                entry.Pending = next;
+                entry.Data = data;
+            }
+            return TryResolveAnimated(entry, key);
+        }
+
+        private static void SupersedeAnimated(Task<AnimatedImage?>? task)
+        {
+            if (task == null)
+            {
+                return;
+            }
+            lock (_supersededLock)
+            {
+                _supersededAnimated.Add((task, Environment.TickCount64));
+            }
+        }
+
+        private static AnimatedImage? TryResolveAnimated(AnimatedEntry entry, string key)
+        {
+            lock (entry)
+            {
+                if (entry.Retired)
+                {
+                    return null;
+                }
+                var pending = entry.Pending;
+                if (pending != null)
+                {
+                    if (pending.IsCompletedSuccessfully && pending.Result != null)
+                    {
+                        var retired = entry.Task;
+                        entry.Task = pending;
+                        entry.Pending = null;
+                        entry.Failed = false;
+                        SupersedeAnimated(retired);
+                    }
+                    else if (pending.IsCompleted)
+                    {
+                        entry.Pending = null;
+                        entry.SwapRetryTicks = Environment.TickCount64 + SwapRetryDelayMs;
+                    }
+                }
+            }
+            var task = entry.Task;
+            if (task == null || entry.Failed)
             {
                 return null;
             }
-            var load = Task.Run(() => DecodeAnimatedAsync(data));
-            _animated[key] = load;
+            if (task.IsCompletedSuccessfully)
+            {
+                entry.LastUsedTicks = Environment.TickCount64;
+                return task.Result;
+            }
+            if (task.IsFaulted)
+            {
+                entry.Failed = true;
+                LogError(task.Exception ?? new Exception("animated decode failed"),
+                    $"Media: animated decode failed for {key}");
+            }
             return null;
         }
 

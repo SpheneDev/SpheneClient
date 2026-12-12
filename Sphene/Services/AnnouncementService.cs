@@ -11,16 +11,16 @@ namespace Sphene.Services;
 /// <summary>
 /// Session cache for server-published announcements · fetched once on demand
 /// and on hub reconnect, live-invalidated by the publish/change pushes.
+/// Invalidation keeps the last-known list visible until the refetch swaps
+/// it - reconnects and pushes never flash an empty state.
 /// Banner and markdown images resolve through <see cref="GetCachedImage"/>:
-/// absolute http(s) URLs only, fetched lazily so the first frame renders a
-/// placeholder and the texture lands a frame later.
+/// absolute http(s) URLs only, cached in memory and on disk.
 /// </summary>
 public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedService
 {
     private readonly ApiController _apiController;
-    private readonly HttpClient _httpClient;
+    private readonly RemoteImageCache _imageCache;
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, byte[]?> _imageCache = new(StringComparer.Ordinal);
     private List<AnnouncementDto> _items = [];
     private List<AnnouncementDto> _staffItems = [];
     private bool _loading;
@@ -28,11 +28,13 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     private bool _staffRequested;
 
     public AnnouncementService(ILogger<AnnouncementService> logger,
-        SpheneMediator mediator, ApiController apiController, HttpClient httpClient)
+        SpheneMediator mediator, ApiController apiController, HttpClient httpClient,
+        string cacheDirectory)
         : base(logger, mediator)
     {
         _apiController = apiController;
-        _httpClient = httpClient;
+        _imageCache = new RemoteImageCache(logger, httpClient,
+            Path.Combine(cacheDirectory, "announcement-media"));
         Mediator.Subscribe<HubReconnectedMessage>(this, (_) => Invalidate());
         Mediator.Subscribe<HubClosedMessage>(this, (_) => Invalidate());
         Mediator.Subscribe<AnnouncementPublishedMessage>(this, OnPublished);
@@ -78,6 +80,12 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     /// </summary>
     public void EnsureRequested()
     {
+        // hub calls throw while the connection is still building - stay
+        // pending, the first post-connect ensure kicks the real fetch
+        if (!_apiController.IsConnected)
+        {
+            return;
+        }
         lock (_lock)
         {
             if (_requested || _loading)
@@ -96,6 +104,10 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     /// </summary>
     public void EnsureStaffRequested()
     {
+        if (!_apiController.IsConnected)
+        {
+            return;
+        }
         lock (_lock)
         {
             if (_staffRequested || _loading)
@@ -107,15 +119,21 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
         _ = RefreshStaff();
     }
 
-    /// <summary>Drops both caches; the next ensure-call refetches.</summary>
+    /// <summary>Marks both lists stale and refetches - the last-known items
+    /// stay visible until the swap, so pushes/reconnects show no empty
+    /// state. A hard clear only happens on shutdown.</summary>
     public void Invalidate()
     {
         lock (_lock)
         {
             _requested = false;
             _staffRequested = false;
-            _items = [];
-            _staffItems = [];
+        }
+        // kick the refetch only when a hub exists - on close/disconnect the
+        // items stay stale-visible until the reconnect invalidation refires
+        if (_apiController.IsConnected)
+        {
+            _ = Refresh();
         }
     }
 
@@ -137,6 +155,12 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     /// <summary>Fetches the feed; dedupes concurrent calls.</summary>
     public async Task Refresh()
     {
+        // last-line guard: hub invocation throws before the connection
+        // exists - callers stay pending and retry through ensure-paths
+        if (!_apiController.IsConnected)
+        {
+            return;
+        }
         lock (_lock)
         {
             if (_loading)
@@ -151,6 +175,9 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
             lock (_lock)
             {
                 _items = items;
+                // a completed fetch satisfies the lazy ensure-path too -
+                // without this a change push would refetch twice
+                _requested = true;
             }
         }
         catch (Exception ex)
@@ -169,6 +196,10 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     /// <summary>Fetches the staff list; dedupes concurrent calls.</summary>
     public async Task RefreshStaff()
     {
+        if (!_apiController.IsConnected)
+        {
+            return;
+        }
         lock (_lock)
         {
             if (_loading)
@@ -183,6 +214,7 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
             lock (_lock)
             {
                 _staffItems = items;
+                _staffRequested = true;
             }
         }
         catch (Exception ex)
@@ -200,8 +232,8 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
 
     /// <summary>
     /// Cached bytes for a remote image URL · first call starts the fetch and
-    /// returns null, the texture appears on the next call. Non-http(s) or
-    /// empty URLs never fetch.
+    /// returns null, the texture appears on the next call. Bytes persist on
+    /// disk so banners survive restarts. Non-http(s) or empty URLs never fetch.
     /// </summary>
     public byte[]? GetCachedImage(string? url)
     {
@@ -211,22 +243,7 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
         {
             return null;
         }
-        if (_imageCache.TryGetValue(url, out var cached)) return cached;
-        _imageCache[url] = null;
-        var fetch = url;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                _imageCache[fetch] = await _httpClient.GetByteArrayAsync(fetch)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogDebug(ex, "Announcement image fetch failed: {url}", fetch);
-            }
-        });
-        return null;
+        return _imageCache.Get(url);
     }
 
     /// <summary>A publish landed · toast into the real inbox and refresh the cache.</summary>
@@ -245,7 +262,14 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        Invalidate();
+        lock (_lock)
+        {
+            _requested = false;
+            _staffRequested = false;
+            _items = [];
+            _staffItems = [];
+        }
+        _imageCache.Clear();
         return Task.CompletedTask;
     }
 }

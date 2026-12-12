@@ -62,8 +62,6 @@ public class CompactUi : WindowMediatorSubscriberBase
     private readonly CharacterAnalyzer _characterAnalyzer;
     private readonly AreaBoundSyncshellService _areaBoundSyncshellService;
     private readonly SpheneProfileManager _spheneProfileManager;
-    private byte[] _lastAvatarBytes = [];
-    private byte[] _lastRowImageBytes = [];
     private bool _titleBarPressed;
     private List<IDrawFolder> _drawFolders = new();
     private Pair? _lastAddedUser;
@@ -136,8 +134,6 @@ public class CompactUi : WindowMediatorSubscriberBase
     private DateTime _popoutGraceUntil = DateTime.MinValue;
     private Vector2 _popoutPanelMin;
     private Vector2 _popoutPanelMax;
-    private byte[] _popoutAvatarBytes = [];
-    private byte[] _popoutBannerBytes = [];
     private bool _wasOpen;
     private bool _aprilFoolsHyperSyncEnabled;
     private DateTime _aprilFoolsHyperSyncActivatedAt = DateTime.MinValue;
@@ -199,16 +195,8 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         });
 
-        Mediator.Subscribe<ClearProfileDataMessage>(this, (msg) =>
-        {
-            if (_popoutKey != null
-                && (msg.UserData == null || string.Equals(msg.UserData.UID, _popoutContentPair?.UserData.UID, StringComparison.Ordinal)))
-            {
-                SpheneUI.Media.Evict(_popoutKey);
-                SpheneUI.Media.Evict(_popoutKey + ":banner");
-            }
-        });
-
+        // popout avatar/banner textures swap content-aware inside the media
+        // cache when the refreshed profile bytes land - no eviction needed
         Mediator.Subscribe<CompactUiStickToSettingsMessage>(this, msg =>
         {
             if (msg.Enabled && !_stickEnabled)
@@ -664,10 +652,10 @@ public class CompactUi : WindowMediatorSubscriberBase
         var wpos = ImGui.GetWindowPos();
         var wsize = ImGui.GetWindowSize();
 
-        // Arcane Glass Overdrive — deep-space window backdrop: layered
+        // Arcane Glass Overdrive - deep-space window backdrop: layered
         // violet-noir gradient with a dim aurora luminance pooling at the
         // top, replacing the flat theme fill. Content draws above it.
-        // The fill alphas scale with the theme's CompactWindowBg alpha — the
+        // The fill alphas scale with the theme's CompactWindowBg alpha - the
         // token stays authoritative, so the window blur shows through in
         // proportion to the user's translucency setting. Dev-bridge builds
         // force the token opaque, which keeps their captures deterministic
@@ -1686,7 +1674,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     /// <summary>
     /// Muted centered section label flanked by two tiny wing dashes matching
     /// the separator color · the quiet divider look used above the pair list.
-    /// The wings stay deliberately short — a decorative touch, never a rule.
+    /// The wings stay deliberately short - a decorative touch, never a rule.
     /// </summary>
     private static void DrawSectionDivider(string text)
     {
@@ -1706,7 +1694,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 new Vector2(leftX + wing, lineY), sep);
             drawList.AddLine(new Vector2(rightX, lineY),
                 new Vector2(rightX + wing, lineY), sep);
-            // arcane accent — small four-point stars capping the divider wings
+            // arcane accent - small four-point stars capping the divider wings
             var gold = SpheneUI.Palette.SpheneGold;
             SpheneUI.CompactGlass.OrnamentStar4(drawList, new Vector2(leftX - 5f * SpheneUI.Scale, lineY),
                 5f * SpheneUI.Scale, gold, 0.9f);
@@ -1749,7 +1737,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 noPadding: true, contentInset: listPadX + 1f))
         {
             // Group surfaces keep symmetric outer margins: the scroll
-            // child's content inset applies on the left — mirror it on the
+            // child's content inset applies on the left - mirror it on the
             // right so rows and surfaces stop at the same distance.
             var boundLeft = ImGui.GetCursorScreenPos().X;
             var boundRight = ImGui.GetWindowPos().X + ImGui.GetWindowSize().X
@@ -1854,7 +1842,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         // a pushed bound (header card) dock to the card's inner edge instead
         var rightBound = SpheneUI.Layout.ContentRightBound;
         // ContentBounds are screen-space; SameLine takes a window-local
-        // offset — convert so the group doesn't overshoot by WindowPos.X.
+        // offset - convert so the group doesn't overshoot by WindowPos.X.
         var targetRightEdge = (rightBound > 0f
             ? rightBound - ImGui.GetWindowPos().X
             : ImGui.GetWindowContentRegionMax().X) - HeaderContentPadX - (7f * SpheneUI.Scale);
@@ -2241,8 +2229,8 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
         var profile = _spheneProfileManager.GetSpheneProfile(warm.UserData);
         var key = $"popout:{warm.UserData.UID}";
-        ResolvePopoutTexture(key, profile.ImageData.Value, ref _popoutAvatarBytes);
-        ResolvePopoutTexture(key + ":banner", profile.BannerImageData.Value, ref _popoutBannerBytes);
+        ResolvePopoutTexture(key, profile.ImageData.Value);
+        ResolvePopoutTexture(key + ":banner", profile.BannerImageData.Value);
     }
 
     private void DrawPopoutPanel(float grown)
@@ -2267,8 +2255,8 @@ public class CompactUi : WindowMediatorSubscriberBase
         var spheneProfile = _spheneProfileManager.GetSpheneProfile(pair.UserData);
         var friendTheme = spheneProfile.ProfileTheme.Value;
         var key = _popoutKey!;
-        var avatarWrap = ResolvePopoutTexture(key, spheneProfile.ImageData.Value, ref _popoutAvatarBytes);
-        var bannerWrap = ResolvePopoutTexture(key + ":banner", spheneProfile.BannerImageData.Value, ref _popoutBannerBytes);
+        var avatarWrap = ResolvePopoutTexture(key, spheneProfile.ImageData.Value);
+        var bannerWrap = ResolvePopoutTexture(key + ":banner", spheneProfile.BannerImageData.Value);
 
         // The banner bleeds to the full popout panel · its outer top corner
         // shares the window's rounding; the clip above keeps the reveal edge.
@@ -2393,15 +2381,10 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
     }
 
-    private static IDalamudTextureWrap? ResolvePopoutTexture(string key, byte[] data, ref byte[] cache)
-    {
-        if (!data.SequenceEqual(cache))
-        {
-            cache = data;
-            SpheneUI.Media.Evict(key);
-        }
-        return data.Length == 0 ? null : SpheneUI.Media.Texture(key, cache);
-    }
+    /// <summary>Content-aware texture lookup - the media cache swaps on
+    /// changed bytes itself, no caller-side eviction needed.</summary>
+    private static IDalamudTextureWrap? ResolvePopoutTexture(string key, byte[] data)
+        => data.Length == 0 ? null : SpheneUI.Media.Texture(key, data);
 
     private void DrawProfileHeader(float width)
     {
@@ -2492,7 +2475,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         var iconSize = ImGui.GetTextLineHeight();
         var iconPadX = 8f * scale;
         var trailingReserve = iconSize + iconPadX;
-        // avatar + name + status draw straight on the header surface — the bar
+        // avatar + name + status draw straight on the header surface - the bar
         // is the container; only a quiet hover sheen marks the hit area
         if (cardHovered)
         {
@@ -2649,7 +2632,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         var buttonsLeftX = DrawTitleBarButtons(barMin, barMax);
 
         // quiet vertical divider between the identity/status area and the
-        // button cluster — a soft accent thread fading out at both ends
+        // button cluster - a soft accent thread fading out at both ends
         if (!folded)
         {
             var sepX = buttonsLeftX - 5f * scale;
@@ -2754,7 +2737,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         if (showHubHint && !SpheneUI.Chrome.FoldCollapsed(ProfileFoldId))
         {
-            // align with the content cards — same symmetric inset the header
+            // align with the content cards - same symmetric inset the header
             // card uses (8·scale from the content edges), not the window edge
             var chipInset = 8f * scale;
             var contentMinX = windowPos.X + ImGui.GetWindowContentRegionMin().X + chipInset;
@@ -2789,7 +2772,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 chipMin.Y + (chipH - ImGui.GetTextLineHeight()) * 0.5f));
             SpheneUI.Text.Colored("Tap your card to open the Sphene Hub", SpheneUI.Colors.TextPrimary);
 
-            // backgroundless close button — invisible button + manually
+            // backgroundless close button - invisible button + manually
             // centered icon, muted until hovered
             var closeSize = ImGui.GetFrameHeight();
             var closePos = new Vector2(chipMax.X - closeSize - 6f * scale,
@@ -2816,7 +2799,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Title-bar icon button without any background — the glyph rests bare on
+    /// Title-bar icon button without any background - the glyph rests bare on
     /// the bar; hover wraps it in a soft accent glow instead of a filled frame.
     /// Slot metrics match the 22px layout math of the bar buttons.
     /// </summary>
@@ -3068,32 +3051,14 @@ public class CompactUi : WindowMediatorSubscriberBase
             return null;
         }
         var bytes = profile.ImageData.Value;
-        if (bytes.Length == 0)
-        {
-            return null;
-        }
-        if (!bytes.SequenceEqual(_lastAvatarBytes))
-        {
-            _lastAvatarBytes = bytes;
-            SpheneUI.Media.Evict(CompactAvatarKey);
-        }
-        return SpheneUI.Media.Texture(CompactAvatarKey, bytes);
+        return bytes.Length == 0 ? null : SpheneUI.Media.Texture(CompactAvatarKey, bytes);
     }
 
     private SpheneUI.Media.AnimatedImage? GetCompactRowImage(SpheneProfileData? profile)
     {
         var bytes = profile?.RowImageData.Value;
-        if (bytes == null || bytes.Length == 0)
-        {
-            return null;
-        }
-        var key = CompactRowImageKey;
-        if (!bytes.SequenceEqual(_lastRowImageBytes))
-        {
-            _lastRowImageBytes = bytes;
-            SpheneUI.Media.Evict(key);
-        }
-        return SpheneUI.Media.Animated(key, bytes);
+        return bytes == null || bytes.Length == 0 ? null
+            : SpheneUI.Media.Animated(CompactRowImageKey, bytes);
     }
 
     private SpheneProfileData? CompactProfile()
@@ -3176,7 +3141,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             ImGui.SetCursorScreenPos(new Vector2(startScreenPos.X + padding.X,
                 ImGui.GetCursorScreenPos().Y + padding.Y));
 
-            // inlaid crystal strip behind the mode/VRAM row — visibly inset,
+            // inlaid crystal strip behind the mode/VRAM row - visibly inset,
             // polished, with luminous upper edge and darker lower shading
             DrawInlaidCrystalStrip(drawList, startScreenPos, availableWidth);
 
@@ -3211,7 +3176,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         var cardRounding = MathF.Min(MathF.Min(SpheneTheme.Current.CompactChildRounding,
             6f * SpheneUI.Scale), (bgMax.Y - bgMin.Y) * 0.5f);
-        // arcane glass header — layered luminous surface; runtime profile
+        // arcane glass header - layered luminous surface; runtime profile
         // colors keep ownership of the identity strip drawn above it
         var glassAccent = SpheneUI.CompactGlass.VioletShift(SpheneTheme.Current.CompactAccent, 0.35f);
         SpheneUI.CompactGlass.GlassSurface(drawList, bgMin, bgMax, cardRounding,

@@ -362,7 +362,7 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
     public uint GetWorldId()
     {
         EnsureIsOnFramework();
-        return _objectTable.LocalPlayer!.CurrentWorld.RowId;
+        return _objectTable.LocalPlayer?.CurrentWorld.RowId ?? 0;
     }
 
     public unsafe LocationInfo GetMapData()

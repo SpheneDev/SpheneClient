@@ -111,11 +111,14 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
             _preferLocalPlayerStateEvents = version.Item1 > LocalPlayerEventApiMajorVersion
                                             || (version.Item1 == LocalPlayerEventApiMajorVersion && version.Item2 >= LocalPlayerEventApiMinorVersion);
         }
-        catch (IpcNotReadyError ex)
+        catch (IpcNotReadyError)
         {
+            // expected while BypassEmote is still loading - the OnReady
+            // event refires this check; no stack needed for a gate that
+            // simply has no provider yet
             _preferLocalPlayerStateEvents = false;
             hasAnySignal = true;
-            _logger.LogDebug(ex, "BypassEmote.ApiVersion IPC gate is not available");
+            _logger.LogDebug("BypassEmote.ApiVersion IPC gate is not registered yet");
         }
         catch (Exception ex)
         {
@@ -128,10 +131,10 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
             isReadyText = _isReady.InvokeFunc().ToString();
             hasAnySignal = true;
         }
-        catch (IpcNotReadyError ex)
+        catch (IpcNotReadyError)
         {
             hasAnySignal = true;
-            _logger.LogDebug(ex, "BypassEmote.IsReady IPC gate is not available");
+            _logger.LogDebug("BypassEmote.IsReady IPC gate is not registered yet");
         }
         catch (Exception ex)
         {
