@@ -24,6 +24,7 @@ public class UpdateCheckService : IHostedService, IDisposable
     private object? _dalamudPluginManager;
     private Delegate? _dalamudAvailablePluginsChangedHandler;
     private int _dalamudEventCheckPending;
+    private int _dalamudSurfaceChecked;
     private const string UPDATE_CHECK_URL = "https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/plogonmaster.json";
     // Test builds publish to their own manifest as "SpheneTest" - the release
     // pipeline has not maintained plogonmaster's TestingAssemblyVersion since
@@ -355,8 +356,95 @@ public class UpdateCheckService : IHostedService, IDisposable
         );
 
         SubscribeDalamudUpdateEvents();
+        if (Interlocked.Exchange(ref _dalamudSurfaceChecked, 1) == 0)
+        {
+            CheckDalamudUpdateSurface();
+        }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>Verifies the Dalamud <c>PluginManager</c> member surface the
+    /// update probe relies on. Any missing member means Dalamud changed its
+    /// internals - logged as a warning so the manifest fallback is diagnosable
+    /// and a Sphene update can restore direct detection.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Checking internal Dalamud members the update probe depends on.")]
+    private void CheckDalamudUpdateSurface()
+    {
+        try
+        {
+            var assembly = typeof(IDalamudPluginInterface).Assembly;
+            var missing = new List<string>();
+            var serviceType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "Service`1", StringComparison.Ordinal) && t.IsGenericType);
+            var pluginManagerType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "PluginManager", StringComparison.Ordinal));
+            if (serviceType == null) missing.Add("Service<T>");
+            if (pluginManagerType == null)
+            {
+                missing.Add("PluginManager");
+            }
+            else
+            {
+                const BindingFlags F = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                var installedProp = pluginManagerType.GetProperty("InstalledPlugins", F);
+                if (installedProp == null) missing.Add("PluginManager.InstalledPlugins");
+                if (pluginManagerType.GetProperty("ReposReady", F) == null) missing.Add("PluginManager.ReposReady");
+                var updatablesProp = pluginManagerType.GetProperty("UpdatablePlugins", F);
+                if (updatablesProp == null) missing.Add("PluginManager.UpdatablePlugins");
+                if (pluginManagerType.GetEvent("OnAvailablePluginsChanged", F) == null) missing.Add("PluginManager.OnAvailablePluginsChanged");
+
+                var localPluginType = GetEnumerableElementType(installedProp?.PropertyType);
+                if (localPluginType != null)
+                {
+                    if (localPluginType.GetProperty("InternalName") == null) missing.Add("LocalPlugin.InternalName");
+                    if (localPluginType.GetProperty("IsDev") == null) missing.Add("LocalPlugin.IsDev");
+                }
+
+                var updateType = GetEnumerableElementType(updatablesProp?.PropertyType);
+                if (updatablesProp != null && updateType != null)
+                {
+                    if (updateType.GetProperty("InstalledPlugin") == null) missing.Add("AvailablePluginUpdate.InstalledPlugin");
+                    if (updateType.GetProperty("UseTesting") == null) missing.Add("AvailablePluginUpdate.UseTesting");
+                    var manifestType = updateType.GetProperty("UpdateManifest")?.PropertyType;
+                    if (manifestType == null)
+                    {
+                        missing.Add("AvailablePluginUpdate.UpdateManifest");
+                    }
+                    else
+                    {
+                        if (manifestType.GetProperty("AssemblyVersion") == null) missing.Add("UpdateManifest.AssemblyVersion");
+                        if (manifestType.GetProperty("Changelog") == null) missing.Add("UpdateManifest.Changelog");
+                        if (manifestType.GetProperty("DownloadLinkUpdate") == null
+                            && manifestType.GetProperty("DownloadLinkInstall") == null) missing.Add("UpdateManifest.DownloadLink*");
+                    }
+                }
+            }
+
+            if (missing.Count == 0)
+            {
+                _logger.LogDebug("Dalamud update surface verified - Dalamud-first detection active");
+            }
+            else
+            {
+                _logger.LogWarning("Dalamud plugin manager surface changed - missing: {missing}. Update detection falls back to manifest checks; update Sphene to restore direct Dalamud detection.", string.Join(", ", missing));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Dalamud update surface check failed");
+        }
+    }
+
+    private static Type? GetEnumerableElementType(Type? enumerableType)
+    {
+        if (enumerableType == null) return null;
+        if (enumerableType.IsGenericType
+            && enumerableType.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+        {
+            return enumerableType.GetGenericArguments()[0];
+        }
+        return enumerableType.GetInterfaces()
+            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            ?.GetGenericArguments()[0];
     }
 
     /// <summary>Subscribes to <c>PluginManager.OnAvailablePluginsChanged</c> so a
