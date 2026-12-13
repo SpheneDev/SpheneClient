@@ -26,8 +26,12 @@ public static class StorageOptionBlock
         }
     }
 
+    /// <param name="menuPopupId">Popup id opened by the toggle's menu button.</param>
+    /// <param name="menuPopupContent">Popup body drawn when the menu is open. Rendered inside this
+    /// block's id scope so the id passed to <c>ImGui.OpenPopup</c> resolves to the same popup id
+    /// here - rendering it outside the block would mismatch the id stack and silently never open.</param>
     public static bool DrawUseFileCompactorOption(SpheneConfigService configService, UiSharedService uiShared, string blockId = "UseFileCompactor",
-        string? menuPopupId = null)
+        string? menuPopupId = null, Action? menuPopupContent = null)
     {
         ImGui.PushID(blockId);
         try
@@ -41,6 +45,12 @@ public static class StorageOptionBlock
 
             SpheneUI.Controls.HelpText("The file compactor can massively reduce your saved files. It might incur a minor penalty on loading files on a slow CPU." + Environment.NewLine
                 + "It is recommended to leave it enabled to save on space.");
+
+            if (menuPopupId != null && menuPopupContent != null && SpheneUI.Popups.BeginStyled(menuPopupId))
+            {
+                menuPopupContent();
+                SpheneUI.Popups.EndStyled();
+            }
             return useFileCompactor;
         }
         finally

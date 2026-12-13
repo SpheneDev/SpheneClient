@@ -93,6 +93,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private bool? _compactUiWasOpen = null;
     private int _pluginInstallInProgress = 0;
     private string? _installingPluginName;
+    private int _pluginToggleInProgress = 0;
+    private string? _togglingPluginName;
+    private string _toggleBusyLabel = "switching...";
     // New navigation state for redesigned Settings layout
     internal enum SettingsPage
     {
@@ -765,8 +768,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
         using (ImRaii.Disabled(isLinux || !_cacheMonitor.StorageisNTFS))
         {
-        StorageOptionBlock.DrawUseFileCompactorOption(_configService, _uiShared, "StorageUseFileCompactor", "StorageCompactorPopup");
-        if (SpheneUI.Popups.BeginStyled("StorageCompactorPopup"))
+        StorageOptionBlock.DrawUseFileCompactorOption(_configService, _uiShared, "StorageUseFileCompactor", "StorageCompactorPopup", () =>
         {
             if (!_fileCompactor.MassCompactRunning)
             {
@@ -794,8 +796,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
             {
                 SpheneUI.Text.Colored($"File compactor currently running ({_fileCompactor.Progress})", ImGuiColors.DalamudYellow);
             }
-            SpheneUI.Popups.EndStyled();
-        }
+        });
         }
         if (isLinux || !_cacheMonitor.StorageisNTFS)
         {
@@ -2151,7 +2152,54 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
     }
 
-    private void DrawPluginListRow(string name, string description, string statusOrVersion, bool isInstalled, bool isEnabled, Func<Task>? onInstallAction = null, Func<Task>? onEnableAction = null, Func<Task>? onDisableAction = null, Action? onOpenSettings = null, string? settingsLabel = null)
+    private bool IsPluginToggleInProgress => Volatile.Read(ref _pluginToggleInProgress) == 1;
+    private string? TogglingPluginName => Volatile.Read(ref _togglingPluginName);
+    private string TogglingPluginBusyLabel => Volatile.Read(ref _toggleBusyLabel);
+
+    private void StartPluginToggle(string pluginName, Func<Task> toggleAction, string busyLabel = "switching...")
+    {
+        if (Interlocked.CompareExchange(ref _pluginToggleInProgress, 1, 0) != 0)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _toggleBusyLabel, busyLabel);
+        Volatile.Write(ref _togglingPluginName, pluginName);
+
+        try
+        {
+            var task = toggleAction();
+
+            if (task.IsCompleted)
+            {
+                if (task.IsFaulted)
+                {
+                    _logger.LogError(task.Exception, "Plugin toggle failed for {plugin}", pluginName);
+                }
+                Volatile.Write(ref _togglingPluginName, null);
+                Interlocked.Exchange(ref _pluginToggleInProgress, 0);
+                return;
+            }
+
+            _ = task.ContinueWith(t =>
+            {
+                if (t.IsFaulted)
+                {
+                    _logger.LogError(t.Exception, "Plugin toggle failed for {plugin}", pluginName);
+                }
+                Volatile.Write(ref _togglingPluginName, null);
+                Interlocked.Exchange(ref _pluginToggleInProgress, 0);
+            }, TaskScheduler.Default);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Plugin toggle failed for {plugin}", pluginName);
+            Volatile.Write(ref _togglingPluginName, null);
+            Interlocked.Exchange(ref _pluginToggleInProgress, 0);
+        }
+    }
+
+    private void DrawPluginListRow(string name, string description, string statusOrVersion, bool isInstalled, bool isEnabled, Func<Task>? onInstallAction = null, Func<Task>? onEnableAction = null, Func<Task>? onDisableAction = null, Action? onOpenSettings = null, string? settingsLabel = null, bool hasUpdate = false, Func<Task>? onUpdateAction = null)
     {
         using var id = ImRaii.PushId("PluginRow_" + name);
         var startPos = ImGui.GetCursorScreenPos();
@@ -2175,6 +2223,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
         bool showToggle = isInstalled && onEnableAction != null && onDisableAction != null;
         bool isInstalling = showInstall && IsPluginInstallInProgress && string.Equals(InstallingPluginName, name, StringComparison.Ordinal);
         bool disableInstall = showInstall && IsPluginInstallInProgress && !isInstalling;
+        bool isToggling = showToggle && IsPluginToggleInProgress && string.Equals(TogglingPluginName, name, StringComparison.Ordinal);
+        bool disableToggle = showToggle && IsPluginToggleInProgress && !isToggling;
+        bool showUpdate = showToggle && hasUpdate && onUpdateAction != null;
 
         // Resolve the right-edge control position up front so the row hit zone
         // can cover everything left of it.
@@ -2204,6 +2255,11 @@ public class SettingsUi : WindowMediatorSubscriberBase
             controlX = MathF.Max(minBtnX, startPos.X + availWidth - toggleWidth - rowMarginX);
         }
 
+        var spacingX = ImGui.GetStyle().ItemSpacing.X;
+        var updateBtnH = 22f * ImGuiHelpers.GlobalScale;
+        var updateBtnW = showUpdate ? SpheneUI.Controls.SegAutoWidth("Update", null, updateBtnH) : 0f;
+        var updateX = showUpdate ? MathF.Max(minBtnX, controlX - spacingX - updateBtnW) : controlX;
+
         // Subtle hover tint across the whole row.
         var rowMin = startPos;
         var rowMax = new Vector2(startPos.X + availWidth, startPos.Y + rowHeight);
@@ -2219,19 +2275,19 @@ public class SettingsUi : WindowMediatorSubscriberBase
         SpheneUI.Text.Colored(name, nameColor);
 
         ImGui.SameLine();
-        SpheneUI.Text.Colored($"({statusOrVersion})", ImGuiColors.DalamudGrey);
+        SpheneUI.Text.Colored(isToggling ? $"({TogglingPluginBusyLabel})" : $"({statusOrVersion})", ImGuiColors.DalamudGrey);
 
         // Row hit zone: clicking anywhere on the label area triggers the row's
         // primary action; hovering shows the plugin description.
         ImGui.SetCursorScreenPos(startPos);
-        var rowHitWidth = MathF.Max(0f, controlX - startPos.X - ImGui.GetStyle().ItemSpacing.X);
+        var rowHitWidth = MathF.Max(0f, updateX - startPos.X - spacingX);
         var rowClicked = ImGui.InvisibleButton("##rowhit", new Vector2(rowHitWidth, rowHeight));
         SpheneUI.AttachTooltip(description);
         if (rowClicked)
         {
-            if (showToggle)
+            if (showToggle && !isToggling && !disableToggle)
             {
-                _ = isEnabled ? onDisableAction!.Invoke() : onEnableAction!.Invoke();
+                StartPluginToggle(name, isEnabled ? onDisableAction! : onEnableAction!);
             }
             else if (showInstall && !isInstalling && !disableInstall)
             {
@@ -2287,17 +2343,36 @@ public class SettingsUi : WindowMediatorSubscriberBase
             {
                 var toggleHeight = ImGui.GetFrameHeight();
                 var toggleY = startPos.Y + (rowHeight - toggleHeight) / 2;
-                ImGui.SetCursorScreenPos(new Vector2(controlX, toggleY));
-                var switchValue = isEnabled;
-                if (SpheneUI.Controls.Switch("EnabledToggle", ref switchValue))
+                if (showUpdate)
                 {
-                    if (switchValue)
+                    var updateBtnY = startPos.Y + (rowHeight - updateBtnH) / 2;
+                    ImGui.SetCursorScreenPos(new Vector2(updateX, updateBtnY));
+                    using (ImRaii.Disabled(disableToggle || isToggling))
                     {
-                        _ = onEnableAction!.Invoke();
+                        if (SpheneUI.Controls.Button("Update", new Vector2(updateBtnW, updateBtnH)))
+                        {
+                            StartPluginToggle(name, onUpdateAction!, "updating...");
+                        }
                     }
-                    else
+                    SpheneUI.AttachTooltip("Install the pending update through Dalamud.");
+                }
+                ImGui.SetCursorScreenPos(new Vector2(controlX, toggleY));
+                if (isToggling)
+                {
+                    var spinnerRadius = toggleHeight * 0.4f;
+                    var spinnerCenter = new Vector2(controlX + toggleHeight * 0.9f, toggleY + toggleHeight * 0.5f);
+                    SpheneUI.Fx.RotatingSpinner(spinnerCenter, spinnerRadius,
+                        Math.Max(2.0f * ImGuiHelpers.GlobalScale, toggleHeight * 0.1f));
+                }
+                else
+                {
+                    using (ImRaii.Disabled(disableToggle))
                     {
-                        _ = onDisableAction!.Invoke();
+                        var switchValue = isEnabled;
+                        if (SpheneUI.Controls.Switch("EnabledToggle", ref switchValue))
+                        {
+                            StartPluginToggle(name, switchValue ? onEnableAction! : onDisableAction!);
+                        }
                     }
                 }
                 SpheneUI.AttachTooltip("Enable or disable plugin.");
@@ -2393,7 +2468,10 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
         string GetPluginStatusLabel(PluginInstallerService.PluginInstallState state)
         {
-            return !state.IsInstalled ? "Missing" : state.IsEnabled ? "Detected" : "Deactivated";
+            var label = !state.IsInstalled ? "Missing" : state.IsEnabled ? "Detected" : "Deactivated";
+            return state.HasUpdate
+                ? $"{label} · update{(!string.IsNullOrEmpty(state.UpdateVersion) ? $" {state.UpdateVersion}" : string.Empty)}"
+                : label;
         }
 
         DrawSettingsCard("Sphene Plugins", FontAwesomeIcon.PuzzlePiece, () =>
@@ -2441,7 +2519,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     await _pluginInstaller.InstallPluginViaReflectionAsync("Penumbra").ConfigureAwait(false);
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("Penumbra").ConfigureAwait(false),
-                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Penumbra").ConfigureAwait(false));
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Penumbra").ConfigureAwait(false),
+                hasUpdate: penumbraState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("Penumbra").ConfigureAwait(false));
 
             // 4. Glamourer (External)
             var glamourerState = _pluginInstaller.GetPluginInstallState("Glamourer");
@@ -2453,7 +2533,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     await _pluginInstaller.InstallPluginViaReflectionAsync("Glamourer").ConfigureAwait(false);
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("Glamourer").ConfigureAwait(false),
-                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Glamourer").ConfigureAwait(false));
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Glamourer").ConfigureAwait(false),
+                hasUpdate: glamourerState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("Glamourer").ConfigureAwait(false));
 
             SpheneUI.Layout.SectionSeparator("Optional Plugins");
 
@@ -2467,7 +2549,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     await _pluginInstaller.InstallPluginViaReflectionAsync("CustomizePlus").ConfigureAwait(false);
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("CustomizePlus").ConfigureAwait(false),
-                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("CustomizePlus").ConfigureAwait(false));
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("CustomizePlus").ConfigureAwait(false),
+                hasUpdate: customizePlusState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("CustomizePlus").ConfigureAwait(false));
 
             // 6. Heels
             var heelsState = _pluginInstaller.GetPluginInstallState("SimpleHeels");
@@ -2479,7 +2563,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     await _pluginInstaller.InstallPluginViaReflectionAsync("SimpleHeels").ConfigureAwait(false);
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("SimpleHeels").ConfigureAwait(false),
-                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("SimpleHeels").ConfigureAwait(false));
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("SimpleHeels").ConfigureAwait(false),
+                hasUpdate: heelsState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("SimpleHeels").ConfigureAwait(false));
 
             // 7. Honorific
             var honorificState = _pluginInstaller.GetPluginInstallState("Honorific");
@@ -2489,7 +2575,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     await _pluginInstaller.InstallPluginViaReflectionAsync("Honorific").ConfigureAwait(false);
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("Honorific").ConfigureAwait(false),
-                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Honorific").ConfigureAwait(false));
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Honorific").ConfigureAwait(false),
+                hasUpdate: honorificState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("Honorific").ConfigureAwait(false));
 
             // 8. Moodles
             var moodlesState = _pluginInstaller.GetPluginInstallState("Moodles");
@@ -2501,7 +2589,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     await _pluginInstaller.InstallPluginViaReflectionAsync("Moodles").ConfigureAwait(false);
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("Moodles").ConfigureAwait(false),
-                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Moodles").ConfigureAwait(false));
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Moodles").ConfigureAwait(false),
+                hasUpdate: moodlesState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("Moodles").ConfigureAwait(false));
             
             // 9. PetNames
             var petNamesState = _pluginInstaller.GetPluginInstallState("PetRenamer");
@@ -2511,7 +2601,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     await _pluginInstaller.InstallPluginViaReflectionAsync("PetRenamer").ConfigureAwait(false);
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("PetRenamer").ConfigureAwait(false),
-                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("PetRenamer").ConfigureAwait(false));
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("PetRenamer").ConfigureAwait(false),
+                hasUpdate: petNamesState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("PetRenamer").ConfigureAwait(false));
 
             // 10. Brio
             var brioState = _pluginInstaller.GetPluginInstallState("Brio");
@@ -2523,7 +2615,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     await _pluginInstaller.InstallPluginViaReflectionAsync("Brio").ConfigureAwait(false);
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("Brio").ConfigureAwait(false),
-                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Brio").ConfigureAwait(false));
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Brio").ConfigureAwait(false),
+                hasUpdate: brioState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("Brio").ConfigureAwait(false));
             
             // 11. BypassEmote
             var bypassEmoteState = _pluginInstaller.GetPluginInstallState("BypassEmote");
@@ -2535,7 +2629,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     await _pluginInstaller.InstallPluginViaReflectionAsync("BypassEmote").ConfigureAwait(false);
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("BypassEmote").ConfigureAwait(false),
-                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("BypassEmote").ConfigureAwait(false));
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("BypassEmote").ConfigureAwait(false),
+                hasUpdate: bypassEmoteState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("BypassEmote").ConfigureAwait(false));
         });
 
         DrawSettingsCard("Emote Sync (BypassEmote)", FontAwesomeIcon.Running, () =>

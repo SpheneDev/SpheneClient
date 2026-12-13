@@ -67,7 +67,7 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
     }
 
     [StructLayout(LayoutKind.Auto)]
-    public readonly record struct PluginInstallState(bool IsInstalled, bool IsEnabled);
+    public readonly record struct PluginInstallState(bool IsInstalled, bool IsEnabled, bool HasUpdate = false, string? UpdateVersion = null);
 
     /// <summary>Renders the mandatory/optional plugin checklist used by the intro flow.</summary>
     public bool DrawOtherPluginState()
@@ -152,6 +152,9 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
         }
     }
 
+    private readonly Dictionary<string, string?> _updatablePluginVersions = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime _updatablePluginsRefreshedAt = DateTime.MinValue;
+
     public PluginInstallState GetPluginInstallState(params string[] internalNames)
     {
         foreach (var internalName in internalNames)
@@ -160,22 +163,89 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                 .FirstOrDefault(p => string.Equals(p.InternalName, internalName, StringComparison.OrdinalIgnoreCase));
             if (plugin == null) continue;
 
+            var (hasUpdate, updateVersion) = GetUpdateInfo(internalName);
+
             var enabledProp = plugin.GetType().GetProperty("IsEnabled");
             if (enabledProp?.GetValue(plugin) is bool enabledValue)
             {
-                return new PluginInstallState(true, enabledValue);
+                return new PluginInstallState(true, enabledValue, hasUpdate, updateVersion);
             }
 
             var loadedProp = plugin.GetType().GetProperty("IsLoaded");
             if (loadedProp?.GetValue(plugin) is bool loadedValue)
             {
-                return new PluginInstallState(true, loadedValue);
+                return new PluginInstallState(true, loadedValue, hasUpdate, updateVersion);
             }
 
-            return new PluginInstallState(true, true);
+            return new PluginInstallState(true, true, hasUpdate, updateVersion);
         }
 
         return new PluginInstallState(false, false);
+    }
+
+    private (bool HasUpdate, string? UpdateVersion) GetUpdateInfo(string internalName)
+    {
+        RefreshUpdatablePluginsIfStale();
+        return _updatablePluginVersions.TryGetValue(internalName, out var version)
+            ? (true, version)
+            : (false, null);
+    }
+
+    /// <summary>Reads Dalamud's <c>PluginManager.UpdatablePlugins</c> - updates
+    /// Dalamud already found during its own repo refresh (which runs on a TTL,
+    /// so a known update here is authoritative for the "update available"
+    /// state). Refreshes at most every 5 seconds; presence-checked, a moved or
+    /// renamed upstream member just leaves the cache empty.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
+    private void RefreshUpdatablePluginsIfStale()
+    {
+        if (DateTime.UtcNow - _updatablePluginsRefreshedAt < TimeSpan.FromSeconds(5))
+        {
+            return;
+        }
+        _updatablePluginsRefreshedAt = DateTime.UtcNow;
+
+        var found = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var assembly = typeof(IDalamudPluginInterface).Assembly;
+            var serviceType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "Service`1", StringComparison.Ordinal) && t.IsGenericType);
+            var pluginManagerType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "PluginManager", StringComparison.Ordinal));
+            var pluginManager = serviceType?.MakeGenericType(pluginManagerType!)
+                .GetMethod("Get", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.Invoke(null, null);
+            var updatables = pluginManager?.GetType().GetProperty("UpdatablePlugins")?.GetValue(pluginManager) as IEnumerable;
+            if (updatables != null)
+            {
+                foreach (var update in updatables)
+                {
+                    var updateType = update.GetType();
+                    var installed = updateType.GetProperty("InstalledPlugin")?.GetValue(update);
+                    var manifest = updateType.GetProperty("UpdateManifest")?.GetValue(update);
+                    var name = installed?.GetType().GetProperty("InternalName")?.GetValue(installed)?.ToString()
+                               ?? manifest?.GetType().GetProperty("InternalName")?.GetValue(manifest)?.ToString();
+                    if (string.IsNullOrEmpty(name))
+                    {
+                        continue;
+                    }
+
+                    var versionProperty = updateType.GetProperty("UseTesting")?.GetValue(update) is true
+                        ? "TestingAssemblyVersion"
+                        : "AssemblyVersion";
+                    found[name] = manifest?.GetType().GetProperty(versionProperty)?.GetValue(manifest)?.ToString();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Could not refresh the updatable plugin list");
+        }
+
+        _updatablePluginVersions.Clear();
+        foreach (var entry in found)
+        {
+            _updatablePluginVersions[entry.Key] = entry.Value;
+        }
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
@@ -721,6 +791,115 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error during reflection-based installation.");
+        }
+    }
+
+    /// <summary>Applies a plugin update Dalamud already knows about through its
+    /// own <c>PluginManager.UpdateSinglePluginAsync</c> - the same path the
+    /// plugin installer's update button uses. The pending
+    /// <c>AvailablePluginUpdate</c> is matched out of <c>UpdatablePlugins</c>
+    /// by internal name; presence-checked throughout so upstream member moves
+    /// degrade to a debug log instead of a crash.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
+    public async Task<bool> UpdatePluginViaReflectionAsync(string pluginInternalName)
+    {
+        try
+        {
+            var assembly = typeof(IDalamudPluginInterface).Assembly;
+            var serviceType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "Service`1", StringComparison.Ordinal) && t.IsGenericType);
+            var pluginManagerType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "PluginManager", StringComparison.Ordinal));
+            if (serviceType == null || pluginManagerType == null)
+            {
+                Logger.LogError("Could not find Service<> or PluginManager types.");
+                return false;
+            }
+
+            var pluginManager = serviceType.MakeGenericType(pluginManagerType)
+                .GetMethod("Get", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.Invoke(null, null);
+            if (pluginManager == null)
+            {
+                Logger.LogError("Could not retrieve PluginManager instance.");
+                return false;
+            }
+
+            var updatables = pluginManagerType.GetProperty("UpdatablePlugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.GetValue(pluginManager) as IEnumerable;
+            object? targetUpdate = null;
+            if (updatables != null)
+            {
+                foreach (var update in updatables)
+                {
+                    var updateType = update.GetType();
+                    var installed = updateType.GetProperty("InstalledPlugin")?.GetValue(update);
+                    var manifest = updateType.GetProperty("UpdateManifest")?.GetValue(update);
+                    var name = installed?.GetType().GetProperty("InternalName")?.GetValue(installed)?.ToString()
+                               ?? manifest?.GetType().GetProperty("InternalName")?.GetValue(manifest)?.ToString();
+                    if (string.Equals(name, pluginInternalName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetUpdate = update;
+                        break;
+                    }
+                }
+            }
+
+            if (targetUpdate == null)
+            {
+                Logger.LogDebug("No pending update for {PluginName} in UpdatablePlugins.", pluginInternalName);
+                Mediator.Publish(new NotificationMessage(pluginInternalName,
+                    "No pending update found - Dalamud's plugin list may not have refreshed yet.", NotificationType.Info));
+                return false;
+            }
+
+            var updateMethod = pluginManagerType
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(m => string.Equals(m.Name, "UpdateSinglePluginAsync", StringComparison.Ordinal))
+                .OrderByDescending(m => m.GetParameters().Length)
+                .FirstOrDefault(m => m.GetParameters() is [{ } first, ..]
+                                     && first.ParameterType.IsInstanceOfType(targetUpdate));
+            if (updateMethod == null)
+            {
+                Logger.LogError("Could not find UpdateSinglePluginAsync on PluginManager.");
+                return false;
+            }
+
+            // 3 params: metadata, notify, dryRun
+            var parameters = updateMethod.GetParameters().Length switch
+            {
+                1 => new object?[] { targetUpdate },
+                2 => new object?[] { targetUpdate, true },
+                3 => new object?[] { targetUpdate, true, false },
+                _ => Array.Empty<object?>(),
+            };
+            if (parameters.Length == 0)
+            {
+                Logger.LogError("Unsupported UpdateSinglePluginAsync signature: {ParameterCount} parameters.",
+                    updateMethod.GetParameters().Length);
+                return false;
+            }
+
+            if (updateMethod.Invoke(pluginManager, parameters) is not Task task)
+            {
+                return false;
+            }
+            await task.ConfigureAwait(false);
+
+            var status = task.GetType().GetProperty("Result")?.GetValue(task);
+            var statusKind = status?.GetType().GetProperty("Status")?.GetValue(status)?.ToString();
+            var succeeded = string.Equals(statusKind, "Success", StringComparison.Ordinal)
+                            || string.Equals(statusKind, "AlreadyUpToDate", StringComparison.Ordinal);
+
+            _updatablePluginsRefreshedAt = DateTime.MinValue;
+            Mediator.Publish(new NotificationMessage(pluginInternalName,
+                succeeded ? "Plugin updated." : $"Update failed ({statusKind ?? "unknown"}). Check logs.",
+                succeeded ? NotificationType.Success : NotificationType.Error));
+            return succeeded;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to update {PluginName} via reflection.", pluginInternalName);
+            Mediator.Publish(new NotificationMessage(pluginInternalName, "Update failed. Check logs.", NotificationType.Error));
+            return false;
         }
     }
 }
