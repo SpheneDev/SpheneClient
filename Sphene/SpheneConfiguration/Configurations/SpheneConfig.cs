@@ -28,6 +28,11 @@ public class SpheneConfig : ISpheneConfiguration
     public bool FileScanPaused { get; set; } = false;
     public NotificationLocation InfoNotification { get; set; } = NotificationLocation.Toast;
     public bool InitialScanComplete { get; set; } = false;
+    /// <summary>Preferred BypassEmote bypass mode - mirrors upstream
+    /// <c>SelfBypassMode</c> values (0 = DirectPlay, 1 = EmoteSwap). Sphene
+    /// recommends DirectPlay; an out-of-band change detected on the plugin
+    /// surfaces the mode prompt once per session.</summary>
+    public int BypassEmoteModePreference { get; set; }
     public LogLevel LogLevel { get; set; } = LogLevel.Information;
     public bool LogPerformance { get; set; } = false;
     public double MaxLocalCacheInGiB { get; set; } = 20;

@@ -5266,9 +5266,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private bool _editorSuccess;
     private string? _editorError;
     private readonly SpheneUI.Popups.ConfirmDialog _announcementDeleteConfirm = new();
+    private readonly Components.MarkdownComposer _announcementComposer = new("ann-body");
+    private Task<byte[]?>? _bannerPickTask;
 
     private static readonly string[] AnnouncementCategories =
         ["news", "event", "maintenance", "patch"];
+    private static readonly string[] AnnouncementCategoryLabels =
+        ["News", "Event", "Maintenance", "Patch"];
 
     /// <summary>
     /// News & Updates - Sphene-side announcements: plugin releases,
@@ -5580,7 +5584,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         }
 
-        var lineH = ImGui.GetTextLineHeight();
         var badgeColor = ann.IsDraft
             ? SpheneUI.Colors.TextMuted
             : AnnouncementBadgeColor(ann.Category);
@@ -5614,65 +5617,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var bw = ImGui.GetContentRegionAvail().X;
             var bh = MathF.Min(bw * 0.30f, 190f * scale);
             ImGui.Dummy(new Vector2(bw, bh));
-            var min = ImGui.GetItemRectMin();
-            var max = ImGui.GetItemRectMax();
-            var rnd = 10f * scale;
-            SpheneUI.Media.ImageInRect(dl, wrap, min, max, ImageFit.Cover,
-                rounding: rnd);
-
-            var darkL = new Vector4(0f, 0f, 0f, 0.88f);
-            var darkL32 = SpheneUI.ColorUtils.ToU32(darkL);
-            var darkB = new Vector4(0f, 0f, 0f, 0.55f);
-            var clear = new Vector4(0f, 0f, 0f, 0f);
-            SpheneUI.Media.FillRoundedGradient(dl, min,
-                new Vector2(min.X + bw * 0.34f, max.Y), darkL, darkL, darkL, darkL,
-                rnd, ImDrawFlags.RoundCornersLeft);
-            dl.AddRectFilledMultiColor(
-                new Vector2(min.X + bw * 0.34f, min.Y),
-                new Vector2(min.X + bw * 0.78f, max.Y),
-                darkL32, 0u, 0u, darkL32);
-            SpheneUI.Media.FillRoundedGradient(dl,
-                new Vector2(min.X, min.Y + bh * 0.6f), max,
-                clear, clear, darkB, darkB, rnd, ImDrawFlags.RoundCornersBottom);
-            dl.AddRect(min, max, SpheneUI.ColorUtils.ToU32(
-                SpheneUI.ColorUtils.WithAlpha(badgeColor, 0.35f)), rnd);
-
-            var pad = 16f * scale;
-            var white = SpheneUI.ColorUtils.ToU32(Vector4.One);
-            var subWhite = SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.82f));
-            var font = ImGui.GetFont();
-            var titleSize = lineH * 1.5f;
-            var blockH = lineH * 1.35f + titleSize + lineH * 0.6f + lineH;
-            var ty = min.Y + (bh - blockH) * 0.56f;
-            var tx = min.X + pad;
-
-            var bw2 = ImGui.CalcTextSize(badge).X + 16f * scale;
-            var bh2 = lineH * 1.35f;
-            dl.AddRectFilled(new Vector2(tx, ty),
-                new Vector2(tx + bw2, ty + bh2),
-                SpheneUI.ColorUtils.ToU32(
-                    SpheneUI.ColorUtils.WithAlpha(badgeColor, 0.85f)),
-                bh2 * 0.5f);
-            dl.AddText(new Vector2(tx + 8f * scale, ty + (bh2 - lineH) * 0.5f),
-                white, badge);
-            var dateText = $"{SpheneUI.Text.FormatDate(ann.PublishedAt)}  ·  {ann.AuthorDisplay}";
-            dl.AddText(new Vector2(tx + bw2 + 12f * scale,
-                    ty + (bh2 - lineH) * 0.5f), subWhite, dateText);
-
-            var titleY = ty + bh2 + lineH * 0.45f;
-            var titleW = MathF.Min(ImGui.CalcTextSize(ann.Title).X
-                * (titleSize / lineH), bw * 0.72f);
-            var displayTitle = ann.Title;
-            while (displayTitle.Length > 4
-                   && ImGui.CalcTextSize(displayTitle).X * (titleSize / lineH) > titleW)
-            {
-                displayTitle = displayTitle[..^1];
-            }
-            if (displayTitle.Length != ann.Title.Length)
-            {
-                displayTitle = displayTitle.TrimEnd() + "...";
-            }
-            dl.AddText(font, titleSize, new Vector2(tx, titleY), white, displayTitle);
+            DrawAnnouncementHero(dl, ImGui.GetItemRectMin(), ImGui.GetItemRectMax(),
+                wrap, badge, badgeColor, ann.Title,
+                $"{SpheneUI.Text.FormatDate(ann.PublishedAt)}  ·  {ann.AuthorDisplay}");
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         }
         else
@@ -5700,6 +5647,77 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             Util.OpenLink(ann.LinkUrl);
         }
+    }
+
+    /// <summary>
+    /// The announcement hero - banner image under the badge/date overlay.
+    /// Shared by the reader and the editor preview so both render the
+    /// identical article chrome.
+    /// </summary>
+    private static void DrawAnnouncementHero(ImDrawListPtr dl, Vector2 min, Vector2 max,
+        IDalamudTextureWrap wrap, string badge, Vector4 badgeColor, string title,
+        string meta)
+    {
+        var scale = SpheneUI.Scale;
+        var lineH = ImGui.GetTextLineHeight();
+        var bw = max.X - min.X;
+        var bh = max.Y - min.Y;
+        var rnd = 10f * scale;
+        SpheneUI.Media.ImageInRect(dl, wrap, min, max, ImageFit.Cover,
+            rounding: rnd);
+
+        var darkL = new Vector4(0f, 0f, 0f, 0.88f);
+        var darkL32 = SpheneUI.ColorUtils.ToU32(darkL);
+        var darkB = new Vector4(0f, 0f, 0f, 0.55f);
+        var clear = new Vector4(0f, 0f, 0f, 0f);
+        SpheneUI.Media.FillRoundedGradient(dl, min,
+            new Vector2(min.X + bw * 0.34f, max.Y), darkL, darkL, darkL, darkL,
+            rnd, ImDrawFlags.RoundCornersLeft);
+        dl.AddRectFilledMultiColor(
+            new Vector2(min.X + bw * 0.34f, min.Y),
+            new Vector2(min.X + bw * 0.78f, max.Y),
+            darkL32, 0u, 0u, darkL32);
+        SpheneUI.Media.FillRoundedGradient(dl,
+            new Vector2(min.X, min.Y + bh * 0.6f), max,
+            clear, clear, darkB, darkB, rnd, ImDrawFlags.RoundCornersBottom);
+        dl.AddRect(min, max, SpheneUI.ColorUtils.ToU32(
+            SpheneUI.ColorUtils.WithAlpha(badgeColor, 0.35f)), rnd);
+
+        var pad = 16f * scale;
+        var white = SpheneUI.ColorUtils.ToU32(Vector4.One);
+        var subWhite = SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.82f));
+        var font = ImGui.GetFont();
+        var titleSize = lineH * 1.5f;
+        var blockH = lineH * 1.35f + titleSize + lineH * 0.6f + lineH;
+        var ty = min.Y + (bh - blockH) * 0.56f;
+        var tx = min.X + pad;
+
+        var bw2 = ImGui.CalcTextSize(badge).X + 16f * scale;
+        var bh2 = lineH * 1.35f;
+        dl.AddRectFilled(new Vector2(tx, ty),
+            new Vector2(tx + bw2, ty + bh2),
+            SpheneUI.ColorUtils.ToU32(
+                SpheneUI.ColorUtils.WithAlpha(badgeColor, 0.85f)),
+            bh2 * 0.5f);
+        dl.AddText(new Vector2(tx + 8f * scale, ty + (bh2 - lineH) * 0.5f),
+            white, badge);
+        dl.AddText(new Vector2(tx + bw2 + 12f * scale,
+                ty + (bh2 - lineH) * 0.5f), subWhite, meta);
+
+        var titleY = ty + bh2 + lineH * 0.45f;
+        var titleW = MathF.Min(ImGui.CalcTextSize(title).X
+            * (titleSize / lineH), bw * 0.72f);
+        var displayTitle = title;
+        while (displayTitle.Length > 4
+               && ImGui.CalcTextSize(displayTitle).X * (titleSize / lineH) > titleW)
+        {
+            displayTitle = displayTitle[..^1];
+        }
+        if (displayTitle.Length != title.Length)
+        {
+            displayTitle = displayTitle.TrimEnd() + "...";
+        }
+        dl.AddText(font, titleSize, new Vector2(tx, titleY), white, displayTitle);
     }
 
     /// <summary>
@@ -5745,6 +5763,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             return;
         }
 
+        _announcementComposer.MentionProvider ??= AnnouncementMentionCandidates;
+
         // Editor keeps its "?" locally at the title edge · no rail entry
         // exists for the editor subpage.
         SpheneUI.Layout.PageHeader(isNew ? "New Announcement" : "Edit Announcement",
@@ -5755,39 +5775,30 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneUI.Colors.TextPrimary);
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X2);
             SpheneUI.Text.MutedWrapped(
-                "Body uses markdown: # headers, **bold**, *italic*, - lists, > quotes, --- rules, [text](url) links and ![alt](url) images.",
+                "The body toolbar covers bold, italic, spoilers, callouts, tables, lists, links, sizes, colors, emoji, image uploads and @mentions. Banner art can upload straight into the media store via the Image Studio.",
                 ImGui.GetCursorPosX() + 360f * scale);
         });
 
         var availW = ImGui.GetContentRegionAvail().X;
-        SpheneUI.Text.Muted("Title");
-        SpheneUI.Controls.InputText("##ann-title", ref _editorTitle, 200,
-            preferredWidth: availW);
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-        SpheneUI.Text.Muted("Category");
-        SpheneUI.Controls.Segmented("##ann-category", ref _editorCategory,
-            AnnouncementCategories);
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-        SpheneUI.Text.Muted("Summary · shown on the news card");
-        SpheneUI.Controls.InputText("##ann-summary", ref _editorSummary, 500,
-            preferredWidth: availW);
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-        SpheneUI.Text.Muted("Body · markdown");
-        SpheneUI.Text.Muted(
-            "**bold**  *italic*  __underline__  ~~strike~~  ||spoiler||  `code`  ``` block  | table |  :::callout info  :::side img=\"...\" side=\"left\"");
-        SpheneUI.Controls.InputTextMultiline("##ann-body", ref _editorBody,
-            16000, new Vector2(availW, 200f * scale), preferredWidth: availW);
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-        SpheneUI.Text.Muted("Banner image URL · https only, hero above the article");
-        SpheneUI.Controls.InputText("##ann-banner", ref _editorBanner, 500,
-            preferredWidth: availW);
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-        SpheneUI.Text.Muted("Read-more link URL · optional");
-        SpheneUI.Controls.InputText("##ann-link", ref _editorLink, 500,
-            preferredWidth: availW);
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-        SpheneUI.Controls.Toggle("Pin to top##ann-field", ref _editorPinned);
-        SpheneUI.Controls.Toggle("Keep as draft##ann-field", ref _editorDraft);
+        if (availW >= 620f * scale)
+        {
+            using var columns = SpheneUI.Layout.BeginWeightedCardColumns(
+                "##ann-editor-cols", [0.58f, 0.42f]);
+            if (columns)
+            {
+                ImGui.TableNextRow();
+                ImGui.TableSetColumnIndex(0);
+                DrawAnnouncementEditorForm();
+                ImGui.TableSetColumnIndex(1);
+                DrawAnnouncementEditorPreview(accent);
+            }
+        }
+        else
+        {
+            DrawAnnouncementEditorForm();
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+            DrawAnnouncementEditorPreview(accent);
+        }
 
         if (_editorError is { } editorError)
         {
@@ -5796,21 +5807,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
 
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-        SpheneUI.Layout.SectionCard(() =>
-        {
-            if (string.IsNullOrWhiteSpace(_editorBody))
-            {
-                SpheneUI.Text.Muted("Body preview appears here.");
-            }
-            else
-            {
-                MarkdownRenderer.RenderMarkdown(_editorBody,
-                    ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X,
-                    _announcements.GetCachedImage);
-            }
-        }, title: "Preview", icon: FontAwesomeIcon.Eye);
-        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-
         var busy = _editorBusy;
         var submitLabel = isNew
             ? (_editorDraft ? "Save draft" : "Publish")
@@ -5843,6 +5839,192 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Text.Muted("Saving...");
         }
     }
+
+    /// <summary>Left editor column - the content card plus the publishing card.</summary>
+    private void DrawAnnouncementEditorForm()
+    {
+        var scale = SpheneUI.Scale;
+        SpheneUI.Layout.SectionCard(() =>
+        {
+            SpheneUI.Text.Muted("Title");
+            SpheneUI.Controls.InputText("##ann-title", ref _editorTitle, 200);
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SpheneUI.Text.Muted("Category");
+            SpheneUI.Controls.Segmented("##ann-category", ref _editorCategory,
+                AnnouncementCategoryLabels);
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SpheneUI.Text.Muted("Summary · shown on the news card");
+            SpheneUI.Controls.InputText("##ann-summary", ref _editorSummary, 500);
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SpheneUI.Text.Muted("Body");
+            var composerError = _announcementComposer.Draw("##ann-body",
+                ref _editorBody, 16000, 260f * scale);
+            if (!string.IsNullOrEmpty(composerError))
+            {
+                SpheneUI.Text.Colored(composerError, SpheneUI.Colors.Danger);
+            }
+        }, title: "Content", icon: FontAwesomeIcon.Edit,
+            description: "Markdown body with toolbar, uploads, mentions and preview.");
+
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+
+        SpheneUI.Layout.SectionCard(() =>
+        {
+            SpheneUI.Text.Muted("Banner image · https URL or uploaded media");
+            var iconW = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Image).X
+                + SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Times).X
+                + SpheneUI.Spacing.X4.Scaled;
+            _ = SpheneUI.Controls.InputTextWithHint("##ann-banner",
+                "https:// or media:hash", ref _editorBanner, 500,
+                trailingWidth: iconW,
+                preferredWidth: MathF.Max(140f * scale,
+                    SpheneUI.Controls.BoundedAvailX() - iconW - SpheneUI.Spacing.X4.Scaled));
+            ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
+            if (SpheneUI.Icons.Button(FontAwesomeIcon.Image))
+            {
+                PickAnnouncementBanner();
+            }
+            SpheneUI.AttachTooltip("Pick in the Image Studio - uploads to the media store");
+            ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
+            using (ImRaii.Disabled(string.IsNullOrEmpty(_editorBanner)))
+            {
+                if (SpheneUI.Icons.Button(FontAwesomeIcon.Times))
+                {
+                    _editorBanner = string.Empty;
+                }
+            }
+            SpheneUI.AttachTooltip("Clear banner");
+
+            var bannerBytes = _announcements.GetCachedImage(_editorBanner);
+            if (bannerBytes != null)
+            {
+                var wrap = SpheneUI.Media.Texture("ann-editor-banner", bannerBytes);
+                if (wrap != null)
+                {
+                    SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+                    var bw = SpheneUI.Controls.BoundedAvailX();
+                    var bh = MathF.Min(bw * 0.30f, 90f * scale);
+                    ImGui.Dummy(new Vector2(bw, bh));
+                    SpheneUI.Media.ImageInRect(ImGui.GetWindowDrawList(), wrap,
+                        ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), ImageFit.Cover,
+                        rounding: 8f * scale);
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(_editorBanner))
+            {
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X2);
+                SpheneUI.Text.Muted("Resolving banner image...");
+            }
+
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SpheneUI.Text.Muted("Read-more link URL · optional");
+            SpheneUI.Controls.InputText("##ann-link", ref _editorLink, 500);
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            SpheneUI.Controls.Toggle("Pin to top##ann-field", ref _editorPinned);
+            SpheneUI.Controls.Toggle("Keep as draft##ann-field", ref _editorDraft);
+        }, title: "Publishing", icon: FontAwesomeIcon.PaperPlane,
+            description: "Hero art, outbound link and publish state.");
+    }
+
+    /// <summary>Right column - a live article preview using the reader's hero
+    /// composition, the shared markdown pipeline and the entity-chip overlay.</summary>
+    private void DrawAnnouncementEditorPreview(Vector4 accent)
+    {
+        var scale = SpheneUI.Scale;
+        SpheneUI.Layout.SectionCard(() =>
+        {
+            var previewTitle = string.IsNullOrWhiteSpace(_editorTitle)
+                ? "Untitled announcement" : _editorTitle;
+            var badge = _editorDraft ? "Draft"
+                : AnnouncementCategoryLabels[_editorCategory];
+            var badgeColor = _editorDraft
+                ? SpheneUI.Colors.TextMuted
+                : AnnouncementBadgeColor(AnnouncementCategories[_editorCategory]);
+
+            var bannerBytes = _announcements.GetCachedImage(_editorBanner);
+            var wrap = bannerBytes != null
+                ? SpheneUI.Media.Texture("ann-editor-banner", bannerBytes) : null;
+            if (wrap != null)
+            {
+                var dl = ImGui.GetWindowDrawList();
+                var bw = ImGui.GetContentRegionAvail().X;
+                var bh = MathF.Min(bw * 0.30f, 120f * scale);
+                ImGui.Dummy(new Vector2(bw, bh));
+                DrawAnnouncementHero(dl, ImGui.GetItemRectMin(), ImGui.GetItemRectMax(),
+                    wrap, badge, badgeColor, previewTitle, "Preview");
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+            }
+            else
+            {
+                SpheneUI.Text.Colored(badge, badgeColor);
+                SpheneUI.Text.SectionHeader(previewTitle);
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+            }
+
+            if (string.IsNullOrWhiteSpace(_editorBody))
+            {
+                SpheneUI.Text.Muted("Start writing to see the article preview.");
+            }
+            else
+            {
+                MarkdownRenderer.RenderMarkdown(_editorBody,
+                    ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X,
+                    url => url.StartsWith("media:", StringComparison.Ordinal)
+                        ? MarkdownComposer.MediaImageSource(url)
+                        : _announcements.GetCachedImage(url));
+                EntityChipList.Draw(_editorBody);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_editorLink))
+            {
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+                if (SpheneUI.Controls.SegmentButton("Read more##ann-preview-link",
+                        FontAwesomeIcon.ExternalLinkAlt, accent: accent))
+                {
+                    Util.OpenLink(_editorLink);
+                }
+            }
+        }, title: "Preview", icon: FontAwesomeIcon.Eye,
+            description: "Exactly what readers get - hero, body and link.");
+    }
+
+    /// <summary>Studio pick + media-store upload for the hero banner - routes
+    /// through the composer's shared studio picker so the pick keeps the
+    /// announcement-banner crop spec (3:1, 1200w).</summary>
+    private void PickAnnouncementBanner()
+    {
+        if (_bannerPickTask is { IsCompleted: false }
+            || Components.MarkdownComposer.StudioPicker is not { } picker)
+        {
+            return;
+        }
+        _bannerPickTask = picker(PhotoStudioTarget.AnnouncementBanner);
+        _ = Task.Run(async () =>
+        {
+            var bytes = await _bannerPickTask.ConfigureAwait(false);
+            _bannerPickTask = null;
+            if (bytes == null)
+            {
+                return;
+            }
+            var hash = await _communityMedia
+                .UploadImageAsync(bytes, "image/png", CancellationToken.None)
+                .ConfigureAwait(false);
+            if (hash == null)
+            {
+                _editorError = "Banner upload to the media store failed.";
+                return;
+            }
+            _editorBanner = $"media:{hash}";
+        });
+    }
+
+    /// <summary>Mention typeahead candidates for announcements - the paired
+    /// friend list, same label/detail contract the community composer uses.</summary>
+    private IEnumerable<MarkdownComposer.MentionCandidate> AnnouncementMentionCandidates()
+        => _pairManager.DirectPairs.Select(p
+            => new MarkdownComposer.MentionCandidate(p.UserData.UID,
+                p.UserData.AliasOrUID, "Friend"));
 
     /// <summary>Seeds the editor buffers once per target (-1 = blank create).</summary>
     private void SeedAnnouncementEditor(long editing)
@@ -5915,9 +6097,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             return $"The body is {_editorBody.Length - 16000} characters over the 16000 limit.";
         }
-        if (!IsHttpUrl(_editorBanner))
+        if (!IsValidBannerRef(_editorBanner))
         {
-            return "Banner image URL must start with https:// or http:// (or stay empty).";
+            return "Banner must be an https:// or http:// URL, an uploaded media: reference, or stay empty.";
         }
         if (!IsHttpUrl(_editorLink))
         {
@@ -5930,6 +6112,27 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         => string.IsNullOrWhiteSpace(url)
            || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
            || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Client mirror of the server rule - banner refs additionally
+    /// accept uploaded media-store images: <c>media:{40-hex}</c>.</summary>
+    private static bool IsValidBannerRef(string? url)
+    {
+        if (IsHttpUrl(url)) return true;
+        if (url == null || url.Length != 46
+            || !url.StartsWith("media:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        for (var i = 6; i < url.Length; i++)
+        {
+            var c = url[i];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 
     private void SubmitAnnouncementEditor(long editing)
     {

@@ -14,12 +14,14 @@ namespace Sphene.Services;
 /// Invalidation keeps the last-known list visible until the refetch swaps
 /// it - reconnects and pushes never flash an empty state.
 /// Banner and markdown images resolve through <see cref="GetCachedImage"/>:
-/// absolute http(s) URLs only, cached in memory and on disk.
+/// absolute http(s) URLs plus uploaded <c>media:{hash}</c> references,
+/// cached in memory and on disk.
 /// </summary>
 public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedService
 {
     private readonly ApiController _apiController;
     private readonly RemoteImageCache _imageCache;
+    private readonly CommunityMediaClientService? _communityMedia;
     private readonly Lock _lock = new();
     private List<AnnouncementDto> _items = [];
     private List<AnnouncementDto> _staffItems = [];
@@ -29,10 +31,11 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
 
     public AnnouncementService(ILogger<AnnouncementService> logger,
         SpheneMediator mediator, ApiController apiController, HttpClient httpClient,
-        string cacheDirectory)
+        string cacheDirectory, CommunityMediaClientService? communityMedia = null)
         : base(logger, mediator)
     {
         _apiController = apiController;
+        _communityMedia = communityMedia;
         _imageCache = new RemoteImageCache(logger, httpClient,
             Path.Combine(cacheDirectory, "announcement-media"));
         Mediator.Subscribe<HubReconnectedMessage>(this, (_) => Invalidate());
@@ -231,15 +234,23 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     }
 
     /// <summary>
-    /// Cached bytes for a remote image URL · first call starts the fetch and
-    /// returns null, the texture appears on the next call. Bytes persist on
-    /// disk so banners survive restarts. Non-http(s) or empty URLs never fetch.
+    /// Cached bytes for a remote image URL or an uploaded <c>media:{hash}</c>
+    /// reference · first call starts the fetch and returns null, the texture
+    /// appears on the next call. Bytes persist on disk so banners survive
+    /// restarts. Unknown schemes never fetch.
     /// </summary>
     public byte[]? GetCachedImage(string? url)
     {
-        if (string.IsNullOrWhiteSpace(url)
-            || !(url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-                 || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return null;
+        }
+        if (url.StartsWith("media:", StringComparison.Ordinal))
+        {
+            return _communityMedia?.TryGetBytes(url[6..]);
+        }
+        if (!(url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+              || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
         {
             return null;
         }

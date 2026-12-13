@@ -55,6 +55,13 @@ public record HonorificReadyMessage : MessageBase;
 public record BypassEmoteReadyMessage : MessageBase;
 public record LifestreamTravelStateChangedMessage(LifestreamTravelStatus Status) : MessageBase;
 public record BypassEmoteMessage(string BypassEmoteData) : MessageBase;
+
+/// <summary>BypassEmote's live bypass mode diverged from the configured
+/// Sphene preference - the change happened outside Sphene (the plugin's own
+/// settings UI). Carries the observed upstream mode value (0 = DirectPlay,
+/// 1 = EmoteSwap); the prompt window explains the tradeoffs once per
+/// session.</summary>
+public record BypassEmoteModePromptMessage(int ActualMode) : MessageBase;
 public record PairCharacterDataAppliedMessage(nint CharacterAddress, string? Uid = null, bool IsDataChange = true, bool IsModDataChange = false, string? ChangeSummary = null) : MessageBase;
 public record BypassEmoteUpdateMessage(string BypassEmoteData, string DataHash) : MessageBase;
 public record PairBypassEmoteReceivedMessage(UserData Sender, string BypassEmoteData) : MessageBase;
@@ -110,6 +117,8 @@ public enum PhotoStudioTarget
     EventBanner,
     /// <summary>16:9 event preview image (800×450) - list and card contexts.</summary>
     EventPreview,
+    /// <summary>3:1 announcement hero banner (1200×400) - News &amp; Updates articles.</summary>
+    AnnouncementBanner,
 }
 
 /// <summary>Opens the photo studio. A null <paramref name="FilePath"/> starts in the

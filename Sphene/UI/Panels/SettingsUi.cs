@@ -2309,6 +2309,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
     }
 
 
+    private static string BypassEmoteModeName(int mode)
+        => mode == 1 ? "Emote Swap" : "Direct Play";
+
     private void DrawOverview()
     {
         _lastTab = "Overview";
@@ -2533,6 +2536,30 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 },
                 onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("BypassEmote").ConfigureAwait(false),
                 onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("BypassEmote").ConfigureAwait(false));
+        });
+
+        DrawSettingsCard("Emote Sync (BypassEmote)", FontAwesomeIcon.Running, () =>
+        {
+            var modePreference = _configService.Current.BypassEmoteModePreference;
+            var observedMode = _ipcManager.BypassEmote.ObservedBypassMode;
+            var emotePluginState = _pluginInstaller.GetPluginInstallState("BypassEmote");
+            var installed = emotePluginState.IsInstalled && emotePluginState.IsEnabled;
+            SpheneUI.Text.Colored(
+                installed
+                    ? $"BypassEmote: detected{(observedMode is { } mode ? $" - active mode: {BypassEmoteModeName(mode)}" : string.Empty)}"
+                    : "BypassEmote: not installed - the preference applies once the plugin is available",
+                installed ? ImGuiColors.ParsedGreen : ImGuiColors.DalamudGrey);
+
+            var modeIndex = Math.Clamp(modePreference, 0, 1);
+            if (SpheneUI.Controls.Segmented("BypassEmoteModePreference", ref modeIndex, ["Direct Play", "Emote Swap"]))
+            {
+                _ipcManager.BypassEmote.SetPreferredMode(modeIndex);
+            }
+            SpheneUI.Controls.HelpText(
+                "Direct Play replays the real emote through Sphene for your pairs - exact animation, no Penumbra needed. " +
+                "Emote Swap swaps a regular emote's animation via Penumbra mods on both sides and can leave swapped " +
+                "animations on emotes you legitimately play. If the mode is changed in BypassEmote itself instead " +
+                "of here, Sphene will ask once per session which one to keep.");
         });
 
         DrawSettingsCard("Backup & Restore", FontAwesomeIcon.FileExport, () =>

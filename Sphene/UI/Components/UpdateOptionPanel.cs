@@ -86,7 +86,8 @@ public static class UpdateOptionPanel
         SyncshellHubTabs,
         SupportReportHubPage,
         HubHomeDashboard,
-        ProfileAudienceTiers
+        ProfileAudienceTiers,
+        BypassEmoteEmoteMode
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -155,6 +156,7 @@ public static class UpdateOptionPanel
         new("v.1.1.56", [Link.SyncshellHubTabs, Link.SupportReportHubPage]),
         new("v.1.1.57", [Link.HubHomeDashboard]),
         new("v.1.1.58", [Link.ProfileAudienceTiers]),
+        new("v.1.1.59", [Link.BypassEmoteEmoteMode]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -232,7 +234,8 @@ public static class UpdateOptionPanel
         [Link.SyncshellHubTabs] = "Syncshells: overview split into Your Syncshells, Discover and Following tabs",
         [Link.SupportReportHubPage] = "Support: report form is now a Hub page with a 3-step summary and collapsible details",
         [Link.HubHomeDashboard] = "Home: consolidated dashboard - overview rows plus discover card sit beside the feed",
-        [Link.ProfileAudienceTiers] = "Profile: per-section audience tiers - a Public/Private pill on the tab strip plus a quick settings flyout"
+        [Link.ProfileAudienceTiers] = "Profile: per-section audience tiers - a Public/Private pill on the tab strip plus a quick settings flyout",
+        [Link.BypassEmoteEmoteMode] = "Plugins: BypassEmote emote sync mode preference + external-change prompt (Default: Direct Play)"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -631,6 +634,10 @@ public static class UpdateOptionPanel
         {
             SpheneUI.Text.Wrapped("Profile sharing is now per-section: each part of your profile - picture, banner, about me, status, tags, gallery, Chronicles and links - gets its own audience choice of Everyone, friends only or just you. The Public/Private pill at the right of your profile tabs flips your Community Hub listing, and the gear beside it opens a quick panel with all section tiers - hovering the pill shows the current breakdown.");
             SpheneUI.Controls.HelpText("Everyone means signed-in Sphene users can see that section while your listing is on - including people you are not paired with; following a profile never creates a pair.");
+        },
+        [Link.BypassEmoteEmoteMode] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("The BypassEmote sync mode is now a Sphene preference in the plugins section on the settings overview: Direct Play (default) replays the real emote through Sphene for your pairs, Emote Swap is kept available for users who want the Penumbra-based variant. When the mode is changed inside BypassEmote's own settings instead, Sphene detects the divergence and asks once per session which mode to keep - the prompt explains the tradeoffs and can jump straight to the setting.");
         }
     };
 

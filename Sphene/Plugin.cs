@@ -602,7 +602,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton((s) => new IpcCallerPetNames(s.GetRequiredService<ILogger<IpcCallerPetNames>>(), _pluginInterface,
                 s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SpheneMediator>()));
             collection.AddSingleton((s) => new IpcCallerBypassEmote(s.GetRequiredService<ILogger<IpcCallerBypassEmote>>(), _pluginInterface,
-                s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SpheneMediator>()));
+                s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<SpheneConfigService>()));
             collection.AddSingleton((s) => new IpcCallerBrio(s.GetRequiredService<ILogger<IpcCallerBrio>>(), _pluginInterface,
                 s.GetRequiredService<DalamudUtilService>()));
             collection.AddSingleton((s) => new IpcCallerLifestream(s.GetRequiredService<ILogger<IpcCallerLifestream>>(), _pluginInterface));
@@ -717,6 +718,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<WindowMediatorSubscriberBase, TextureConversionUi>();
 
             collection.AddScoped<WindowMediatorSubscriberBase, AreaBoundSyncshellConsentUI>();
+            collection.AddScoped<WindowMediatorSubscriberBase, BypassEmoteModePromptUi>();
             collection.AddScoped<WindowMediatorSubscriberBase, AreaBoundSyncshellSelectionUI>();
             collection.AddSingleton<CitySyncshellExplanationUI>((s) =>
             {
@@ -787,7 +789,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<CommunityMediaClientService>();
             collection.AddSingleton(s => new AnnouncementService(s.GetRequiredService<ILogger<AnnouncementService>>(),
                 s.GetRequiredService<SpheneMediator>(), s.GetRequiredService<ApiController>(),
-                s.GetRequiredService<HttpClient>(), _pluginInterface.ConfigDirectory.FullName));
+                s.GetRequiredService<HttpClient>(), _pluginInterface.ConfigDirectory.FullName,
+                s.GetRequiredService<CommunityMediaClientService>()));
             collection.AddSingleton<ChatService>();
             collection.AddSingleton(s => new Services.Gifs.KlipyGifProvider(
                 s.GetRequiredService<ILogger<Services.Gifs.KlipyGifProvider>>(),

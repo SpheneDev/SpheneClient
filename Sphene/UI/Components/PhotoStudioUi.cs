@@ -43,6 +43,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         CommunityPhoto,
         EventBanner,
         EventPreview,
+        AnnouncementBanner,
     }
 
     /// <summary>Per-kind edit spec.</summary>
@@ -274,6 +275,8 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             "event banner", "event banner"),
         CropKind.EventPreview => new(16f / 9f, 800, 300 * 1024, false, 400,
             "event preview", "event preview"),
+        CropKind.AnnouncementBanner => new(3f, 1200, 400 * 1024, false, 600,
+            "announcement banner", "announcement banner"),
         _ => new(0f, 1600, 850 * 1024, true, 800,
             "gallery photo", "gallery photo"),
     };
@@ -287,6 +290,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         PhotoStudioTarget.ProfileRowImage => CropKind.RowImage,
         PhotoStudioTarget.EventBanner => CropKind.EventBanner,
         PhotoStudioTarget.EventPreview => CropKind.EventPreview,
+        PhotoStudioTarget.AnnouncementBanner => CropKind.AnnouncementBanner,
         _ => CropKind.CommunityPhoto,
     };
 

@@ -4,6 +4,8 @@ using Dalamud.Plugin.Ipc;
 using Microsoft.Extensions.Logging;
 using Sphene.Services;
 using Sphene.Services.Mediator;
+using Sphene.SpheneConfiguration;
+using System.Reflection;
 
 namespace Sphene.Interop.Ipc;
 
@@ -18,6 +20,7 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
     private readonly ILogger<IpcCallerBypassEmote> _logger;
     private readonly DalamudUtilService _dalamudUtil;
     private readonly SpheneMediator _mediator;
+    private readonly SpheneConfigService _configService;
 
     private readonly ICallGateSubscriber<(int, int)> _apiVersion;
     private readonly ICallGateSubscriber<bool> _isReady;
@@ -44,16 +47,20 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
     private string _lastImmediateData = string.Empty;
     private DateTime _lastImmediateTime = DateTime.MinValue;
     private bool _preferLocalPlayerStateEvents;
+    private bool _apiWasAvailable;
+    private bool _modePromptShown;
 
     public IpcCallerBypassEmote(
         ILogger<IpcCallerBypassEmote> logger,
         IDalamudPluginInterface pi,
         DalamudUtilService dalamudUtil,
-        SpheneMediator mediator)
+        SpheneMediator mediator,
+        SpheneConfigService configService)
     {
         _logger = logger;
         _dalamudUtil = dalamudUtil;
         _mediator = mediator;
+        _configService = configService;
 
         _apiVersion = pi.GetIpcSubscriber<(int, int)>("BypassEmote.ApiVersion");
         _isReady = pi.GetIpcSubscriber<bool>("BypassEmote.IsReady");
@@ -149,7 +156,112 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
             _lastApiDiagnostics = diagnostics;
             _logger.LogDebug("BypassEmote API state changed: {state}", diagnostics);
         }
+
+        var becameAvailable = APIAvailable && !_apiWasAvailable;
+        _apiWasAvailable = APIAvailable;
+        if (becameAvailable)
+        {
+            EvaluateBypassMode();
+        }
     }
+
+    /// <summary>Last bypass mode observed through reflection on BypassEmote's
+    /// generated configuration - <c>null</c> until the plugin's mode could be
+    /// read, also cleared when it unloads. 0 = DirectPlay, 1 = EmoteSwap.</summary>
+    public int? ObservedBypassMode { get; private set; }
+
+    /// <summary>Stores the preferred bypass mode (0 = DirectPlay, 1 = EmoteSwap)
+    /// and applies it to the live plugin when reachable - the path the Sphene
+    /// settings surface and the mode prompt share so a choice made inside
+    /// Sphene never counts as an external change.</summary>
+    public void SetPreferredMode(int mode)
+    {
+        _configService.Current.BypassEmoteModePreference = mode;
+        _configService.Save();
+        ApplyBypassMode(mode);
+    }
+
+    /// <summary>Invokes BypassEmote's own <c>ModeSwitcher.Apply</c> for the given
+    /// mode - the same code path its settings UI uses, including the clean
+    /// teardown (swap-mod deselect, loop stop, redraw) and config persistence.
+    /// Reflection because the IPC surface (v4.x) exposes state gates only, no
+    /// configuration gate; every step is presence-checked so a renamed or
+    /// removed upstream API just logs and skips.</summary>
+    public void ApplyBypassMode(int mode)
+    {
+        try
+        {
+            var modeSwitcher = FindBypassType("BypassEmote.EmoteSwap.ModeSwitcher");
+            var apply = modeSwitcher?.GetMethod("Apply", BindingFlags.Public | BindingFlags.Static);
+            var modeType = apply?.GetParameters() is { Length: 1 } parameters
+                ? parameters[0].ParameterType
+                : null;
+            if (apply == null || modeType == null || !modeType.IsEnum)
+            {
+                _logger.LogDebug("BypassEmote mode switcher not found - leaving the configured mode untouched");
+                return;
+            }
+            apply.Invoke(null, new object?[] { Enum.ToObject(modeType, mode) });
+            ObservedBypassMode = mode;
+            _logger.LogInformation("BypassEmote bypass mode requested: {mode}", mode == 0 ? "DirectPlay" : "EmoteSwap");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not apply the preferred BypassEmote mode");
+        }
+    }
+
+    /// <summary>Reads the live bypass mode back from BypassEmote's generated
+    /// static <c>Configuration</c> class (<c>SelfBypassMode</c> is a
+    /// NoireSetting whose <c>Value</c> property holds the enum). Returns null
+    /// when any link of the chain is missing.</summary>
+    private int? ReadBypassMode()
+    {
+        try
+        {
+            var configuration = FindBypassType("BypassEmote.Configuration");
+            var member = (MemberInfo?)configuration?.GetProperty("SelfBypassMode",
+                             BindingFlags.Public | BindingFlags.Static)
+                         ?? configuration?.GetField("SelfBypassMode",
+                             BindingFlags.Public | BindingFlags.Static);
+            var setting = member switch
+            {
+                PropertyInfo property => property.GetValue(null),
+                FieldInfo field => field.GetValue(null),
+                _ => null
+            };
+            var value = setting?.GetType().GetProperty("Value")?.GetValue(setting);
+            return value == null ? null : Convert.ToInt32(value);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not read the live BypassEmote mode");
+            return null;
+        }
+    }
+
+    /// <summary>Compares the live bypass mode against the configured Sphene
+    /// preference once the API comes up. A divergence means the user changed
+    /// the mode outside Sphene - surfaces the explanatory prompt once per
+    /// session instead of silently fighting the user's other choice.</summary>
+    private void EvaluateBypassMode()
+    {
+        var actual = ReadBypassMode();
+        ObservedBypassMode = actual;
+        if (actual is not { } actualMode
+            || actualMode == _configService.Current.BypassEmoteModePreference
+            || _modePromptShown)
+        {
+            return;
+        }
+        _modePromptShown = true;
+        _mediator.Publish(new BypassEmoteModePromptMessage(actualMode));
+    }
+
+    private static Type? FindBypassType(string fullName)
+        => AppDomain.CurrentDomain.GetAssemblies()
+            .FirstOrDefault(a => string.Equals(a.GetName().Name, "BypassEmote", StringComparison.Ordinal))
+            ?.GetType(fullName);
 
     public async Task<string> GetStateForCharacterAsync(nint characterAddress)
     {
@@ -471,6 +583,7 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
 
     private void OnDispose()
     {
+        ObservedBypassMode = null;
         _mediator.Publish(new BypassEmoteMessage(string.Empty));
     }
 
