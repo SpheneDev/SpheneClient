@@ -620,8 +620,14 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
 
             Logger.LogDebug("Found manifest for {PluginName}. Installing...", pluginInternalName);
 
-            // InstallPluginAsync
-            var installMethod = pluginManagerType.GetMethod("InstallPluginAsync", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            // InstallPluginAsync - pick the overload whose first parameter is
+            // the remote manifest; arity differs across Dalamud versions
+            // (newer builds dropped the inheritedWorkingPluginId parameter).
+            var installMethod = pluginManagerType
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(m => string.Equals(m.Name, "InstallPluginAsync", StringComparison.Ordinal))
+                .OrderByDescending(m => m.GetParameters().Length)
+                .FirstOrDefault(m => m.GetParameters() is [{ ParameterType.Name: "RemotePluginManifest" }, ..]);
             if (installMethod == null)
             {
                 Logger.LogError("Could not find InstallPluginAsync method.");
@@ -638,8 +644,20 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
 
             var reasonValue = Enum.ToObject(reasonEnumType, 2);
 
-            // Parameters: manifest, useTesting, reason, inheritedWorkingPluginId
-            var parameters = new object?[] { targetManifest, false, reasonValue, null };
+            // 3 params: manifest, useTesting, reason
+            // 4 params: manifest, useTesting, reason, inheritedWorkingPluginId
+            var parameters = installMethod.GetParameters().Length switch
+            {
+                3 => new object?[] { targetManifest, false, reasonValue },
+                4 => new object?[] { targetManifest, false, reasonValue, null },
+                _ => Array.Empty<object?>(),
+            };
+            if (parameters.Length == 0)
+            {
+                Logger.LogError("Unsupported InstallPluginAsync signature: {ParameterCount} parameters.",
+                    installMethod.GetParameters().Length);
+                return;
+            }
 
             var installTask = installMethod.Invoke(pluginManager, parameters) as Task;
             if (installTask != null)
