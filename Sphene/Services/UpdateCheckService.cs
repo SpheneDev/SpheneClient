@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Collections;
 using System.Net.Http;
 using System.Text.Json;
 using System.Reflection;
@@ -17,6 +18,7 @@ public class UpdateCheckService : IHostedService, IDisposable
     private readonly SpheneMediator _mediator;
     private readonly DalamudUtilService _dalamudUtilService;
     private readonly SpheneConfigService _configService;
+    private readonly IDalamudPluginInterface _pluginInterface;
     private readonly bool _isTestBuildClient;
     private Timer? _updateCheckTimer;
     private const string UPDATE_CHECK_URL = "https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/plogonmaster.json";
@@ -33,8 +35,8 @@ public class UpdateCheckService : IHostedService, IDisposable
         _mediator = mediator;
         _dalamudUtilService = dalamudUtilService;
         _configService = configService;
+        _pluginInterface = pluginInterface;
         _isTestBuildClient = IsTestBuildClient();
-        _ = pluginInterface;
     }
     
     public async Task<UpdateInfo?> CheckForUpdatesAsync(bool skipCombatCheck = false)
@@ -49,6 +51,31 @@ public class UpdateCheckService : IHostedService, IDisposable
             }
             
             var currentVersion = GetCurrentVersion();
+
+            // Primary source: Dalamud's own pending-update list. When it is
+            // readable its answer is authoritative - a notification only makes
+            // sense once Dalamud can actually install the update, which is the
+            // same moment UpdateSinglePluginAsync can run.
+            var probe = ProbeDalamudUpdate(currentVersion, out var dalamudUpdate);
+            if (probe == DalamudUpdateProbe.Available && dalamudUpdate != null)
+            {
+                _logger.LogInformation("Update available via Dalamud: {version}, TestBuildUpdate: {isTestBuildUpdate}", dalamudUpdate.LatestVersion, dalamudUpdate.IsTestBuildUpdate);
+                _mediator.Publish(new ShowUpdateNotificationMessage(dalamudUpdate));
+                return dalamudUpdate;
+            }
+            if (probe == DalamudUpdateProbe.NotListed)
+            {
+                _logger.LogDebug("Dalamud reports no pending update - authoritative, skipping manifest check");
+                return new UpdateInfo
+                {
+                    CurrentVersion = currentVersion,
+                    LatestVersion = currentVersion,
+                    IsUpdateAvailable = false
+                };
+            }
+
+            // Unknown - Dalamud internals moved or this is a dev install:
+            // keep the legacy manifest-driven flow as the fallback.
             var latestVersion = new Version(0, 0, 0, 0);
             var isTestBuildUpdate = false;
             var downloadUrl = string.Empty;
@@ -95,20 +122,7 @@ public class UpdateCheckService : IHostedService, IDisposable
             
             if (latestVersion > currentVersion)
             {
-                // Check if Dalamud has the update available before showing notification
-                var dalamudHasUpdate = CheckDalamudHasUpdate(latestVersion);
-                if (!dalamudHasUpdate)
-                {
-                    _logger.LogDebug("Update {version} available but not yet available in Dalamud, skipping notification", latestVersion);
-                    return new UpdateInfo
-                    {
-                        CurrentVersion = currentVersion,
-                        LatestVersion = latestVersion,
-                        IsUpdateAvailable = false
-                    };
-                }
-                
-                _logger.LogInformation("Update available: {version}, TestBuildUpdate: {isTestBuildUpdate}", latestVersion, isTestBuildUpdate);
+                _logger.LogInformation("Update available (manifest fallback): {version}, TestBuildUpdate: {isTestBuildUpdate}", latestVersion, isTestBuildUpdate);
                 var updateInfo = new UpdateInfo
                 {
                     CurrentVersion = currentVersion,
@@ -193,17 +207,115 @@ public class UpdateCheckService : IHostedService, IDisposable
         return _isTestBuildClient || _configService.Current.ShowTestBuildUpdates;
     }
     
-    private bool CheckDalamudHasUpdate(Version remoteVersion)
+    private enum DalamudUpdateProbe
     {
+        Available,   // Dalamud lists a pending update for this plugin
+        NotListed,   // Dalamud's update list is readable and has nothing pending - authoritative
+        Unknown      // internals moved or dev install - caller falls back to the manifest check
+    }
+
+    /// <summary>Reads Dalamud's <c>PluginManager.UpdatablePlugins</c> for this plugin's own
+    /// pending update. A dev-installed plugin is never repo-updatable and reports
+    /// <see cref="DalamudUpdateProbe.Unknown"/> so the manifest fallback keeps working.
+    /// Version/changelog/download link come straight from the pending
+    /// <c>AvailablePluginUpdate.UpdateManifest</c>.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
+    private DalamudUpdateProbe ProbeDalamudUpdate(Version currentVersion, out UpdateInfo? updateInfo)
+    {
+        updateInfo = null;
         try
         {
-            _logger.LogDebug("Remote version {remoteVersion} available, allowing update notification", remoteVersion);
-            return true;
+            var assembly = typeof(IDalamudPluginInterface).Assembly;
+            var serviceType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "Service`1", StringComparison.Ordinal) && t.IsGenericType);
+            var pluginManagerType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "PluginManager", StringComparison.Ordinal));
+            if (serviceType == null || pluginManagerType == null)
+            {
+                _logger.LogDebug("Dalamud update probe: Service<> or PluginManager type not found");
+                return DalamudUpdateProbe.Unknown;
+            }
+
+            var pluginManager = serviceType.MakeGenericType(pluginManagerType)
+                .GetMethod("Get", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.Invoke(null, null);
+            if (pluginManager == null)
+            {
+                _logger.LogDebug("Dalamud update probe: PluginManager instance unavailable");
+                return DalamudUpdateProbe.Unknown;
+            }
+
+            var selfName = _pluginInterface.InternalName;
+            var installedPlugins = pluginManagerType.GetProperty("InstalledPlugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.GetValue(pluginManager) as IEnumerable;
+            if (installedPlugins != null)
+            {
+                foreach (var plugin in installedPlugins)
+                {
+                    var name = plugin.GetType().GetProperty("InternalName")?.GetValue(plugin)?.ToString();
+                    if (!string.Equals(name, selfName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (plugin.GetType().GetProperty("IsDev")?.GetValue(plugin) is true)
+                    {
+                        _logger.LogDebug("Dalamud update probe: dev install - using manifest fallback");
+                        return DalamudUpdateProbe.Unknown;
+                    }
+                    break;
+                }
+            }
+
+            var updatables = pluginManagerType.GetProperty("UpdatablePlugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.GetValue(pluginManager) as IEnumerable;
+            if (updatables == null)
+            {
+                _logger.LogDebug("Dalamud update probe: UpdatablePlugins member unavailable");
+                return DalamudUpdateProbe.Unknown;
+            }
+
+            object? matchedUpdate = null;
+            object? updateManifest = null;
+            foreach (var update in updatables)
+            {
+                var updateType = update.GetType();
+                var installed = updateType.GetProperty("InstalledPlugin")?.GetValue(update);
+                var manifest = updateType.GetProperty("UpdateManifest")?.GetValue(update);
+                var name = installed?.GetType().GetProperty("InternalName")?.GetValue(installed)?.ToString()
+                           ?? manifest?.GetType().GetProperty("InternalName")?.GetValue(manifest)?.ToString();
+                if (string.Equals(name, selfName, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedUpdate = update;
+                    updateManifest = manifest;
+                    break;
+                }
+            }
+            if (matchedUpdate == null)
+            {
+                return DalamudUpdateProbe.NotListed;
+            }
+
+            var manifestType = updateManifest?.GetType();
+            var useTesting = matchedUpdate.GetType().GetProperty("UseTesting")?.GetValue(matchedUpdate) is true;
+            var versionText = manifestType?.GetProperty(useTesting ? "TestingAssemblyVersion" : "AssemblyVersion")
+                    ?.GetValue(updateManifest)?.ToString()
+                ?? manifestType?.GetProperty("AssemblyVersion")?.GetValue(updateManifest)?.ToString();
+            if (!Version.TryParse(versionText, out var latestVersion) || latestVersion <= currentVersion)
+            {
+                return DalamudUpdateProbe.NotListed;
+            }
+
+            updateInfo = new UpdateInfo
+            {
+                CurrentVersion = currentVersion,
+                LatestVersion = latestVersion,
+                Changelog = manifestType?.GetProperty("Changelog")?.GetValue(updateManifest)?.ToString(),
+                DownloadUrl = manifestType?.GetProperty("DownloadLinkUpdate")?.GetValue(updateManifest)?.ToString()
+                              ?? manifestType?.GetProperty("DownloadLinkInstall")?.GetValue(updateManifest)?.ToString(),
+                IsUpdateAvailable = true,
+                IsTestBuildUpdate = _isTestBuildClient
+            };
+            return DalamudUpdateProbe.Available;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to check Dalamud plugin version, allowing update notification");
-            return true;
+            _logger.LogDebug(ex, "Dalamud update probe failed - falling back to manifest check");
+            return DalamudUpdateProbe.Unknown;
         }
     }
     

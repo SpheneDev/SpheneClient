@@ -38,6 +38,10 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
     public const string SeaOfStarsRepoUrl = "https://raw.githubusercontent.com/Ottermandias/SeaOfStars/main/repo.json";
     public const string BypassEmoteRepoUrl = "https://raw.githubusercontent.com/Aspher0/BypassEmote/refs/heads/main/repo.json";
 
+    /// <summary>Internal name of this running plugin ("Sphene" / "SpheneTest") -
+    /// used to match its own rows and pending updates in Dalamud's lists.</summary>
+    public string SelfInternalName => _pluginInterface.InternalName;
+
     public PluginInstallerService(ILogger<PluginInstallerService> logger,
         IpcManager ipcManager, IDalamudPluginInterface pluginInterface,
         SpheneMediator mediator) : base(logger, mediator)
@@ -805,6 +809,14 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
     {
         try
         {
+            // Updating this very plugin unloads it mid-call - yield off the
+            // invoking (draw) thread first so the current frame finishes
+            // before Dalamud tears the plugin down.
+            if (string.Equals(pluginInternalName, _pluginInterface.InternalName, StringComparison.OrdinalIgnoreCase))
+            {
+                await Task.Delay(400).ConfigureAwait(false);
+            }
+
             var assembly = typeof(IDalamudPluginInterface).Assembly;
             var serviceType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "Service`1", StringComparison.Ordinal) && t.IsGenericType);
             var pluginManagerType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "PluginManager", StringComparison.Ordinal));

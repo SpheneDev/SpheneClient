@@ -7,6 +7,7 @@ using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
 using Sphene.Services;
 using Sphene.Services.Mediator;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Numerics;
 using System.Diagnostics;
@@ -19,29 +20,33 @@ public class UpdateNotificationUi : WindowMediatorSubscriberBase
     private readonly UiSharedService _uiShared;
     private new readonly ILogger<UpdateNotificationUi> _logger;
     private readonly ICommandManager _commandManager;
+    private readonly IServiceScopeFactory _serviceScopeFactory;
     private UpdateInfo? _updateInfo;
-    
-    public UpdateNotificationUi(ILogger<UpdateNotificationUi> logger, UiSharedService uiShared, 
+    private bool _updateStarted;
+
+    public UpdateNotificationUi(ILogger<UpdateNotificationUi> logger, UiSharedService uiShared,
         SpheneMediator mediator, PerformanceCollectorService performanceCollectorService,
-        ICommandManager commandManager) 
+        ICommandManager commandManager, IServiceScopeFactory serviceScopeFactory)
         : base(logger, mediator, "Sphene Update Available", performanceCollectorService)
     {
         _logger = logger;
         _uiShared = uiShared;
         _commandManager = commandManager;
+        _serviceScopeFactory = serviceScopeFactory;
         IsOpen = false;
         ShowCloseButton = false;
         RespectCloseHotkey = false;
-        
+
         SizeConstraints = new WindowSizeConstraints()
         {
             MinimumSize = new Vector2(500, 300),
             MaximumSize = new Vector2(600, 800),
         };
-        
+
         Mediator.Subscribe<ShowUpdateNotificationMessage>(this, (msg) =>
         {
             _updateInfo = msg.UpdateInfo;
+            _updateStarted = false;
         });
     }
     
@@ -99,22 +104,48 @@ public class UpdateNotificationUi : WindowMediatorSubscriberBase
 
         // Instructions
         SpheneUI.Text.Wrapped(
-            "To update Sphene, please use the Dalamud Plugin Installer. " +
-            "Go to System → Dalamud Plugins → Installed Plugins and look for available updates.");
+            "This update is already known to Dalamud and can be installed right away. " +
+            "Use Update Now below (or the Update button next to Sphene on the Settings plugins page).");
 
-        // Delay warning
+        // Reload note
         SpheneUI.Layout.Callout(
-            "Dalamud may take 2-3 minutes to show new updates in its repository. " +
-            "If you don't see the update immediately, please wait a moment and check again.",
-            FontAwesomeIcon.InfoCircle, ImGuiColors.DalamudYellow);
+            "The update installs through Dalamud's own update path - the plugin reloads automatically once it finishes.",
+            FontAwesomeIcon.InfoCircle, ImGuiColors.HealerGreen);
 
         SpheneUI.Layout.Separator();
         
         // Buttons
-        
+
+        using (ImRaii.Disabled(_updateStarted))
+        {
+            if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Download, _updateStarted ? "Updating..." : "Update Now"))
+            {
+                _updateStarted = true;
+                IsOpen = false;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        // PluginInstallerService is scoped - resolve it on a
+                        // dedicated scope; the update itself unloads this
+                        // plugin, which also tears the scope down.
+                        using var scope = _serviceScopeFactory.CreateScope();
+                        var installer = scope.ServiceProvider.GetRequiredService<PluginInstallerService>();
+                        await installer.UpdatePluginViaReflectionAsync(installer.SelfInternalName).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Failed to start plugin self-update");
+                    }
+                });
+            }
+        }
+        SpheneUI.AttachTooltip("Installs the pending update through Dalamud - the plugin reloads automatically.");
+
         if (!string.IsNullOrEmpty(_updateInfo.DownloadUrl))
         {
-            if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Download, "Open Plugin Installer"))
+            ImGui.SameLine();
+            if (SpheneUI.Icons.TextButton(FontAwesomeIcon.ExternalLinkAlt, "Plugin Installer"))
             {
                 try
                 {
@@ -127,10 +158,9 @@ public class UpdateNotificationUi : WindowMediatorSubscriberBase
                     _logger.LogError(ex, "Failed to open Dalamud Plugin Installer");
                 }
             }
-            
-            ImGui.SameLine();
         }
-        
+
+        ImGui.SameLine();
         if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Clock, "Remind Me Later"))
         {
             IsOpen = false;

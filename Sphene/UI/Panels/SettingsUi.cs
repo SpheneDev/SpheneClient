@@ -2223,9 +2223,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
         bool showToggle = isInstalled && onEnableAction != null && onDisableAction != null;
         bool isInstalling = showInstall && IsPluginInstallInProgress && string.Equals(InstallingPluginName, name, StringComparison.Ordinal);
         bool disableInstall = showInstall && IsPluginInstallInProgress && !isInstalling;
-        bool isToggling = showToggle && IsPluginToggleInProgress && string.Equals(TogglingPluginName, name, StringComparison.Ordinal);
-        bool disableToggle = showToggle && IsPluginToggleInProgress && !isToggling;
-        bool showUpdate = showToggle && hasUpdate && onUpdateAction != null;
+        bool showUpdate = isInstalled && hasUpdate && onUpdateAction != null;
+        bool isToggling = (showToggle || showUpdate) && IsPluginToggleInProgress && string.Equals(TogglingPluginName, name, StringComparison.Ordinal);
+        bool disableToggle = (showToggle || showUpdate) && IsPluginToggleInProgress && !isToggling;
 
         // Resolve the right-edge control position up front so the row hit zone
         // can cover everything left of it.
@@ -2299,12 +2299,27 @@ public class SettingsUi : WindowMediatorSubscriberBase
             }
         }
 
-        if (showSettings || showInstall || showToggle)
+        if (showSettings || showInstall || showToggle || showUpdate)
         {
             var btnHeight = 22f * ImGuiHelpers.GlobalScale;
             var btnSize = new Vector2(SpheneUI.Controls.SegAutoWidth(displayText, null, btnHeight), btnHeight);
             var btnY = startPos.Y + (rowHeight - btnHeight) / 2;
             ImGui.SetCursorScreenPos(new Vector2(controlX, btnY));
+
+            if (showUpdate)
+            {
+                var updateBtnY = startPos.Y + (rowHeight - updateBtnH) / 2;
+                ImGui.SetCursorScreenPos(new Vector2(updateX, updateBtnY));
+                using (ImRaii.Disabled(disableToggle || isToggling))
+                {
+                    if (SpheneUI.Controls.Button("Update", new Vector2(updateBtnW, updateBtnH)))
+                    {
+                        StartPluginToggle(name, onUpdateAction!, "updating...");
+                    }
+                }
+                SpheneUI.AttachTooltip("Install the pending update through Dalamud.");
+                ImGui.SetCursorScreenPos(new Vector2(controlX, btnY));
+            }
 
             if (showSettings)
             {
@@ -2343,19 +2358,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             {
                 var toggleHeight = ImGui.GetFrameHeight();
                 var toggleY = startPos.Y + (rowHeight - toggleHeight) / 2;
-                if (showUpdate)
-                {
-                    var updateBtnY = startPos.Y + (rowHeight - updateBtnH) / 2;
-                    ImGui.SetCursorScreenPos(new Vector2(updateX, updateBtnY));
-                    using (ImRaii.Disabled(disableToggle || isToggling))
-                    {
-                        if (SpheneUI.Controls.Button("Update", new Vector2(updateBtnW, updateBtnH)))
-                        {
-                            StartPluginToggle(name, onUpdateAction!, "updating...");
-                        }
-                    }
-                    SpheneUI.AttachTooltip("Install the pending update through Dalamud.");
-                }
                 ImGui.SetCursorScreenPos(new Vector2(controlX, toggleY));
                 if (isToggling)
                 {
@@ -2484,10 +2486,17 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     ? $"{version.Major}.{version.Minor}.{version.Build}.{version.Revision}"
                     : $"{version.Major}.{version.Minor}.{version.Build}")
                 : "Unknown";
-                
-            DrawPluginListRow("Sphene", "Advanced character synchronization and networking.", versionString, true, true,
+            var selfInternalName = _pluginInstaller.SelfInternalName;
+            var spheneState = _pluginInstaller.GetPluginInstallState(selfInternalName);
+            var spheneLabel = spheneState.HasUpdate
+                ? $"{versionString} · update{(!string.IsNullOrEmpty(spheneState.UpdateVersion) ? $" {spheneState.UpdateVersion}" : string.Empty)}"
+                : versionString;
+
+            DrawPluginListRow("Sphene", "Advanced character synchronization and networking.", spheneLabel, true, true,
                 onOpenSettings: () => SetSettingsPage(SettingsPage.ReleaseNotes),
-                settingsLabel: "Update");
+                settingsLabel: spheneState.HasUpdate ? "Notes" : "Update",
+                hasUpdate: spheneState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync(selfInternalName).ConfigureAwait(false));
 
             // 2. ShrinkU (Built-in)
             bool shrinkUEnabled = _configService.Current.EnableShrinkUIntegration;

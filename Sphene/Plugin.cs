@@ -741,7 +741,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<UiSharedService>(),
                 s.GetRequiredService<SpheneMediator>(),
                 s.GetRequiredService<PerformanceCollectorService>(),
-                s.GetRequiredService<ICommandManager>()));
+                s.GetRequiredService<ICommandManager>(),
+                s.GetRequiredService<IServiceScopeFactory>()));
             collection.AddSingleton((s) => new ReleaseChangelogUi(
                 s.GetRequiredService<ILogger<ReleaseChangelogUi>>(),
                 s.GetRequiredService<UiSharedService>(),
