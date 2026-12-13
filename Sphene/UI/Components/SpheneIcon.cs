@@ -1086,19 +1086,19 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         drawList.AddCircle(indicatorPos, indicatorRadius, ImGui.ColorConvertFloat4ToU32(borderColor), 0, 1f);
     }
 
-    // Draw a green arrow overlay indicating an available update
+    // Draw a green arrow overlay indicating an available update - centered
+    // on the icon's bottom-right corner so half of it hangs outside.
     private static void DrawUpdateIndicator(ImDrawListPtr drawList, Vector2 iconPos, float iconSize, float alpha = 1.0f)
     {
-        var arrowText = FontAwesomeIcon.ArrowCircleUp.ToIconString();
-        var textSize = ImGui.CalcTextSize(arrowText);
-        var arrowPos = new Vector2(
-            iconPos.X + iconSize - textSize.X - 4f,
-            iconPos.Y + iconSize - textSize.Y - 4f
-        );
-
+        var arrowText = FontAwesomeIcon.Download.ToIconString();
         using (ImRaii.PushFont(UiBuilder.IconFont))
         {
+            var textSize = ImGui.CalcTextSize(arrowText);
+            var arrowPos = iconPos + new Vector2(iconSize) - textSize * 0.5f;
+
             var green = new Vector4(0.2f, 0.9f, 0.2f, alpha);
+            var shadow = ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, 0.7f * alpha));
+            drawList.AddText(arrowPos + Vector2.One, shadow, arrowText);
             drawList.AddText(arrowPos, ImGui.ColorConvertFloat4ToU32(green), arrowText);
         }
     }

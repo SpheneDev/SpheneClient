@@ -325,6 +325,8 @@ public record CharacterDataReceivedForPairMessage(Pair Pair, Sphene.API.Data.Cha
 public record OpenCharaDataHubWithFilterMessage(UserData UserData) : MessageBase;
 public record SendCharacterDataAcknowledgmentMessage(CharacterDataAcknowledgmentDto AcknowledgmentDto) : MessageBase;
 public record ShowUpdateNotificationMessage(UpdateInfo UpdateInfo) : MessageBase;
+public record SelfUpdateRequestedMessage : MessageBase;
+public record SelfUpdateFinishedMessage(bool Success) : MessageBase;
 public record CheckForUpdatesMessage : MessageBase;
 public record ShowReleaseChangelogMessage(string CurrentVersion, string? ChangelogText, string? LastSeenVersionBeforeUpdate = null) : MessageBase;
 public record ReleaseChangelogClosedMessage : MessageBase;

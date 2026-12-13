@@ -315,6 +315,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     /// every frame inside the child so captures are right regardless of
     /// which surface triggered the navigation.</summary>
     private float _contentScrollY;
+    /// <summary>Pending plugin update reported by the update check · drives
+    /// the gold indicator button in the header's utility cluster.</summary>
+    private UpdateInfo? _hubUpdateInfo;
     /// <summary>Scroll offset to apply on the first draw of a restored
     /// location; null resets to the top like a fresh navigation.</summary>
     private float? _pendingScrollRestore;
@@ -565,6 +568,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 }
             }
         });
+        Mediator.Subscribe<ShowUpdateNotificationMessage>(this, (msg) => _hubUpdateInfo = msg.UpdateInfo);
         Mediator.Subscribe<ClearProfileDataMessage>(this, (msg) =>
         {
             // avatar/banner textures swap content-aware inside the media
@@ -712,14 +716,15 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _ => 52f,
     } * SpheneUI.Scale;
 
-    private static float HeaderActionsLeftEdge(float bandMaxX, float scale)
+    private static float HeaderActionsLeftEdge(float bandMaxX, float scale, int extraUtilitySlots = 0)
     {
         var btnSize = HeaderActionButtonSize * scale;
         var controlGap = HeaderControlActionGap * scale;
         var utilityGap = HeaderUtilityActionGap * scale;
         var paddingX = HeaderActionGroupPaddingX * scale;
         var controlPlateWidth = btnSize * 3f + controlGap * 2f + paddingX * 2f;
-        var utilityPlateWidth = btnSize * 4f + utilityGap * 3f + paddingX * 2f;
+        var utilityPlateWidth = btnSize * (4f + extraUtilitySlots)
+            + utilityGap * (3f + extraUtilitySlots) + paddingX * 2f;
         return bandMaxX - HeaderActionsOuterMargin * scale + paddingX
             - controlPlateWidth - HeaderActionGroupGap * scale - utilityPlateWidth;
     }
@@ -2163,7 +2168,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         // mirror it on the right · one row, one height.
         var btnSize = HeaderActionButtonSize * scale;
         var btnY = bandMin.Y + (bandHeight - btnSize) * 0.5f;
-        var actionsLeftX = HeaderActionsLeftEdge(bandMax.X, scale);
+        var actionsLeftX = HeaderActionsLeftEdge(bandMax.X, scale,
+            _hubUpdateInfo?.IsUpdateAvailable == true ? 1 : 0);
         DrawHeaderProfileCard(bandMin, bandHeight, railRightX, profile, accent);
         DrawHeaderNavCluster(new Vector2(railRightX + 12f * scale, btnY),
             btnSize, actionsLeftX);
@@ -2391,12 +2397,54 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var spheneX = bellX - utilityGap - btnSize;
         var kofiX = spheneX - utilityGap - btnSize;
         var discordX = kofiX - utilityGap - btnSize;
-        var utilityPlateMin = new Vector2(discordX - groupPaddingX, btnY - groupPaddingY);
+        // Pending plugin update: a gold indicator slot grows the utility
+        // plate one cell leftward - the nav cluster bound already accounts
+        // for it via HeaderActionsLeftEdge's extra slot.
+        var updateAvailable = _hubUpdateInfo?.IsUpdateAvailable == true;
+        var updateX = discordX - utilityGap - btnSize;
+        var utilityPlateMin = new Vector2(
+            (updateAvailable ? updateX : discordX) - groupPaddingX, btnY - groupPaddingY);
         var utilityPlateMax = new Vector2(utilityPlateMaxX, btnY + btnSize + groupPaddingY);
 
         var headerDl = ImGui.GetWindowDrawList();
         DrawHeaderActionPlate(headerDl, utilityPlateMin, utilityPlateMax, scale);
         DrawHeaderActionPlate(headerDl, controlPlateMin, controlPlateMax, scale);
+
+        if (updateAvailable)
+        {
+            var updMin = new Vector2(updateX, btnY);
+            ImGui.SetCursorScreenPos(updMin);
+            var updClicked = ImGui.InvisibleButton("##hub-update", new Vector2(btnSize));
+            var updHover = ImGui.IsItemHovered();
+            if (updHover)
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            }
+            SpheneUI.AttachTooltip(
+                $"Update available: {_hubUpdateInfo!.LatestVersion} - open the updater");
+#if SPHENE_UI_WORKBENCH
+            WorkbenchLayoutProbeSink.ProbeCurrentItem("hub-update-button", "clickable");
+#endif
+            // Ghost like its neighbors - no plate, no border; the green
+            // update glyph glows only while hovered.
+            var green = ImGuiColors.HealerGreen;
+            using (SpheneUI.Icons.PushFont())
+            {
+                var glyph = FontAwesomeIcon.Download.ToIconString();
+                var glyphSize = ImGui.CalcTextSize(glyph);
+                var glyphPos = updMin + (new Vector2(btnSize) - glyphSize) * 0.5f;
+                if (updHover)
+                {
+                    SpheneUI.Icons.AddGlyphGlow(headerDl, glyphPos, glyph, green, 0.55f);
+                }
+                headerDl.AddText(glyphPos, SpheneUI.ColorUtils.ToU32(green), glyph);
+            }
+            if (updClicked)
+            {
+                Mediator.Publish(new UiToggleMessage(typeof(UpdateNotificationUi)));
+            }
+            SpheneUI.Chrome.DrawTitleBarButtonBadge(updMin, btnSize, 1, scale);
+        }
 
         ImGui.SetCursorScreenPos(new Vector2(discordX, btnY));
         if (SpheneBrandIcons.IconButton(SpheneBrandIcons.Brand.Discord, "hub-discord",

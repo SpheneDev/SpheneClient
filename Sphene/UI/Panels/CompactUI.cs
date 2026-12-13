@@ -81,6 +81,8 @@ public class CompactUi : WindowMediatorSubscriberBase
     private readonly System.Threading.Lock _pendingModSharingLock = new();
     private readonly HashSet<string> _pendingModSharingHashes = new(StringComparer.Ordinal);
     private Sphene.Services.UpdateInfo? _updateBannerInfo;
+    private bool _selfUpdateInFlight;
+    private DateTime _selfUpdateRequestedAt = DateTime.MinValue;
     private DateTime _lastReconnectButtonClick = DateTime.MinValue;
  private Vector2 _lastSize = Vector2.One;
     // One-time check to correct persisted width below minimum
@@ -311,6 +313,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         });
         Mediator.Subscribe<ShowUpdateNotificationMessage>(this, (msg) => _updateBannerInfo = msg.UpdateInfo);
+        Mediator.Subscribe<SelfUpdateFinishedMessage>(this, (_) => _selfUpdateInFlight = false);
 
         // Configure base window flags
         Flags |= ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
@@ -1514,6 +1517,13 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
         
         // Draw update notification at bottom if available or forced by theme
+        if (_selfUpdateInFlight
+            && (DateTime.UtcNow - _selfUpdateRequestedAt).TotalSeconds > 90)
+        {
+            // Safety net: the finished message is the real release, but a
+            // wedged update task must not strand the band in "Updating".
+            _selfUpdateInFlight = false;
+        }
         if (Sphene.UI.Design.SpheneTheme.Current.ForceShowUpdateHint || _updateBannerInfo?.IsUpdateAvailable == true)
         {
             using (ImRaii.PushId("update-hint-footer"))
@@ -1533,54 +1543,110 @@ public class CompactUi : WindowMediatorSubscriberBase
                         - hintTheme.CompactPairListContentPadding);
                     var bandMax = bandMin + new Vector2(bandW, h);
                     var bandR = MathF.Min(h * 0.5f, hintTheme.CompactChildRounding);
+                    var contentY = bandMin.Y + MathF.Max(0f, (h - lineH) * 0.5f);
+                    var gap8 = SpheneUI.Spacing.X8.Scaled;
+                    var inline = SpheneUI.Spacing.Inline.Scaled;
+                    var green = ImGuiColors.HealerGreen;
 
-                    // whole band is the button
+                    // Two same-height pills: the text pill carries the info
+                    // (click opens the notification window), the green action
+                    // button right of it runs the update directly.
+                    var pillLabel = _selfUpdateInFlight ? "Updating" : "Update Now";
+                    var pillIcon = _selfUpdateInFlight ? FontAwesomeIcon.CircleNotch : FontAwesomeIcon.Download;
+                    var pillIconW = SpheneUI.Icons.Size(pillIcon).X;
+                    var pillTextW = ImGui.CalcTextSize(pillLabel).X;
+                    var btnW = pillIconW + inline + pillTextW + gap8 * 2f;
+                    var btnMin = new Vector2(bandMax.X - btnW, bandMin.Y);
+                    var btnMax = bandMax;
+                    var pillEnabled = _updateBannerInfo?.IsUpdateAvailable == true && !_selfUpdateInFlight;
+                    var textPillMax = new Vector2(btnMin.X - gap8, bandMax.Y);
+                    var textPillW = MathF.Max(1f, textPillMax.X - bandMin.X);
+
+                    var detailsText = "Details";
+                    var detailsW = ImGui.CalcTextSize(detailsText).X
+                        + inline + SpheneUI.Icons.Size(FontAwesomeIcon.ChevronRight).X;
+                    var detailsX = textPillMax.X - gap8 - detailsW;
+
+                    // Hit zones: the text pill first, the action button after -
+                    // both are the band's full height and never overlap.
                     ImGui.SetCursorScreenPos(bandMin);
-                    var clicked = ImGui.InvisibleButton("##updatehintband",
-                        new Vector2(bandW, h));
+                    var bandClicked = ImGui.InvisibleButton("##updatehintband",
+                        new Vector2(textPillW, h));
                     var bandHover = ImGui.IsItemHovered();
-                    if (bandHover) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                    if (clicked)
+
+                    ImGui.SetCursorScreenPos(btnMin);
+                    var pillClicked = ImGui.InvisibleButton("##updatehintpill",
+                        new Vector2(btnW, h));
+                    var pillHover = pillEnabled && ImGui.IsItemHovered();
+                    if (pillHover || bandHover) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                    if (pillHover)
                     {
-                        _logger.LogDebug("Update details button clicked, toggling UpdateNotificationUi");
+                        SpheneUI.AttachTooltip("Install the pending update through Dalamud - the plugin reloads automatically.");
+                    }
+                    else if (bandHover)
+                    {
+                        SpheneUI.AttachTooltip(_updateBannerInfo?.LatestVersion != null
+                            ? $"Update to v{_updateBannerInfo.LatestVersion} - open details"
+                            : "Open update details");
+                    }
+                    if (pillClicked)
+                    {
+                        if (pillEnabled)
+                        {
+                            _selfUpdateInFlight = true;
+                            _selfUpdateRequestedAt = DateTime.UtcNow;
+                            Mediator.Publish(new SelfUpdateRequestedMessage());
+                        }
+                    }
+                    else if (bandClicked)
+                    {
+                        _logger.LogDebug("Update details band clicked, toggling UpdateNotificationUi");
                         Mediator.Publish(new UiToggleMessage(typeof(UpdateNotificationUi)));
                     }
 
-                    drawList.AddRectFilled(bandMin, bandMax,
+                    // Text pill: soft vertical accent gradient + thin border.
+                    var fillTop = SpheneUI.ColorUtils.WithAlpha(accent, bandHover ? 0.18f : 0.13f);
+                    var fillBot = SpheneUI.ColorUtils.WithAlpha(accent, bandHover ? 0.10f : 0.05f);
+                    SpheneUI.Media.FillRoundedGradient(drawList, bandMin, textPillMax,
+                        fillTop, fillTop, fillBot, fillBot, bandR);
+                    drawList.AddRect(bandMin, textPillMax,
                         SpheneUI.ColorUtils.ToU32(
-                            SpheneUI.ColorUtils.WithAlpha(accent, bandHover ? 0.16f : 0.10f)), bandR);
-                    drawList.AddRect(bandMin, bandMax,
-                        SpheneUI.ColorUtils.ToU32(
-                            SpheneUI.ColorUtils.WithAlpha(accent, bandHover ? 0.45f : 0.28f)), bandR);
+                            SpheneUI.ColorUtils.WithAlpha(accent, bandHover ? 0.5f : 0.3f)), bandR);
 
-                    var contentY = bandMin.Y + MathF.Max(0f, (h - lineH) * 0.5f);
-                    var iconX = bandMin.X + SpheneUI.Spacing.X8.Scaled;
-                    ImGui.SetCursorScreenPos(new Vector2(iconX, contentY));
-                    SpheneUI.Icons.Icon(FontAwesomeIcon.InfoCircle, accent);
-                    var iconW = SpheneUI.Icons.Size(FontAwesomeIcon.InfoCircle).X;
-
-                    var hintIconW = SpheneUI.Icons.Size(FontAwesomeIcon.Download).X;
-                    var hintTextW = ImGui.CalcTextSize("Open Details").X;
-                    var hintW = hintIconW + SpheneUI.Spacing.Inline.Scaled + hintTextW;
-
-                    var updateText = _updateBannerInfo?.LatestVersion != null
-                        ? _updateBannerInfo.IsTestBuildUpdate
-                            ? $"Testbuild update available: {_updateBannerInfo.LatestVersion}"
-                            : $"Update available: {_updateBannerInfo.LatestVersion}"
-                        : "Update available";
-
-                    var textX = iconX + iconW + SpheneUI.Spacing.Inline.Scaled;
-                    var textMaxX = bandMax.X - SpheneUI.Spacing.X8.Scaled - hintW;
+                    var textX = bandMin.X + gap8;
+                    var textMaxX = detailsX - gap8;
                     ImGui.SetCursorScreenPos(new Vector2(textX, contentY));
                     SpheneUI.Text.Colored(
-                        SpheneUI.Text.Ellipsize(updateText, MathF.Max(0f, textMaxX - textX)),
+                        SpheneUI.Text.Ellipsize("Update Available", MathF.Max(0f, textMaxX - textX)),
                         accent);
 
-                    var hintX = bandMax.X - SpheneUI.Spacing.X8.Scaled - hintW;
-                    ImGui.SetCursorScreenPos(new Vector2(hintX, contentY));
-                    SpheneUI.Icons.Icon(FontAwesomeIcon.Download, accent);
-                    ImGui.SameLine(0, SpheneUI.Spacing.Inline.Scaled);
-                    SpheneUI.Text.Colored("Open Details", accent);
+                    // Details affordance - lives inside the band's click zone
+                    ImGui.SetCursorScreenPos(new Vector2(detailsX, contentY));
+                    SpheneUI.Text.Muted(detailsText);
+                    ImGui.SameLine(0, inline);
+                    SpheneUI.Icons.Icon(FontAwesomeIcon.ChevronRight,
+                        SpheneUI.Colors.TextMuted);
+
+                    // Green action pill
+                    drawList.AddRectFilled(btnMin, btnMax,
+                        SpheneUI.ColorUtils.ToU32(
+                            SpheneUI.ColorUtils.WithAlpha(green,
+                                !pillEnabled ? 0.06f : pillHover ? 0.34f : 0.18f)),
+                        bandR);
+                    drawList.AddRect(btnMin, btnMax,
+                        SpheneUI.ColorUtils.ToU32(
+                            SpheneUI.ColorUtils.WithAlpha(green,
+                                !pillEnabled ? 0.25f : pillHover ? 0.95f : 0.6f)),
+                        bandR);
+                    var pillContentW = pillIconW + inline + pillTextW;
+                    var pillContentX = btnMin.X + (btnW - pillContentW) * 0.5f;
+                    ImGui.SetCursorScreenPos(new Vector2(pillContentX, contentY));
+                    var pillLabelColor = pillEnabled || _selfUpdateInFlight
+                        ? green
+                        : SpheneUI.ColorUtils.WithAlpha(green, 0.5f);
+                    SpheneUI.Icons.Icon(pillIcon, pillLabelColor);
+                    ImGui.SameLine(0, inline);
+                    SpheneUI.Text.Colored(pillLabel, pillLabelColor);
 
                     ImGui.SetCursorScreenPos(new Vector2(bandMin.X, bandMax.Y + pad));
                 }

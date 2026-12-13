@@ -61,6 +61,27 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
             _brioExists = _ipcManager.Brio.APIAvailable;
             _bypassEmoteExists = _ipcManager.BypassEmote.APIAvailable;
         });
+
+        // Any UI surface can request the self update (hub title bar, compact
+        // hint band) - the scoped installer runs the Dalamud update path.
+        Mediator.Subscribe<SelfUpdateRequestedMessage>(this, _ => OnSelfUpdateRequested());
+    }
+
+    private void OnSelfUpdateRequested()
+    {
+        _ = Task.Run(async () =>
+        {
+            var success = false;
+            try
+            {
+                success = await UpdatePluginViaReflectionAsync(SelfInternalName).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Self-update request failed");
+            }
+            Mediator.Publish(new SelfUpdateFinishedMessage(success));
+        });
     }
 
     public enum RepoAddResult
