@@ -13,6 +13,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using NativeBattleChara = FFXIVClientStructs.FFXIV.Client.Game.Character.BattleChara;
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
+using CharacterModes = FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterModes;
 
 namespace Sphene.Services;
 
@@ -292,7 +293,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
                     if (sinceChange >= RetriggerSettleDelay || age >= RetriggerDebounceCap)
                     {
                         if (!_pendingEmotes.TryRemove(kvp.Key, out _)) continue;
-                        var outcome = ReplayEmoteOnFrameworkThread(address, kvp.Value);
+                        var outcome = ReplayEmoteOnFrameworkThread(address, kvp.Key, kvp.Value);
                         if (outcome == ReplayOutcome.Played)
                         {
                             _logger.LogInformation("Re-triggered native emote {emoteId} for {user} via EmoteController.PlayEmote ({since:F1}s after last data change)",
@@ -311,9 +312,27 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
 
                 var character = (NativeCharacter*)address;
                 var current = character->Position;
-                var dx = current.X - kvp.Value.ArmPosition.X;
-                var dz = current.Z - kvp.Value.ArmPosition.Z;
+                // "Moved" is judged against the last position where the emote was still
+                // alive, not the arm position: a pose relocation (bed snap, heels emote
+                // position) or a redraw respawn changes the object position without
+                // cancelling the emote, and both move it away from the arm baseline.
+                var baseline = kvp.Value.ArmPosition;
+                if (_continuityStates.TryGetValue(kvp.Key, out var continuity)
+                    && continuity.LastSeenEmotingUtc != DateTime.MinValue)
+                {
+                    baseline = continuity.Position;
+                }
+                var dx = current.X - baseline.X;
+                var dz = current.Z - baseline.Z;
                 var dist = MathF.Sqrt(dx * dx + dz * dz);
+
+                // A character that is still emoting or already settled into a persistent
+                // pose did not move in the cancellation sense: furniture snapping and
+                // heels emote positions relocate the object while the emote stays alive.
+                // Real movement ends the emote first and is caught on the next sample.
+                var stillEmotingOrPosed = character->EmoteController.EmoteId != 0
+                    || IsPoseSettled(&character->EmoteController, character);
+                if (stillEmotingOrPosed) continue;
 
                 // The movement-state bitfield at Character+0x600 flashes nonzero whenever
                 // the character moves (verified empirically in test time-series). Unlike
@@ -640,12 +659,31 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         return true;
     }
 
+    // Pose types that keep the character in a persistent position pose once the
+    // transitional emote has run its course (sit, ground sit, doze/lying, ...).
+    private static unsafe bool IsPoseSettled(EmoteController* controller, NativeCharacter* character)
+    {
+        if (character->Mode == CharacterModes.InPositionLoop) return true;
+        return controller->CurrentPoseType is EmoteController.PoseType.Sit
+            or EmoteController.PoseType.GroundSit
+            or EmoteController.PoseType.Doze
+            or EmoteController.PoseType.Umbrella
+            or EmoteController.PoseType.Accessory
+            or EmoteController.PoseType.AvalancheGatlingGun;
+    }
+
     private unsafe ReplayOutcome InvokePlayEmoteGuarded(EmoteController* controller, uint emoteId, string path, string context)
     {
         // Never pass a null options pointer: the native function is only ever exercised
         // by the game with a real options struct, and a null deref inside it crashes the
         // process uncatchably. A zeroed struct is the valid-memory equivalent of no options.
-        var fallbackOption = new EmoteController.PlayEmoteOption { DisableLogMessage = true };
+        // Restore replays target a respawned standing object - disabling the sit-down
+        // animation drops pose emotes straight into their looped pose.
+        var fallbackOption = new EmoteController.PlayEmoteOption
+        {
+            DisableLogMessage = true,
+            DisableSitDownAnimation = true,
+        };
 
         var sentinelContent = $"{path}:{emoteId}:{context}";
         try
@@ -726,7 +764,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
 
     private enum ReplayOutcome { Played, Rejected, Skipped }
 
-    private unsafe ReplayOutcome ReplayEmoteOnFrameworkThread(nint address, PendingEmote pending)
+    private unsafe ReplayOutcome ReplayEmoteOnFrameworkThread(nint address, string uid, PendingEmote pending)
     {
         if (_disposed || address == nint.Zero) return ReplayOutcome.Skipped;
 
@@ -738,6 +776,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
 
         var character = (NativeCharacter*)address;
         var controller = &character->EmoteController;
+        var poseSettled = IsPoseSettled(controller, character);
 
         if (pending.MovementCancelled)
         {
@@ -749,19 +788,30 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         // emote was cancelled and replaying it would resurrect a dead emote. Horizontal
         // distance only - vertical shifts can come from terrain settling after respawns.
         var current = character->Position;
-        var dx = current.X - pending.ArmPosition.X;
-        var dz = current.Z - pending.ArmPosition.Z;
+        // Compare against the last position where the emote was alive (see the armed
+        // window sampler) - not the arm position, which predates pose relocations and
+        // redraw respawns.
+        var baseline = pending.ArmPosition;
+        if (_continuityStates.TryGetValue(uid, out var continuity)
+            && continuity.LastSeenEmotingUtc != DateTime.MinValue)
+        {
+            baseline = continuity.Position;
+        }
+        var dx = current.X - baseline.X;
+        var dz = current.Z - baseline.Z;
         var horizontalDistance = MathF.Sqrt(dx * dx + dz * dz);
         _logger.LogInformation(
-            "Replay evaluation for emote {emoteId}: armPos=({ax:F2},{ay:F2},{az:F2}) curPos=({cx:F2},{cy:F2},{cz:F2}) dist={dist:F2} emoteId={ctrlEmote} stance={stance} poseType={pose} poseState={poseState} mode={mode} modeParam={modeParam} optionsPresent={optionsPresent} optionFlags={optionFlags:X2} optionDisableSitDown={optionDisableSitDown} optionLayout={optionLayout}",
+            "Replay evaluation for emote {emoteId}: armPos=({ax:F2},{ay:F2},{az:F2}) curPos=({cx:F2},{cy:F2},{cz:F2}) dist={dist:F2} emoteId={ctrlEmote} stance={stance} poseType={pose} poseState={poseState} mode={mode} modeParam={modeParam} poseSettled={poseSettled} optionsPresent={optionsPresent} optionFlags={optionFlags:X2} optionDisableSitDown={optionDisableSitDown} optionLayout={optionLayout}",
             pending.EmoteId,
-            pending.ArmPosition.X, pending.ArmPosition.Y, pending.ArmPosition.Z,
+            baseline.X, baseline.Y, baseline.Z,
             current.X, current.Y, current.Z,
             horizontalDistance,
             controller->EmoteId, controller->Stance, controller->CurrentPoseType, controller->CPoseState,
-            character->Mode, character->ModeParam,
+            character->Mode, character->ModeParam, poseSettled,
             pending.HadOptions, pending.OptionsFlags, pending.OptionsDisableSitDownAnimation, pending.OptionsHadLayout);
-        if (horizontalDistance > MovementCancelTolerance)
+        // A settled pose legitimately relocates the object (bed snap, heels emote
+        // position) - the distance delta is the pose destination, not a walk-away.
+        if (!poseSettled && horizontalDistance > MovementCancelTolerance)
         {
             _logger.LogInformation("Emote {emoteId} was cancelled by movement ({dist:F2} yalms since start), skipping replay",
                 pending.EmoteId, horizontalDistance);
@@ -790,6 +840,10 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
             // Do not replay the captured option blob verbatim: it carries a raw
             // ILayoutInstance* valid only at the original replication moment, and flags
             // tied to that one execution. Only the target identity stays meaningful.
+            // Pose-persistent emotes (sit, ground sit, doze, ...) enter the pose through a
+            // transitional animation. Replaying that transition on a character already
+            // settled in the pose produces a visible stand-up/re-pose glitch - the
+            // sit-down/init animation is disabled so the pose loop restarts in place.
             if (pending.HadOptions && pending.OptionsCopy != null)
             {
                 var option = new EmoteController.PlayEmoteOption();
@@ -799,13 +853,17 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
                 }
                 option.Layout = null;
                 option.Flags = 0;
-                option.DisableSitDownAnimation = false;
+                option.DisableSitDownAnimation = poseSettled;
                 option.DisableLogMessage = true;
                 return controller->PlayEmote(pending.EmoteId, &option) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
             }
 
             // Never pass a null options pointer - see InvokePlayEmoteGuarded.
-            var fallbackOption = new EmoteController.PlayEmoteOption { DisableLogMessage = true };
+            var fallbackOption = new EmoteController.PlayEmoteOption
+            {
+                DisableLogMessage = true,
+                DisableSitDownAnimation = poseSettled,
+            };
             return controller->PlayEmote(pending.EmoteId, &fallbackOption) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
         }
         finally
