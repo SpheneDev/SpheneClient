@@ -60,13 +60,13 @@ public class UpdateCheckService : IHostedService, IDisposable
             // sense once Dalamud can actually install the update, which is the
             // same moment UpdateSinglePluginAsync can run.
             var probe = ProbeDalamudUpdate(currentVersion, out var dalamudUpdate);
-            if (probe == DalamudUpdateProbe.Available && dalamudUpdate != null)
+            if (probe == UpdateDalamudProbe.Verdict.Available && dalamudUpdate != null)
             {
                 _logger.LogInformation("Update available via Dalamud: {version}, TestBuildUpdate: {isTestBuildUpdate}", dalamudUpdate.LatestVersion, dalamudUpdate.IsTestBuildUpdate);
                 _mediator.Publish(new ShowUpdateNotificationMessage(dalamudUpdate));
                 return dalamudUpdate;
             }
-            if (probe == DalamudUpdateProbe.NotListed)
+            if (probe == UpdateDalamudProbe.Verdict.NotListed)
             {
                 _logger.LogDebug("Dalamud reports no pending update - authoritative, skipping manifest check");
                 return new UpdateInfo
@@ -210,20 +210,14 @@ public class UpdateCheckService : IHostedService, IDisposable
         return _isTestBuildClient || _configService.Current.ShowTestBuildUpdates;
     }
     
-    private enum DalamudUpdateProbe
-    {
-        Available,   // Dalamud lists a pending update for this plugin
-        NotListed,   // Dalamud's update list is readable and has nothing pending - authoritative
-        Unknown      // internals moved or dev install - caller falls back to the manifest check
-    }
-
     /// <summary>Reads Dalamud's <c>PluginManager.UpdatablePlugins</c> for this plugin's own
     /// pending update. A dev-installed plugin is never repo-updatable and reports
-    /// <see cref="DalamudUpdateProbe.Unknown"/> so the manifest fallback keeps working.
+    /// <see cref="UpdateDalamudProbe.Verdict.Unknown"/> so the manifest fallback keeps working.
     /// Version/changelog/download link come straight from the pending
-    /// <c>AvailablePluginUpdate.UpdateManifest</c>.</summary>
+    /// <c>AvailablePluginUpdate.UpdateManifest</c>. The verdict itself is delegated
+    /// to the dependency-free <see cref="UpdateDalamudProbe"/> core.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
-    private DalamudUpdateProbe ProbeDalamudUpdate(Version currentVersion, out UpdateInfo? updateInfo)
+    private UpdateDalamudProbe.Verdict ProbeDalamudUpdate(Version currentVersion, out UpdateInfo? updateInfo)
     {
         updateInfo = null;
         try
@@ -234,7 +228,7 @@ public class UpdateCheckService : IHostedService, IDisposable
             if (serviceType == null || pluginManagerType == null)
             {
                 _logger.LogDebug("Dalamud update probe: Service<> or PluginManager type not found");
-                return DalamudUpdateProbe.Unknown;
+                return UpdateDalamudProbe.Verdict.Unknown;
             }
 
             var pluginManager = serviceType.MakeGenericType(pluginManagerType)
@@ -243,10 +237,11 @@ public class UpdateCheckService : IHostedService, IDisposable
             if (pluginManager == null)
             {
                 _logger.LogDebug("Dalamud update probe: PluginManager instance unavailable");
-                return DalamudUpdateProbe.Unknown;
+                return UpdateDalamudProbe.Verdict.Unknown;
             }
 
             var selfName = _pluginInterface.InternalName;
+            var selfIsDev = false;
             var installedPlugins = pluginManagerType.GetProperty("InstalledPlugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 ?.GetValue(pluginManager) as IEnumerable;
             if (installedPlugins != null)
@@ -255,11 +250,7 @@ public class UpdateCheckService : IHostedService, IDisposable
                 {
                     var name = plugin.GetType().GetProperty("InternalName")?.GetValue(plugin)?.ToString();
                     if (!string.Equals(name, selfName, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (plugin.GetType().GetProperty("IsDev")?.GetValue(plugin) is true)
-                    {
-                        _logger.LogDebug("Dalamud update probe: dev install - using manifest fallback");
-                        return DalamudUpdateProbe.Unknown;
-                    }
+                    selfIsDev = plugin.GetType().GetProperty("IsDev")?.GetValue(plugin) is true;
                     break;
                 }
             }
@@ -269,68 +260,69 @@ public class UpdateCheckService : IHostedService, IDisposable
             // is simply unpopulated (the manifest fallback covers that gap and
             // OnAvailablePluginsChanged re-triggers this probe afterwards).
             var reposReady = pluginManagerType.GetProperty("ReposReady", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                ?.GetValue(pluginManager);
-            if (reposReady is not true)
-            {
-                _logger.LogDebug("Dalamud update probe: repo refresh still running (ReposReady={ready}) - using manifest fallback", reposReady);
-                return DalamudUpdateProbe.Unknown;
-            }
+                ?.GetValue(pluginManager) as bool?;
 
             var updatables = pluginManagerType.GetProperty("UpdatablePlugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 ?.GetValue(pluginManager) as IEnumerable;
-            if (updatables == null)
-            {
-                _logger.LogDebug("Dalamud update probe: UpdatablePlugins member unavailable");
-                return DalamudUpdateProbe.Unknown;
-            }
 
             object? matchedUpdate = null;
             object? updateManifest = null;
-            foreach (var update in updatables)
+            if (updatables != null)
             {
-                var updateType = update.GetType();
-                var installed = updateType.GetProperty("InstalledPlugin")?.GetValue(update);
-                var manifest = updateType.GetProperty("UpdateManifest")?.GetValue(update);
-                var name = installed?.GetType().GetProperty("InternalName")?.GetValue(installed)?.ToString()
-                           ?? manifest?.GetType().GetProperty("InternalName")?.GetValue(manifest)?.ToString();
-                if (string.Equals(name, selfName, StringComparison.OrdinalIgnoreCase))
+                foreach (var update in updatables)
                 {
-                    matchedUpdate = update;
-                    updateManifest = manifest;
-                    break;
+                    var updateType = update.GetType();
+                    var installed = updateType.GetProperty("InstalledPlugin")?.GetValue(update);
+                    var manifest = updateType.GetProperty("UpdateManifest")?.GetValue(update);
+                    var name = installed?.GetType().GetProperty("InternalName")?.GetValue(installed)?.ToString()
+                               ?? manifest?.GetType().GetProperty("InternalName")?.GetValue(manifest)?.ToString();
+                    if (string.Equals(name, selfName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchedUpdate = update;
+                        updateManifest = manifest;
+                        break;
+                    }
                 }
-            }
-            if (matchedUpdate == null)
-            {
-                return DalamudUpdateProbe.NotListed;
             }
 
             var manifestType = updateManifest?.GetType();
-            var useTesting = matchedUpdate.GetType().GetProperty("UseTesting")?.GetValue(matchedUpdate) is true;
+            var useTesting = matchedUpdate != null
+                && matchedUpdate.GetType().GetProperty("UseTesting")?.GetValue(matchedUpdate) is true;
             var versionText = manifestType?.GetProperty(useTesting ? "TestingAssemblyVersion" : "AssemblyVersion")
                     ?.GetValue(updateManifest)?.ToString()
                 ?? manifestType?.GetProperty("AssemblyVersion")?.GetValue(updateManifest)?.ToString();
-            if (!Version.TryParse(versionText, out var latestVersion) || latestVersion <= currentVersion)
+
+            var verdict = UpdateDalamudProbe.Decide(new UpdateDalamudProbe.Snapshot
             {
-                return DalamudUpdateProbe.NotListed;
+                SelfIsDev = selfIsDev,
+                ReposReady = reposReady,
+                UpdatablesReadable = updatables != null,
+                MatchFound = matchedUpdate != null,
+                MatchedVersionText = versionText
+            }, currentVersion);
+            _logger.LogDebug("Dalamud update probe: {verdict} (dev={dev}, reposReady={ready}, updatables={updatables}, matched={matched}, version={version})",
+                verdict, selfIsDev, reposReady, updatables != null, matchedUpdate != null, versionText);
+            if (verdict != UpdateDalamudProbe.Verdict.Available)
+            {
+                return verdict;
             }
 
             updateInfo = new UpdateInfo
             {
                 CurrentVersion = currentVersion,
-                LatestVersion = latestVersion,
+                LatestVersion = Version.Parse(versionText!),
                 Changelog = manifestType?.GetProperty("Changelog")?.GetValue(updateManifest)?.ToString(),
                 DownloadUrl = manifestType?.GetProperty("DownloadLinkUpdate")?.GetValue(updateManifest)?.ToString()
                               ?? manifestType?.GetProperty("DownloadLinkInstall")?.GetValue(updateManifest)?.ToString(),
                 IsUpdateAvailable = true,
                 IsTestBuildUpdate = _isTestBuildClient
             };
-            return DalamudUpdateProbe.Available;
+            return UpdateDalamudProbe.Verdict.Available;
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Dalamud update probe failed - falling back to manifest check");
-            return DalamudUpdateProbe.Unknown;
+            return UpdateDalamudProbe.Verdict.Unknown;
         }
     }
     
