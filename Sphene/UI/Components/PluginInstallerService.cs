@@ -418,11 +418,15 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                         return false;
                     }
 
+                    await UpdateDefaultProfileWantStateAsync(assembly, plugin, internalName, true).ConfigureAwait(false);
+
                     var parameters = loadMethod.GetParameters();
                     object? result = parameters.Length switch
                     {
+                        // (reason), (reason, reloading), (reason, reloading, cancellationToken)
                         1 => loadMethod.Invoke(plugin, new object[] { PluginLoadReason.Installer }),
                         2 => loadMethod.Invoke(plugin, new object[] { PluginLoadReason.Installer, false }),
+                        3 => loadMethod.Invoke(plugin, new object[] { PluginLoadReason.Installer, false, CancellationToken.None }),
                         _ => null
                     };
 
@@ -529,6 +533,7 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                     }
 
                     if (result is Task task) await task.ConfigureAwait(false);
+                    await UpdateDefaultProfileWantStateAsync(assembly, plugin, internalName, false).ConfigureAwait(false);
                     return result != null;
                 }
             }
@@ -541,6 +546,52 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
         }
 
         return false;
+    }
+
+    /// <summary>Writes the plugin's wanted state into Dalamud's default profile.
+    /// Enable/disable in current Dalamud versions is a profile concept - load or
+    /// unload alone does not persist the user's choice across restarts. Mirrors
+    /// the installer's own sequence (<c>Profile.AddOrUpdateAsync</c> with
+    /// apply=false; the caller performs the actual load/unload itself).</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
+    private async Task<bool> UpdateDefaultProfileWantStateAsync(Assembly assembly, object plugin, string internalName, bool wanted)
+    {
+        try
+        {
+            var serviceType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "Service`1", StringComparison.Ordinal) && t.IsGenericType);
+            var profileManagerType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "ProfileManager", StringComparison.Ordinal));
+            if (serviceType == null || profileManagerType == null)
+            {
+                Logger.LogDebug("ProfileManager not found - want-state not persisted");
+                return false;
+            }
+
+            var profileManager = serviceType.MakeGenericType(profileManagerType)
+                .GetMethod("Get", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.Invoke(null, null);
+            var defaultProfile = profileManager?.GetType().GetProperty("DefaultProfile")?.GetValue(profileManager);
+            var workingId = plugin.GetType().GetProperty("EffectiveWorkingPluginId")?.GetValue(plugin);
+            var updateMethod = defaultProfile?.GetType()
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .FirstOrDefault(m => string.Equals(m.Name, "AddOrUpdateAsync", StringComparison.Ordinal)
+                                     && m.GetParameters().Length is >= 3 and <= 4);
+            if (profileManager == null || defaultProfile == null || workingId == null || updateMethod == null)
+            {
+                Logger.LogDebug("Profile want-state update unavailable for {PluginName} - load state only", internalName);
+                return false;
+            }
+
+            var args = updateMethod.GetParameters().Length == 3
+                ? new object?[] { workingId, internalName, wanted }
+                : new object?[] { workingId, internalName, wanted, false };
+            if (updateMethod.Invoke(defaultProfile, args) is Task task) await task.ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Could not update the default-profile want state for {PluginName}", internalName);
+            return false;
+        }
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
