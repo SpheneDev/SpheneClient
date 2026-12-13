@@ -80,10 +80,6 @@ public sealed class IpcCallerLifestream : IIpcCaller
             {
                 _logger.LogWarning(ex, "Lifestream IPC became unavailable");
             }
-            else
-            {
-                _logger.LogDebug("Lifestream IPC not available: {msg}", ex.Message);
-            }
             APIAvailable = false;
         }
     }

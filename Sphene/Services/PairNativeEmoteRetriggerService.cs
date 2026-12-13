@@ -44,6 +44,10 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
     // Any real movement covers multiple yalms per second; this tolerance only
     // absorbs float noise and terrain settling after redraw respawns.
     private const float MovementCancelTolerance = 0.5f;
+    // The movement-state bitfield at Character+0x600 also flashes single bits during
+    // emote transitions and pose settling (observed live: flags while dist stayed
+    // 0.01-0.03). It only counts as movement together with real displacement.
+    private const float MovementNoiseTolerance = 0.1f;
     // Emote continuity across redraws/respawns: a redraw destroys the character object and
     // the game does not re-replicate in-progress emotes for a purely client-side respawn.
     // The settle delay lets the new object finish spawning before the playback state is judged.
@@ -335,11 +339,11 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
                 if (stillEmotingOrPosed) continue;
 
                 // The movement-state bitfield at Character+0x600 flashes nonzero whenever
-                // the character moves (verified empirically in test time-series). Unlike
-                // position deltas it catches movement regardless of how small the test
-                // area is or whether the character returns to the original spot.
+                // the character moves, but also during emote transitions and settling.
+                // A bare nonzero value is noise; only paired with real displacement it
+                // catches movement below the cancel tolerance or walk-away-and-return.
                 var moveBytes = *(ulong*)((byte*)character + 0x600);
-                if (moveBytes != 0 || dist > MovementCancelTolerance)
+                if (dist > MovementCancelTolerance || (moveBytes != 0 && dist > MovementNoiseTolerance))
                 {
                     kvp.Value.MovementCancelled = true;
                     _logger.LogInformation(

@@ -120,16 +120,18 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         }
         catch (IpcNotReadyError)
         {
-            // expected while BypassEmote is still loading - the OnReady
-            // event refires this check; no stack needed for a gate that
-            // simply has no provider yet
+            // expected while BypassEmote is absent or still loading - the OnReady
+            // event refires this check; an unregistered gate is no signal, so
+            // absent plugins stay silent like every other optional plugin.
             _preferLocalPlayerStateEvents = false;
-            hasAnySignal = true;
-            _logger.LogDebug("BypassEmote.ApiVersion IPC gate is not registered yet");
+            versionCompatible = false;
         }
         catch (Exception ex)
         {
+            // a gate that answers with an error means the plugin is present
             _preferLocalPlayerStateEvents = false;
+            versionCompatible = false;
+            hasAnySignal = true;
             _logger.LogDebug(ex, "BypassEmote.ApiVersion IPC gate is not available");
         }
 
@@ -140,11 +142,11 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         }
         catch (IpcNotReadyError)
         {
-            hasAnySignal = true;
-            _logger.LogDebug("BypassEmote.IsReady IPC gate is not registered yet");
+            // unregistered gate while the plugin is absent - no signal, stay silent
         }
         catch (Exception ex)
         {
+            hasAnySignal = true;
             _logger.LogDebug(ex, "BypassEmote.IsReady IPC gate is not available");
         }
 
