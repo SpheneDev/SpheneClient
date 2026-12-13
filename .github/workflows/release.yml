@@ -154,6 +154,99 @@ jobs:
       shell: powershell
       id: package
 
+    - name: Generate release body
+      run: |
+        $isRelease = "${{ github.event.inputs.is_release }}"
+        $version = "${{ steps.get_version.outputs.version }}"
+        $repoUrl = if ($isRelease -eq "true") { "plogonmaster.json" } else { "plogontest.json" }
+        $pluginName = if ($isRelease -eq "true") { "Sphene" } else { "SpheneTest" }
+        $buildType = if ($isRelease -eq "true") { "Release" } else { "Testbuild" }
+
+        $body = @"
+        ## Sphene Client $buildType v$version
+
+        ### Installation via Dalamud Plugin Repository
+
+        **Recommended Method:**
+        1. Open Dalamud Settings in-game (`/xlsettings`)
+        2. Go to "Experimental" tab
+        3. Add this repository URL: `https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/$repoUrl`
+        4. Install "$pluginName" from the plugin installer
+
+        ### Manual Installation
+        1. Download the `latest.zip` file from this release
+        2. Extract it to your Dalamud plugins directory
+        3. Restart Final Fantasy XIV or reload Dalamud plugins
+
+        ### Registration Required
+        Before using Sphene, join our [Discord Server](https://discord.gg/GbnwsP2XsF) and register in the `#sphene-registration` channel to get your Secret Key.
+
+        ### Changes
+        See commit history for detailed changes in this $buildType.
+
+        **Full Changelog**: https://github.com/${{ github.repository }}/commits/${{ github.ref_name }}
+        "@
+
+        $body | Out-File -FilePath "release_body.md" -Encoding utf8
+      shell: powershell
+      id: body
+
+    - name: Create Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ steps.get_version.outputs.tag }}
+        name: ${{ github.event.inputs.is_release == 'true' && format('Sphene Client v{0}', steps.get_version.outputs.version) || format('Sphene Client Testbuild v{0}', steps.get_version.outputs.version) }}
+        body_path: release_body.md
+        draft: false
+        prerelease: ${{ github.event.inputs.is_release != 'true' || contains(steps.get_version.outputs.version, '-') }}
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    # The release asset is uploaded and verified BEFORE the repo manifest is
+    # bumped - a manifest pointing at a release without its zip is the exact
+    # failure this guards against (upload timeouts must never mark the run
+    # successful while latest.zip is missing).
+    - name: Upload release asset
+      shell: powershell
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        $tag = "${{ steps.get_version.outputs.tag }}"
+        $zip = "${{ steps.package.outputs.zip_name }}"
+        if (-not (Test-Path $zip)) {
+          Write-Error "Package file '$zip' does not exist - refusing to publish"
+          exit 1
+        }
+
+        $uploaded = $false
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+          gh release upload $tag $zip --clobber
+          if ($LASTEXITCODE -eq 0) {
+            $uploaded = $true
+            break
+          }
+          Write-Warning "Asset upload attempt $attempt failed (exit $LASTEXITCODE)"
+          if ($attempt -lt 3) { Start-Sleep -Seconds 20 }
+        }
+        if (-not $uploaded) {
+          Write-Error "Asset upload failed after 3 attempts"
+          exit 1
+        }
+
+    - name: Verify release asset
+      shell: powershell
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        $tag = "${{ steps.get_version.outputs.tag }}"
+        $zip = "${{ steps.package.outputs.zip_name }}"
+        $assets = gh release view $tag --json assets --jq ".assets[].name" | Out-String
+        if ($assets -notmatch [regex]::Escape($zip)) {
+          Write-Error "Release $tag does not contain asset '$zip' - aborting before repo update"
+          exit 1
+        }
+        Write-Output "Verified asset '$zip' on release $tag"
+
     - name: Checkout repo repository
       uses: actions/checkout@v4
       with:
@@ -202,61 +295,17 @@ jobs:
         }
         $jsonContent | Set-Content $repoFile -Encoding UTF8
 
-        # Commit and push changes
+        # Commit and push changes (idempotent - a rerun after a partially
+        # failed publish must not fail on "nothing to commit")
         git add $repoFile
-        git commit -m "Auto-update $entryName version to $version"
-        git push origin main
+        git diff --cached --quiet
+        if ($LASTEXITCODE -ne 0) {
+          git commit -m "Auto-update $entryName version to $version"
+          git push origin main
+        } else {
+          Write-Output "Repo already at $version - nothing to commit"
+        }
 
         cd ..
         Remove-Item -Recurse -Force temp-repo
       shell: powershell
-
-    - name: Generate release body
-      run: |
-        $isRelease = "${{ github.event.inputs.is_release }}"
-        $version = "${{ steps.get_version.outputs.version }}"
-        $repoUrl = if ($isRelease -eq "true") { "plogonmaster.json" } else { "plogontest.json" }
-        $pluginName = if ($isRelease -eq "true") { "Sphene" } else { "SpheneTest" }
-        $buildType = if ($isRelease -eq "true") { "Release" } else { "Testbuild" }
-
-        $body = @"
-        ## Sphene Client $buildType v$version
-
-        ### Installation via Dalamud Plugin Repository
-
-        **Recommended Method:**
-        1. Open Dalamud Settings in-game (`/xlsettings`)
-        2. Go to "Experimental" tab
-        3. Add this repository URL: `https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/$repoUrl`
-        4. Install "$pluginName" from the plugin installer
-
-        ### Manual Installation
-        1. Download the `latest.zip` file from this release
-        2. Extract it to your Dalamud plugins directory
-        3. Restart Final Fantasy XIV or reload Dalamud plugins
-
-        ### Registration Required
-        Before using Sphene, join our [Discord Server](https://discord.gg/GbnwsP2XsF) and register in the `#sphene-registration` channel to get your Secret Key.
-
-        ### Changes
-        See commit history for detailed changes in this $buildType.
-
-        **Full Changelog**: https://github.com/${{ github.repository }}/commits/${{ github.ref_name }}
-        "@
-
-        $body | Out-File -FilePath "release_body.md" -Encoding utf8
-      shell: powershell
-      id: body
-
-    - name: Create Release
-      uses: softprops/action-gh-release@v2
-      with:
-        tag_name: ${{ steps.get_version.outputs.tag }}
-        name: ${{ github.event.inputs.is_release == 'true' && format('Sphene Client v{0}', steps.get_version.outputs.version) || format('Sphene Client Testbuild v{0}', steps.get_version.outputs.version) }}
-        body_path: release_body.md
-        files: |
-          ${{ steps.package.outputs.zip_name }}
-        draft: false
-        prerelease: ${{ github.event.inputs.is_release != 'true' || contains(steps.get_version.outputs.version, '-') }}
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
