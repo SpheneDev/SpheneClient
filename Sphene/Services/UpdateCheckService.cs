@@ -21,6 +21,9 @@ public class UpdateCheckService : IHostedService, IDisposable
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly bool _isTestBuildClient;
     private Timer? _updateCheckTimer;
+    private object? _dalamudPluginManager;
+    private Delegate? _dalamudAvailablePluginsChangedHandler;
+    private int _dalamudEventCheckPending;
     private const string UPDATE_CHECK_URL = "https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/plogonmaster.json";
     // Test builds publish to their own manifest as "SpheneTest" - the release
     // pipeline has not maintained plogonmaster's TestingAssemblyVersion since
@@ -261,6 +264,18 @@ public class UpdateCheckService : IHostedService, IDisposable
                 }
             }
 
+            // An empty UpdatablePlugins is only authoritative once Dalamud's
+            // own repo refresh finished - while it is still running the list
+            // is simply unpopulated (the manifest fallback covers that gap and
+            // OnAvailablePluginsChanged re-triggers this probe afterwards).
+            var reposReady = pluginManagerType.GetProperty("ReposReady", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.GetValue(pluginManager);
+            if (reposReady is not true)
+            {
+                _logger.LogDebug("Dalamud update probe: repo refresh still running (ReposReady={ready}) - using manifest fallback", reposReady);
+                return DalamudUpdateProbe.Unknown;
+            }
+
             var updatables = pluginManagerType.GetProperty("UpdatablePlugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 ?.GetValue(pluginManager) as IEnumerable;
             if (updatables == null)
@@ -346,8 +361,65 @@ public class UpdateCheckService : IHostedService, IDisposable
             TimeSpan.FromMinutes(1), // First check after 1 minute
             TimeSpan.FromMinutes(UPDATE_CHECK_INTERVAL_MINUTES) // Then every 5 minutes
         );
-        
+
+        SubscribeDalamudUpdateEvents();
+
         return Task.CompletedTask;
+    }
+
+    /// <summary>Subscribes to <c>PluginManager.OnAvailablePluginsChanged</c> so a
+    /// completed Dalamud update check re-triggers the probe immediately instead of
+    /// waiting for the next periodic tick (startup race: our first check usually
+    /// runs before Dalamud's repo refresh finished).</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
+    private void SubscribeDalamudUpdateEvents()
+    {
+        try
+        {
+            var assembly = typeof(IDalamudPluginInterface).Assembly;
+            var serviceType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "Service`1", StringComparison.Ordinal) && t.IsGenericType);
+            var pluginManagerType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "PluginManager", StringComparison.Ordinal));
+            var pluginManager = serviceType?.MakeGenericType(pluginManagerType!)
+                .GetMethod("Get", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.Invoke(null, null);
+            var evt = pluginManagerType?.GetEvent("OnAvailablePluginsChanged", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (pluginManager == null || evt?.EventHandlerType == null)
+            {
+                _logger.LogDebug("Dalamud update events unavailable - periodic checks only");
+                return;
+            }
+
+            var handler = Delegate.CreateDelegate(evt.EventHandlerType, this,
+                typeof(UpdateCheckService).GetMethod(nameof(OnDalamudAvailablePluginsChanged), BindingFlags.Instance | BindingFlags.NonPublic)!);
+            evt.AddEventHandler(pluginManager, handler);
+            _dalamudPluginManager = pluginManager;
+            _dalamudAvailablePluginsChangedHandler = handler;
+            _logger.LogDebug("Subscribed to Dalamud OnAvailablePluginsChanged for update detection");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Dalamud update event subscription failed - periodic checks only");
+        }
+    }
+
+    private void OnDalamudAvailablePluginsChanged()
+    {
+        if (Interlocked.Exchange(ref _dalamudEventCheckPending, 1) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await CheckForUpdatesAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error during Dalamud-triggered update check");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _dalamudEventCheckPending, 0);
+            }
+        });
     }
     
     public Task StopAsync(CancellationToken cancellationToken)
@@ -363,7 +435,25 @@ public class UpdateCheckService : IHostedService, IDisposable
         {
             _updateCheckTimer?.Dispose();
             _updateCheckTimer = null;
+            UnsubscribeDalamudUpdateEvents();
         }
+    }
+
+    private void UnsubscribeDalamudUpdateEvents()
+    {
+        if (_dalamudPluginManager == null || _dalamudAvailablePluginsChangedHandler == null) return;
+        try
+        {
+            _dalamudPluginManager.GetType()
+                .GetEvent("OnAvailablePluginsChanged", BindingFlags.Instance | BindingFlags.Public)
+                ?.RemoveEventHandler(_dalamudPluginManager, _dalamudAvailablePluginsChangedHandler);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Dalamud update event unsubscribe failed");
+        }
+        _dalamudPluginManager = null;
+        _dalamudAvailablePluginsChangedHandler = null;
     }
 
     public void Dispose()
