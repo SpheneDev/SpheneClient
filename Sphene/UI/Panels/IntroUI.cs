@@ -474,22 +474,23 @@ public partial class IntroUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.SectionCard(() =>
         {
 
-            // brand links fill the card width in thirds · taller for bigger
-            // glyphs · Ko-fi carries the perks half as a joined split button
+            // brand links fill the card width in quarters · taller for bigger
+            // glyphs · Patreon carries the perks half as a joined split button,
+            // Ko-fi stays a plain tip link (no perks attached)
             var brandH = 36f * SpheneUI.Scale;
-            var thirdW = (ImGui.GetContentRegionAvail().X - 16f * SpheneUI.Scale) / 3f;
+            var quarterW = (ImGui.GetContentRegionAvail().X - 24f * SpheneUI.Scale) / 4f;
             if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Discord, "Discord",
-                    "intro-discord", width: thirdW, tooltip: "Open the Sphene Discord community",
+                    "intro-discord", width: quarterW, tooltip: "Open the Sphene Discord community",
                     height: brandH))
             {
                 Util.OpenLink("https://discord.gg/GbnwsP2XsF");
             }
             ImGui.SameLine(0f, 8f * SpheneUI.Scale);
 
-            var split = SpheneBrandIcons.KofiPerksSplit(thirdW, brandH);
-            if (split.kofi)
+            var split = SpheneBrandIcons.PatreonPerksSplit(quarterW, brandH);
+            if (split.patreon)
             {
-                Util.OpenLink("https://ko-fi.com/sphenedev");
+                Util.OpenLink("https://www.patreon.com/SpheneDev");
             }
             if (split.perks)
             {
@@ -497,8 +498,17 @@ public partial class IntroUi : WindowMediatorSubscriberBase
             }
 
             ImGui.SameLine(0f, 8f * SpheneUI.Scale);
+            if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Kofi, "Ko-fi",
+                    "intro-kofi", width: quarterW,
+                    tooltip: "Buy us a coffee - Ko-fi tips support development, no perks attached",
+                    height: brandH))
+            {
+                Util.OpenLink("https://ko-fi.com/sphenedev");
+            }
+
+            ImGui.SameLine(0f, 8f * SpheneUI.Scale);
             if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Sphene, "Sphene",
-                    "intro-sphene", width: thirdW, tooltip: "Open sphene.online",
+                    "intro-sphene", width: quarterW, tooltip: "Open sphene.online",
                     height: brandH))
             {
                 Util.OpenLink("https://sphene.online");
@@ -506,7 +516,7 @@ public partial class IntroUi : WindowMediatorSubscriberBase
 
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
             SpheneUI.Text.ColoredWrapped(
-                "Ko-fi donations unlock nameplate perks - tap the perks half for the live preview.",
+                "Supporter perks unlock via Patreon - tap the perks half for the live preview. Ko-fi is a tip jar: it keeps the servers running, no perks attached.",
                 ImGuiColors.DalamudGrey3);
         }, title: "Community & Support", icon: FontAwesomeIcon.Users);
 

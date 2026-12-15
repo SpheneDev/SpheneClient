@@ -2527,7 +2527,7 @@ public static partial class SpheneUI
         /// core, soft halo. Swells slightly while the marker is in transit.
         /// </summary>
         /// <summary>Joined two-half call-to-action - both halves read as one
-        /// pill with a center divider (same family as the Ko-fi|perks split).
+        /// pill with a center divider (same family as the Patreon|perks split).
         /// Returns which half was activated.</summary>
         public static (bool left, bool right) SplitButton(string id,
             FontAwesomeIcon leftIcon, string leftLabel, Vector4 leftTint,

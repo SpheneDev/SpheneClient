@@ -151,7 +151,7 @@ public sealed class SupporterNameplateStudioUi
                 title: "Supporter perks",
                 icon: FontAwesomeIcon.Gift,
                 accentColor: SpheneUI.Palette.SpheneGold,
-                description: "Supporter status is synced automatically once your Ko-fi donation is linked to your Discord account.");
+                description: "Supporter status syncs automatically once your Patreon pledge is active and your Discord account is linked in Patreon.");
             SpheneUI.Layout.VerticalSpace();
             var teaserIndent = SpheneUI.Spacing.X12.Scaled;
             ImGui.Indent(teaserIndent);
@@ -214,16 +214,28 @@ public sealed class SupporterNameplateStudioUi
                 {
                     SpheneUI.Layout.VerticalSpace();
                     SpheneUI.Layout.Callout(
-                        "Your free trial has been used - supporter perks need a Ko-fi donation now.",
+                        "Your free trial has been used - supporter perks need a Patreon pledge now.",
                         FontAwesomeIcon.Ban, ImGuiColors.DalamudGrey3,
                         title: "Trial expired");
                 }
             }
 
             SpheneUI.Layout.VerticalSpace();
+            var unlockRowW = ImGui.GetContentRegionAvail().X;
+            var unlockGap = 8f * SpheneUI.Scale;
+            var patreonW = (unlockRowW - unlockGap) * 0.58f;
+            if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Patreon,
+                    "Support on Patreon", "unlock-patreon", width: patreonW,
+                    tooltip: "Pledge on Patreon - unlocks supporter perks once your Discord is linked",
+                    height: 34f * SpheneUI.Scale))
+            {
+                Util.OpenLink("https://www.patreon.com/SpheneDev");
+            }
+            ImGui.SameLine(0f, unlockGap);
             if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Kofi,
-                    "Support on Ko-fi", "unlock-kofi", width: -1f,
-                    tooltip: "Open the Sphene Ko-fi page", height: 34f * SpheneUI.Scale))
+                    "Buy me a coffee", "unlock-kofi", width: unlockRowW - patreonW - unlockGap,
+                    tooltip: "Ko-fi tips support development - no perks attached",
+                    height: 34f * SpheneUI.Scale))
             {
                 Util.OpenLink("https://ko-fi.com/sphenedev");
             }
@@ -475,7 +487,7 @@ public sealed class SupporterNameplateStudioUi
     /// <summary>
     /// The list-row summary card on the Supporter page: the real friends-list
     /// row renderer bound to the owner's live profile with the action capsule
-    /// parked beside it - Customize for supporters, trial/Ko-fi CTA otherwise.
+    /// parked beside it - Customize for supporters, trial/Patreon CTA otherwise.
     /// </summary>
     public void DrawListRowCard(Action openStudio)
     {
@@ -498,7 +510,7 @@ public sealed class SupporterNameplateStudioUi
                 : trialOpen ? FontAwesomeIcon.Gift : FontAwesomeIcon.Heart;
             var color = supporter ? SpheneUI.Palette.LuminousGold
                 : trialOpen ? SpheneUI.Palette.SpheneGold
-                : SpheneBrandIcons.GetBrandColor(SpheneBrandIcons.Brand.Kofi);
+                : SpheneBrandIcons.GetBrandColor(SpheneBrandIcons.Brand.Patreon);
             var buttonW = UnsavedChangesToast.CapsuleButtonWidth(rowH, icon, label);
             var min = ImGui.GetCursorScreenPos();
             var rowW = MathF.Max(60f * scale,
@@ -512,13 +524,13 @@ public sealed class SupporterNameplateStudioUi
                     ? "Open the list row studio · effects, fades, presets and uploads."
                     : trialOpen
                         ? "Start your free 1-day supporter trial · one-time, then supporter only."
-                        : "Support Sphene on Ko-fi to unlock supporter perks.");
+                        : "Support Sphene on Patreon to unlock supporter perks.");
             ImGui.SetCursorScreenPos(new Vector2(min.X, min.Y + rowH));
             if (clicked)
             {
                 if (supporter) openStudio();
                 else if (trialOpen) StartRowTrial();
-                else Util.OpenLink("https://ko-fi.com/sphenedev");
+                else Util.OpenLink("https://www.patreon.com/SpheneDev");
             }
             SpheneUI.Text.Muted("Hover the row · this is exactly how your entry renders for viewers.");
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
@@ -573,7 +585,7 @@ public sealed class SupporterNameplateStudioUi
                 }
                 else
                 {
-                    SpheneUI.Rows.Note("Row backdrops are a supporter perk · support Sphene on Ko-fi to unlock them.");
+                    SpheneUI.Rows.Note("Row backdrops are a supporter perk · support Sphene on Patreon to unlock them.");
                 }
             }
         });
@@ -919,32 +931,32 @@ public sealed class SupporterNameplateStudioUi
                         min.Y + (h - ms.Y) * 0.5f),
                     SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
                         SpheneUI.Colors.TextPrimary, 0.85f)), msg);
-                // ko-fi capsule anchored right
-                var kofiCol = SpheneBrandIcons.GetBrandColor(SpheneBrandIcons.Brand.Kofi);
+                // patreon capsule anchored right
+                var patreonCol = SpheneBrandIcons.GetBrandColor(SpheneBrandIcons.Brand.Patreon);
                 var bw = UnsavedChangesToast.CapsuleButtonWidth(22f * scale,
-                    FontAwesomeIcon.Heart, "Ko-fi");
+                    FontAwesomeIcon.Heart, "Patreon");
                 var bMin = new Vector2(max.X - bw - 5f * scale,
                     min.Y + (h - 22f * scale) * 0.5f);
                 var bSize = new Vector2(bw, 22f * scale);
                 var bHover = ImGui.IsMouseHoveringRect(bMin, bMin + bSize);
                 if (bHover && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
                 {
-                    Util.OpenLink("https://ko-fi.com/sphenedev");
+                    Util.OpenLink("https://www.patreon.com/SpheneDev");
                 }
-                var bf = SpheneUI.ColorUtils.LerpColor(kofiCol, Vector4.One,
+                var bf = SpheneUI.ColorUtils.LerpColor(patreonCol, Vector4.One,
                     bHover ? 0.18f : 0f);
                 dl.AddRectFilled(bMin, bMin + bSize, SpheneUI.ColorUtils.ToU32(
                     bf with { W = 0.95f }), bSize.Y * 0.5f);
                 var ink = new Vector4(0.10f, 0.07f, 0.02f, 1f);
                 var inkU32 = SpheneUI.ColorUtils.ToU32(ink);
-                var kofiTex = SpheneBrandIcons.GetTexture(SpheneBrandIcons.Brand.Kofi);
+                var patreonTex = SpheneBrandIcons.GetTexture(SpheneBrandIcons.Brand.Patreon);
                 var iconSide = (bSize.Y - 10f * scale);
                 var iconW = iconSide;
-                var labelSize = ImGui.CalcTextSize("Ko-fi");
+                var labelSize = ImGui.CalcTextSize("Patreon");
                 var gx = bMin.X + (bSize.X - iconW - 5f * scale - labelSize.X) * 0.5f;
-                if (kofiTex != null)
+                if (patreonTex != null)
                 {
-                    SpheneUI.Media.ImageInRect(dl, kofiTex,
+                    SpheneUI.Media.ImageInRect(dl, patreonTex,
                         new Vector2(gx, bMin.Y + (bSize.Y - iconSide) * 0.5f),
                         new Vector2(gx + iconSide, bMin.Y + (bSize.Y + iconSide) * 0.5f),
                         ImageFit.Stretch, ink);
@@ -961,11 +973,11 @@ public sealed class SupporterNameplateStudioUi
                 }
                 dl.AddText(new Vector2(gx + iconW + 5f * scale,
                         bMin.Y + (bSize.Y - labelSize.Y) * 0.5f),
-                    inkU32, "Ko-fi");
+                    inkU32, "Patreon");
                 if (bHover)
                 {
                     SpheneUI.AttachTooltipForeground(
-                        "Open Sphene's Ko-fi page in your browser.", true);
+                        "Pledge on Patreon - unlocks supporter perks once your Discord is linked.", true);
                 }
                 ImGui.Dummy(new Vector2(w, h));
             });
@@ -1078,10 +1090,10 @@ public sealed class SupporterNameplateStudioUi
                 (pinMin.X + pinMax.X) * 0.5f, viewBottom, resetBtn,
                 new UnsavedChangesToast.Button("Become a supporter",
                     FontAwesomeIcon.Heart,
-                    SpheneBrandIcons.GetBrandColor(SpheneBrandIcons.Brand.Kofi),
+                    SpheneBrandIcons.GetBrandColor(SpheneBrandIcons.Brand.Patreon),
                     true,
-                    "Support Sphene on Ko-fi to equip supporter perks.",
-                    () => Util.OpenLink("https://ko-fi.com/sphenedev"), Solid: true));
+                    "Support Sphene on Patreon to equip supporter perks.",
+                    () => Util.OpenLink("https://www.patreon.com/SpheneDev"), Solid: true));
         }
     }
 

@@ -2453,8 +2453,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             Util.OpenLink("https://discord.gg/GbnwsP2XsF");
         }
         ImGui.SetCursorScreenPos(new Vector2(kofiX, btnY));
-        if (SpheneBrandIcons.IconButton(SpheneBrandIcons.Brand.Kofi, "hub-kofi",
-                btnSize, tooltip: "Ko-fi: support · perks: see what it unlocks"))
+        if (SpheneBrandIcons.IconButton(SpheneBrandIcons.Brand.Patreon, "hub-patreon",
+                btnSize, tooltip: "Supporter perks unlock via Patreon - see what it gets you"))
         {
             _supporterStudio.OpenUnlockWindow();
         }
@@ -4234,8 +4234,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var titleY = avatarPos.Y;
             ImGui.SetCursorScreenPos(new Vector2(textX, titleY));
             // supporters see no CTA - the card stays clean · everyone else
-            // gets the joined Ko-fi|perks split
-            var ctaW = supporter ? 0f : 190f * scale;
+            // gets the joined Patreon|perks split plus a small Ko-fi tip chip
+            var ctaW = supporter ? 0f : 230f * scale;
             var supporterExtraW = supporter
                 ? SpheneUI.Layout.BadgeWidth("SUPPORTER") + 28f * scale : 0f;
             var greetMaxW = MathF.Max(60f * scale,
@@ -4267,21 +4267,30 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var statusMax = ImGui.GetItemRectMax();
 
             // right-pinned CTA · supporters get none, others the joined
-            // Ko-fi|perks split - perks opens the preview window
+            // Patreon|perks split - perks opens the preview window · the small
+            // Ko-fi chip next to it is a plain tip link (no perks)
             var frameH = 30f * scale;
             var ctaY = avatarPos.Y + (avatarSize - frameH) * 0.5f;
             var rightBottom = ctaY + frameH;
             if (!supporter)
             {
                 ImGui.SetCursorScreenPos(new Vector2(rightX - ctaW, ctaY));
-                var split = SpheneBrandIcons.KofiPerksSplit(ctaW, frameH);
-                if (split.kofi)
+                var splitW = ctaW - frameH - 8f * scale;
+                var split = SpheneBrandIcons.PatreonPerksSplit(splitW, frameH);
+                if (split.patreon)
                 {
-                    Util.OpenLink("https://ko-fi.com/sphenedev");
+                    Util.OpenLink("https://www.patreon.com/SpheneDev");
                 }
                 if (split.perks)
                 {
                     _supporterStudio.OpenUnlockWindow();
+                }
+
+                ImGui.SetCursorScreenPos(new Vector2(rightX - ctaW + splitW + 8f * scale, ctaY));
+                if (SpheneBrandIcons.IconButton(SpheneBrandIcons.Brand.Kofi, "hero-kofi",
+                        frameH, tooltip: "Buy us a coffee - Ko-fi tips support development, no perks attached"))
+                {
+                    Util.OpenLink("https://ko-fi.com/sphenedev");
                 }
             }
 

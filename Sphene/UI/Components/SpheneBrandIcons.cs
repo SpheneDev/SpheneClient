@@ -159,25 +159,26 @@ public static partial class SpheneBrandIcons
         return result;
     }
 
-    /// <summary>One button split down the middle: left half Ko-fi, right half
-    /// perks - breathing pulse, per-half hover, shared by the setup and the
-    /// supporter page so the two can never drift.</summary>
-    /// <returns>(kofi hit, perks hit) for the caller to act on.</returns>
-    public static (bool kofi, bool perks) KofiPerksSplit(float width, float height)
+    /// <summary>One button split down the middle: left half Patreon (the
+    /// supporter-perks path), right half perks preview - breathing pulse,
+    /// per-half hover, shared by the setup and the supporter page so the two
+    /// can never drift.</summary>
+    /// <returns>(patreon hit, perks hit) for the caller to act on.</returns>
+    public static (bool patreon, bool perks) PatreonPerksSplit(float width, float height)
     {
         var scale = SpheneUI.Scale;
         var drawList = ImGui.GetWindowDrawList();
         var min = ImGui.GetCursorScreenPos();
         var max = min + new Vector2(width, height);
         var radius = MathF.Min(SpheneUI.Metrics.ButtonRadius, height * 0.3f);
-        var kofiAccent = GetBrandColor(Brand.Kofi);
+        var patreonAccent = GetBrandColor(Brand.Patreon);
         var gold = SpheneUI.Palette.SpheneGold;
         var half = new Vector2(width * 0.5f, height);
 
-        ImGui.PushID("kofiperks");
+        ImGui.PushID("patreonperks");
         ImGui.SetCursorScreenPos(min);
-        var kofiHit = ImGui.InvisibleButton("##lefthalf", half);
-        var kofiHov = ImGui.IsItemHovered();
+        var patreonHit = ImGui.InvisibleButton("##lefthalf", half);
+        var patreonHov = ImGui.IsItemHovered();
         ImGui.SetCursorScreenPos(new Vector2(min.X + half.X, min.Y));
         var perksHit = ImGui.InvisibleButton("##righthalf", half);
         var perksHov = ImGui.IsItemHovered();
@@ -189,8 +190,8 @@ public static partial class SpheneBrandIcons
         var midX = min.X + half.X;
 
         // two tinted halves - each breathes and brightens on its own hover
-        var leftCol = SpheneUI.ColorUtils.LerpColor(kofiAccent, Vector4.One,
-            (kofiHov ? 0.30f : 0f) + pulse * 0.10f);
+        var leftCol = SpheneUI.ColorUtils.LerpColor(patreonAccent, Vector4.One,
+            (patreonHov ? 0.30f : 0f) + pulse * 0.10f);
         var rightCol = SpheneUI.ColorUtils.LerpColor(gold, Vector4.One,
             (perksHov ? 0.30f : 0f) + pulse * 0.10f);
         drawList.AddRectFilled(min, new Vector2(midX, max.Y),
@@ -236,12 +237,12 @@ public static partial class SpheneBrandIcons
                 halfMin.Y + (height - ImGui.GetTextLineHeight()) * 0.5f);
             drawList.AddText(textPos, contentU32, label);
         }
-        DrawHalf(min, Brand.Kofi, null, "Ko-fi", Vector4.One);
+        DrawHalf(min, Brand.Patreon, null, "Patreon", Vector4.One);
         DrawHalf(new Vector2(midX, min.Y), null, FontAwesomeIcon.Gift, "perks",
             new Vector4(0.12f, 0.08f, 0.02f, 1f));
 
-        SpheneUI.AttachTooltip("Ko-fi: support Sphene · perks: see what it unlocks");
-        return (kofiHit, perksHit);
+        SpheneUI.AttachTooltip("Patreon: unlock supporter perks · perks: see what it unlocks");
+        return (patreonHit, perksHit);
     }
 
     /// <summary>Computes the width of a brand icon + text button.</summary>

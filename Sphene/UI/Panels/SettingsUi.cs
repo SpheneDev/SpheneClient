@@ -2732,7 +2732,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 if (SpheneUI.Controls.CollapsibleSection("What you unlock", defaultOpen: false))
                 {
                     SpheneUI.Text.MutedWrapped(
-                        "Supporter status is synced from the server automatically once your Ko-fi donation is linked to your Discord account.");
+                        "Supporter status syncs automatically once your Patreon pledge is active and your Discord account is linked in your Patreon settings.");
                     SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
                     SupporterPerks.DrawList();
                     SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
@@ -2741,9 +2741,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
             DrawSupporterSection(() =>
                 SpheneUI.Layout.Callout(
-                    "Include your Discord username or ID in the donation message so your supporter status can be linked to your account. Linking is checked periodically · re-login refreshes it immediately.",
+                    "Pledge on Patreon, then connect your Discord account in your Patreon settings - Patreon assigns the supporter role automatically and Sphene syncs it periodically · re-login refreshes it immediately. Ko-fi tips support development but do not grant perks.",
                     FontAwesomeIcon.InfoCircle, SpheneUI.Palette.CrystalBlue,
-                    title: "How linking works"));
+                    title: "How it works"));
         }
 
         // the perks preview window draws while this page is open
@@ -2775,13 +2775,24 @@ public class SettingsUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
             SpheneUI.Text.MutedWrapped(supporter
                 ? "Thank you for supporting Sphene · your supporter perks are active and visible to other users."
-                : "Every donation keeps Sphene's development and servers running · and unlocks the personal perks listed below for your account.");
+                : "A Patreon pledge keeps Sphene's development and servers running · and unlocks the personal perks listed below for your account.");
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 
+            var btnRowW = ImGui.GetContentRegionAvail().X;
+            var btnGap = 8f * SpheneUI.Scale;
+            var patreonW = (btnRowW - btnGap) * 0.58f;
+            if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Patreon,
+                    supporter ? "Support again on Patreon" : "Support on Patreon",
+                    "supporter_patreon", width: patreonW,
+                    tooltip: "Pledge on Patreon - unlocks supporter perks once your Discord is linked"))
+            {
+                Util.OpenLink("https://www.patreon.com/SpheneDev");
+            }
+            ImGui.SameLine(0f, btnGap);
             if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Kofi,
-                    supporter ? "Support again on Ko-fi" : "Support on Ko-fi",
-                    "supporter_kofi",
-                    tooltip: "Open Sphene's Ko-fi page in your browser."))
+                    "Buy me a coffee", "supporter_kofi",
+                    width: btnRowW - patreonW - btnGap,
+                    tooltip: "Ko-fi tips support development - no perks attached"))
             {
                 Util.OpenLink("https://ko-fi.com/sphenedev");
             }
