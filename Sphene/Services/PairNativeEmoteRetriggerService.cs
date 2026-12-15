@@ -102,6 +102,23 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         public DateTime? LastDataChangeUtc;
     }
 
+    // Post-replay verification: after a pose-settled replay the resulting mode state
+    // is checked once, delayed. Divergence means the replay re-ran pose resolution
+    // and landed on a different pose variant than the sender's replicated state.
+    private sealed class PostReplayCheck
+    {
+        public required string Uid { get; init; }
+        public required DateTime DueUtc { get; init; }
+        public required uint ArmedEmoteId { get; init; }
+        public required uint ReplayedEmoteId { get; init; }
+        public required CharacterModes ExpectedMode { get; init; }
+        public required byte ExpectedModeParam { get; init; }
+    }
+
+    private static readonly TimeSpan PostReplayVerifyDelay = TimeSpan.FromMilliseconds(1500);
+    private readonly List<PostReplayCheck> _postReplayChecks = new();
+    private readonly ConcurrentDictionary<uint, bool> _persistentModeEmoteCache = new();
+
     // Continuously sampled playback state for one pair character. While the same object
     // stays alive this tracks the live emote. Object recreation is detected through the
     // draw object pointer: a redraw only destroys the draw object for a handful of frames,
@@ -271,6 +288,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         var now = DateTime.UtcNow;
         RefreshLivePairCharacterAddresses();
         SampleEmoteContinuity(now);
+        EvaluatePostReplayChecks(now);
 
         if (_pendingEmotes.IsEmpty) return;
 
@@ -335,15 +353,20 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
                 // heels emote positions relocate the object while the emote stays alive.
                 // Real movement ends the emote first and is caught on the next sample.
                 var stillEmotingOrPosed = character->EmoteController.EmoteId != 0
-                    || IsPoseSettled(&character->EmoteController, character);
+                    || IsPoseSettled(&character->EmoteController, character)
+                    || character->Mode == CharacterModes.EmoteLoop;
                 if (stillEmotingOrPosed) continue;
 
                 // The movement-state bitfield at Character+0x600 flashes nonzero whenever
                 // the character moves, but also during emote transitions and settling.
                 // A bare nonzero value is noise; only paired with real displacement it
                 // catches movement below the cancel tolerance or walk-away-and-return.
+                // Mode-family emotes (sit, groundsit, doze) additionally relocate the
+                // object while their transition animation runs - sitting down scoots,
+                // lying down snaps - so for them only real displacement can cancel.
                 var moveBytes = *(ulong*)((byte*)character + 0x600);
-                if (dist > MovementCancelTolerance || (moveBytes != 0 && dist > MovementNoiseTolerance))
+                if (dist > MovementCancelTolerance
+                    || (!IsPersistentModeEmote(kvp.Value.EmoteId) && moveBytes != 0 && dist > MovementNoiseTolerance))
                 {
                     kvp.Value.MovementCancelled = true;
                     _logger.LogInformation(
@@ -676,6 +699,64 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
             or EmoteController.PoseType.AvalancheGatlingGun;
     }
 
+    // Emotes belonging to an EmoteMode family (sit, groundsit, doze, pose stances)
+    // run a transition animation into a persistent position mode. Row 0 of the
+    // EmoteMode sheet is "no mode" - regular one-shot/looping emotes.
+    private bool IsPersistentModeEmote(uint emoteId)
+    {
+        if (_persistentModeEmoteCache.TryGetValue(emoteId, out var cached)) return cached;
+        var result = false;
+        try
+        {
+            var row = _gameData.GetExcelSheet<Lumina.Excel.Sheets.Emote>()?.GetRowOrDefault(emoteId);
+            result = row.HasValue && row.Value.EmoteMode.RowId != 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "PairNativeEmoteRetriggerService: emote mode lookup failed for {emoteId}", emoteId);
+        }
+        _persistentModeEmoteCache[emoteId] = result;
+        return result;
+    }
+
+    private unsafe void EvaluatePostReplayChecks(DateTime now)
+    {
+        if (_postReplayChecks.Count == 0) return;
+        for (var i = _postReplayChecks.Count - 1; i >= 0; i--)
+        {
+            var check = _postReplayChecks[i];
+            if (now < check.DueUtc) continue;
+            _postReplayChecks.RemoveAt(i);
+            try
+            {
+                var pair = _pairManager.GetPairByUID(check.Uid);
+                if (pair == null || !pair.IsVisible) continue;
+                var address = ResolveLivePairCharacterAddress(pair);
+                if (address == nint.Zero) continue;
+                var character = (NativeCharacter*)address;
+                var liveEmote = (uint)character->EmoteController.EmoteId;
+                var modeDiverged = character->Mode != check.ExpectedMode || character->ModeParam != check.ExpectedModeParam;
+                var emoteDiverged = liveEmote != 0 && liveEmote != check.ReplayedEmoteId;
+                if (modeDiverged || emoteDiverged)
+                {
+                    _logger.LogInformation(
+                        "Post-replay pose check for {uid}: pose diverged after re-trigger (armed={armed} replayed={replayed} liveEmote={live} mode={mode}/{modeParam} expected={expectedMode}/{expectedModeParam})",
+                        check.Uid, check.ArmedEmoteId, check.ReplayedEmoteId, liveEmote,
+                        character->Mode, character->ModeParam, check.ExpectedMode, check.ExpectedModeParam);
+                }
+                else
+                {
+                    _logger.LogDebug("Post-replay pose check for {uid}: pose held (emote={emote} mode={mode}/{modeParam})",
+                        check.Uid, liveEmote, character->Mode, character->ModeParam);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "PairNativeEmoteRetriggerService: post-replay verification failed");
+            }
+        }
+    }
+
     private unsafe ReplayOutcome InvokePlayEmoteGuarded(EmoteController* controller, uint emoteId, string path, string context)
     {
         // Never pass a null options pointer: the native function is only ever exercised
@@ -772,15 +853,36 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
     {
         if (_disposed || address == nint.Zero) return ReplayOutcome.Skipped;
 
-        if (!ValidateReplayTarget(address, pending.EmoteId, out var validationReason))
-        {
-            _logger.LogInformation("Emote retrigger skipped: {reason} (emote {emoteId}, address {addr:X})", validationReason, pending.EmoteId, address);
-            return ReplayOutcome.Skipped;
-        }
-
         var character = (NativeCharacter*)address;
         var controller = &character->EmoteController;
         var poseSettled = IsPoseSettled(controller, character);
+
+        // Mode-family emotes (sit, groundsit, doze) resolve the requested base id to a
+        // concrete pose variant stored in EmoteId (doze 88 -> l_pose01 100, groundsit
+        // 52 -> pose02 92). Replaying the base id re-runs that resolution and can land
+        // on a different pose variant than the sender's replicated state - replay the
+        // resolved row instead so the already-correct pose only restarts its loop.
+        // A differing live emote on an unsettled character means the armed emote was
+        // superseded by another one - replaying it would resurrect a dead emote.
+        var liveEmoteId = (uint)controller->EmoteId;
+        var replayEmoteId = pending.EmoteId;
+        if (liveEmoteId != 0 && liveEmoteId != pending.EmoteId)
+        {
+            if (!poseSettled)
+            {
+                _logger.LogInformation(
+                    "Emote {emoteId} for {uid} was superseded by live emote {liveEmote} before the replay fired - skipping replay",
+                    pending.EmoteId, uid, liveEmoteId);
+                return ReplayOutcome.Skipped;
+            }
+            replayEmoteId = liveEmoteId;
+        }
+
+        if (!ValidateReplayTarget(address, replayEmoteId, out var validationReason))
+        {
+            _logger.LogInformation("Emote retrigger skipped: {reason} (emote {emoteId}, address {addr:X})", validationReason, replayEmoteId, address);
+            return ReplayOutcome.Skipped;
+        }
 
         if (pending.MovementCancelled)
         {
@@ -805,8 +907,8 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         var dz = current.Z - baseline.Z;
         var horizontalDistance = MathF.Sqrt(dx * dx + dz * dz);
         _logger.LogInformation(
-            "Replay evaluation for emote {emoteId}: armPos=({ax:F2},{ay:F2},{az:F2}) curPos=({cx:F2},{cy:F2},{cz:F2}) dist={dist:F2} emoteId={ctrlEmote} stance={stance} poseType={pose} poseState={poseState} mode={mode} modeParam={modeParam} poseSettled={poseSettled} optionsPresent={optionsPresent} optionFlags={optionFlags:X2} optionDisableSitDown={optionDisableSitDown} optionLayout={optionLayout}",
-            pending.EmoteId,
+            "Replay evaluation for emote {emoteId}: replayId={replayId} armPos=({ax:F2},{ay:F2},{az:F2}) curPos=({cx:F2},{cy:F2},{cz:F2}) dist={dist:F2} emoteId={ctrlEmote} stance={stance} poseType={pose} poseState={poseState} mode={mode} modeParam={modeParam} poseSettled={poseSettled} optionsPresent={optionsPresent} optionFlags={optionFlags:X2} optionDisableSitDown={optionDisableSitDown} optionLayout={optionLayout}",
+            pending.EmoteId, replayEmoteId,
             baseline.X, baseline.Y, baseline.Z,
             current.X, current.Y, current.Z,
             horizontalDistance,
@@ -828,9 +930,15 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
         // existed. Restarting the still-playing emote is exactly what refires them.
         // (No data change after the emote start = no fire = no redundant restart.)
 
+        // Replicated pose state the replay must not disturb: replaying a mode-family
+        // emote should only restart its timeline loop. Any mode/modeParam change our
+        // call produces is a side effect of re-resolution, not replicated state.
+        var preMode = character->Mode;
+        var preModeParam = character->ModeParam;
+
         try
         {
-            File.WriteAllText(ReplaySentinelPath, $"retrigger:{pending.EmoteId}:addr={address:X}");
+            File.WriteAllText(ReplaySentinelPath, $"retrigger:{replayEmoteId}:addr={address:X}");
         }
         catch (Exception ex)
         {
@@ -848,6 +956,7 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
             // transitional animation. Replaying that transition on a character already
             // settled in the pose produces a visible stand-up/re-pose glitch - the
             // sit-down/init animation is disabled so the pose loop restarts in place.
+            ReplayOutcome outcome;
             if (pending.HadOptions && pending.OptionsCopy != null)
             {
                 var option = new EmoteController.PlayEmoteOption();
@@ -859,16 +968,42 @@ public sealed class PairNativeEmoteRetriggerService : DisposableMediatorSubscrib
                 option.Flags = 0;
                 option.DisableSitDownAnimation = poseSettled;
                 option.DisableLogMessage = true;
-                return controller->PlayEmote(pending.EmoteId, &option) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
+                outcome = controller->PlayEmote(replayEmoteId, &option) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
+            }
+            else
+            {
+                // Never pass a null options pointer - see InvokePlayEmoteGuarded.
+                var fallbackOption = new EmoteController.PlayEmoteOption
+                {
+                    DisableLogMessage = true,
+                    DisableSitDownAnimation = poseSettled,
+                };
+                outcome = controller->PlayEmote(replayEmoteId, &fallbackOption) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
             }
 
-            // Never pass a null options pointer - see InvokePlayEmoteGuarded.
-            var fallbackOption = new EmoteController.PlayEmoteOption
+            if (outcome == ReplayOutcome.Played && poseSettled)
             {
-                DisableLogMessage = true,
-                DisableSitDownAnimation = poseSettled,
-            };
-            return controller->PlayEmote(pending.EmoteId, &fallbackOption) ? ReplayOutcome.Played : ReplayOutcome.Rejected;
+                // A same-tick mode/modeParam change can only come from our replay call -
+                // re-pin the replicated pose state. Late shifts are caught by the
+                // delayed post-replay verification.
+                if (character->Mode != preMode || character->ModeParam != preModeParam)
+                {
+                    _logger.LogInformation(
+                        "Emote replay perturbed pose state for {uid} (mode {mode}/{modeParam} -> back to {preMode}/{preModeParam}) - re-pinning replicated pose",
+                        uid, character->Mode, character->ModeParam, preMode, preModeParam);
+                    character->SetMode(preMode, preModeParam);
+                }
+                _postReplayChecks.Add(new PostReplayCheck
+                {
+                    Uid = uid,
+                    DueUtc = DateTime.UtcNow + PostReplayVerifyDelay,
+                    ArmedEmoteId = pending.EmoteId,
+                    ReplayedEmoteId = replayEmoteId,
+                    ExpectedMode = preMode,
+                    ExpectedModeParam = preModeParam,
+                });
+            }
+            return outcome;
         }
         finally
         {
