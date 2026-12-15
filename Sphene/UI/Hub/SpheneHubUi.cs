@@ -4279,7 +4279,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 var split = SpheneBrandIcons.PatreonPerksSplit(splitW, frameH);
                 if (split.patreon)
                 {
-                    Util.OpenLink("https://www.patreon.com/SpheneDev");
+                    Util.OpenLink("https://www.patreon.com/Sphene");
                 }
                 if (split.perks)
                 {

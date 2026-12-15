@@ -2786,7 +2786,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     "supporter_patreon", width: patreonW,
                     tooltip: "Pledge on Patreon - unlocks supporter perks once your Discord is linked"))
             {
-                Util.OpenLink("https://www.patreon.com/SpheneDev");
+                Util.OpenLink("https://www.patreon.com/Sphene");
             }
             ImGui.SameLine(0f, btnGap);
             if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Kofi,

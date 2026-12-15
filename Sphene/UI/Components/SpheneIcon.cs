@@ -306,7 +306,7 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         SpheneUI.Layout.Separator();
         LinkChips.Chip("Discord", "https://discord.gg/GbnwsP2XsF", "discord", accent, 1);
         ImGui.SameLine();
-        LinkChips.Chip("Patreon", "https://www.patreon.com/SpheneDev", "patreon",
+        LinkChips.Chip("Patreon", "https://www.patreon.com/Sphene", "patreon",
             SpheneBrandIcons.GetBrandColor(SpheneBrandIcons.Brand.Patreon), 2);
         ImGui.SameLine();
         LinkChips.Chip("Ko-fi", "https://ko-fi.com/sphene", "kofi",

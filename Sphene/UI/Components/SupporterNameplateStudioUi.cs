@@ -229,7 +229,7 @@ public sealed class SupporterNameplateStudioUi
                     tooltip: "Pledge on Patreon - unlocks supporter perks once your Discord is linked",
                     height: 34f * SpheneUI.Scale))
             {
-                Util.OpenLink("https://www.patreon.com/SpheneDev");
+                Util.OpenLink("https://www.patreon.com/Sphene");
             }
             ImGui.SameLine(0f, unlockGap);
             if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Kofi,
@@ -530,7 +530,7 @@ public sealed class SupporterNameplateStudioUi
             {
                 if (supporter) openStudio();
                 else if (trialOpen) StartRowTrial();
-                else Util.OpenLink("https://www.patreon.com/SpheneDev");
+                else Util.OpenLink("https://www.patreon.com/Sphene");
             }
             SpheneUI.Text.Muted("Hover the row · this is exactly how your entry renders for viewers.");
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
@@ -941,7 +941,7 @@ public sealed class SupporterNameplateStudioUi
                 var bHover = ImGui.IsMouseHoveringRect(bMin, bMin + bSize);
                 if (bHover && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
                 {
-                    Util.OpenLink("https://www.patreon.com/SpheneDev");
+                    Util.OpenLink("https://www.patreon.com/Sphene");
                 }
                 var bf = SpheneUI.ColorUtils.LerpColor(patreonCol, Vector4.One,
                     bHover ? 0.18f : 0f);
@@ -1093,7 +1093,7 @@ public sealed class SupporterNameplateStudioUi
                     SpheneBrandIcons.GetBrandColor(SpheneBrandIcons.Brand.Patreon),
                     true,
                     "Support Sphene on Patreon to equip supporter perks.",
-                    () => Util.OpenLink("https://www.patreon.com/SpheneDev"), Solid: true));
+                    () => Util.OpenLink("https://www.patreon.com/Sphene"), Solid: true));
         }
     }
 
