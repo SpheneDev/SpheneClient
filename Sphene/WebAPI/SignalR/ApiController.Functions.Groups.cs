@@ -487,6 +487,14 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<SyncshellGalleryImageDto?>(nameof(GroupSubmitCommunityGalleryImage), dto).ConfigureAwait(false);
     }
 
+    /// <summary>Single canonical gallery row - used by the image viewer to
+    /// replace compact feed thumbnails with their full-resolution payload.</summary>
+    public async Task<SyncshellGalleryImageDto?> GroupGetCommunityGalleryImage(SyncshellGalleryImageRequestDto dto)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<SyncshellGalleryImageDto?>(nameof(GroupGetCommunityGalleryImage), dto).ConfigureAwait(false);
+    }
+
     public async Task<bool> GroupDecideCommunityGalleryImage(CommunityReviewDecisionDto dto)
     {
         CheckConnection();

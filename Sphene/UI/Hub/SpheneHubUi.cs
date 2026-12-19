@@ -9008,7 +9008,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     /// <summary>Opens a feed row's thumbnail in the image-viewer popout.
     /// The gallery DTO is synthesized from the row's media hash/base64 -
-    /// deep-link ids keep captions honest but never navigate the page.</summary>
+    /// deep-link ids keep captions honest but never navigate the page. Photo
+    /// rows resolve their canonical gallery payload after opening because
+    /// feed thumbnails can be compact previews without a media hash.</summary>
     private void OpenFeedItemPhoto(SyncshellCommunityFeedItemDto item)
     {
         var img = new SyncshellGalleryImageDto(item.ItemId ?? item.Id,
@@ -9018,7 +9020,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ImageMediaHash: item.FullMediaHash ?? item.ThumbnailMediaHash);
         Mediator.Publish(new OpenSyncshellImageViewerMessage(
             new List<SyncshellGalleryImageDto> { img }, 0,
-            item.GroupGID ?? string.Empty, item.Title));
+            item.GroupGID ?? string.Empty, item.Title,
+            ResolveFullImages: item.Kind == SyncshellFeedItemKind.Photo));
     }
 
     /// <summary>One-click Like toggle from a feed row's engagement strip.

@@ -3,9 +3,9 @@
   <PropertyGroup>
     <Authors></Authors>
     <Company></Company>
-    <Version>1.1.16.3089</Version>
-    <AssemblyVersion>1.1.16.3089</AssemblyVersion>
-    <FileVersion>1.1.16.3089</FileVersion>
+    <Version>1.1.16.3100</Version>
+    <AssemblyVersion>1.1.16.3100</AssemblyVersion>
+    <FileVersion>1.1.16.3100</FileVersion>
     <Description>Through the power of Living Memory, this plugin harmonizes your Penumbra modifications and Glamourer configurations across all connected souls, ensuring endless synchronization in your shared digital realm.</Description>
     <Copyright></Copyright>
     <PackageProjectUrl>https://github.com/SpheneDev/client</PackageProjectUrl>
@@ -53,6 +53,8 @@
          DevBridge contract sources. Defaults to a sibling checkout next to
          this repository; override with /p:SpheneWorkbenchRoot=<path>. -->
     <SpheneWorkbenchRoot Condition="'$(SpheneWorkbenchRoot)' == ''">$(MSBuildProjectDirectory)/../../SpheneWorkbench</SpheneWorkbenchRoot>
+    <SpheneShrinkURoot Condition="'$(SpheneShrinkURoot)' == '' And Exists('$(MSBuildProjectDirectory)/../../ShrinkU/ShrinkU.csproj')">$(MSBuildProjectDirectory)/../../ShrinkU</SpheneShrinkURoot>
+    <SpheneShrinkURoot Condition="'$(SpheneShrinkURoot)' == '' And Exists('$(MSBuildProjectDirectory)/../ShrinkU/ShrinkU.csproj')">$(MSBuildProjectDirectory)/../ShrinkU</SpheneShrinkURoot>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(SpheneDevBridgeEnabled)' == 'true'">
@@ -81,14 +83,21 @@
     <Compile Include="$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/ProductionBackdropSampler.cs" Link="Development/DevBridge/ProductionBackdropSampler.cs" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(SpheneShrinkURoot)' != ''">
+    <Compile Include="$(SpheneShrinkURoot)/**/*.cs" />
+    <Compile Remove="$(SpheneShrinkURoot)/bin/**/*.cs" />
+    <Compile Remove="$(SpheneShrinkURoot)/obj/**/*.cs" />
+    <Compile Remove="$(SpheneShrinkURoot)/Plugin.cs" />
+  </ItemGroup>
+
   <!-- Debug configuration with build timestamp -->
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
     <BuildDate>$([System.DateTime]::Now.ToString("ddMM"))</BuildDate>
     <BuildTime>$([System.DateTime]::Now.ToString("HHMM"))</BuildTime>
     <BuildTimestamp>$([System.DateTime]::Now.ToString("dd-MM-yy HH:mm:ss"))</BuildTimestamp>
-    <Version>1.1.16.3089</Version>
-    <AssemblyVersion>1.1.16.3089</AssemblyVersion>
-    <FileVersion>1.1.16.3089</FileVersion>
+    <Version>1.1.16.3100</Version>
+    <AssemblyVersion>1.1.16.3100</AssemblyVersion>
+    <FileVersion>1.1.16.3100</FileVersion>
     <DefineConstants>$(DefineConstants);BUILD_TIMESTAMP</DefineConstants>
   </PropertyGroup>
   
@@ -145,6 +154,7 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.*" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" Version="10.0.*" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.*" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.20" />
     <PackageReference Include="Glamourer.Api" Version="2.8.2" />
     <PackageReference Include="Markdig" Version="1.4.2" />
     <PackageReference Include="NReco.Logging.File" Version="1.2.2" />
@@ -161,6 +171,7 @@
 
   <ItemGroup>
     <AdditionalFiles Include="BannedSymbols.txt" />
+    <AdditionalFiles Include="$(SpheneShrinkURoot)/.editorconfig" Condition="'$(SpheneShrinkURoot)' != ''" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -173,10 +184,6 @@
     <ProjectReference Include="../../SpheneAPI/SpheneAPI/Sphene.API.csproj" Condition="Exists('../../SpheneAPI/SpheneAPI/Sphene.API.csproj')" />
     <!-- GitHub Actions - SpheneAPI is checked out to SpheneClient/SpheneAPI -->
     <ProjectReference Include="../SpheneAPI/SpheneAPI/Sphene.API.csproj" Condition="!Exists('../../SpheneAPI/SpheneAPI/Sphene.API.csproj') And Exists('../SpheneAPI/SpheneAPI/Sphene.API.csproj')" />
-    <!-- ShrinkU integration - reference local ShrinkU project -->
-    <ProjectReference Include="../../ShrinkU/ShrinkU.csproj" Condition="Exists('../../ShrinkU/ShrinkU.csproj')" />
-    <!-- GitHub Actions - ShrinkU is checked out to SpheneClient/ShrinkU -->
-    <ProjectReference Include="../ShrinkU/ShrinkU.csproj" Condition="!Exists('../../ShrinkU/ShrinkU.csproj') And Exists('../ShrinkU/ShrinkU.csproj')" />
   </ItemGroup>
 
   <ItemGroup>
@@ -233,6 +240,11 @@
   <Target Name="VerifySpheneWorkbenchContracts" BeforeTargets="PrepareForBuild"
           Condition="'$(SpheneDevBridgeEnabled)' == 'true' And (!Exists('$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared/DevBridgeIpcContracts.cs') Or !Exists('$(SpheneWorkbenchRoot)/SpheneClient.DevBridge/DevBridgeIpcService.cs'))">
     <Error Text="Sphene DevBridge sources/shared contracts not found at '$(SpheneWorkbenchRoot)/Sphene.DevBridge.Shared'. Clone the private SpheneWorkbench repository next to SpheneClient or pass /p:SpheneWorkbenchRoot=&lt;path-to-SpheneWorkbench&gt;." />
+  </Target>
+
+  <Target Name="VerifyShrinkUIntegrationSources" BeforeTargets="PrepareForBuild"
+          Condition="'$(SpheneShrinkURoot)' == '' Or !Exists('$(SpheneShrinkURoot)/Services/PenumbraIpc.cs')">
+    <Error Text="ShrinkU integration sources not found. Checkout ShrinkU next to this repository or pass /p:SpheneShrinkURoot=&lt;path-to-ShrinkU&gt;." />
   </Target>
 
   <!-- Presentation Coverage Guard: source-aware inventory/contract/provider

@@ -21,9 +21,15 @@ namespace Sphene.UI.Syncshell;
 public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
 {
     private readonly ApiController _apiController;
+    private readonly HashSet<long> _fullResolutionRequested = [];
+    private readonly System.Threading.Lock _fullResolutionLock = new();
     private List<SyncshellGalleryImageDto> _images = [];
     private int _index;
     private string _gid = string.Empty;
+    private bool _resolveFullImages;
+    private int _openSerial;
+    private bool _fullResolutionPending;
+    private FullImageResolution? _completedFullImageResolution;
     private bool _gripHeld;
     private float _gripAnim;
 
@@ -44,9 +50,17 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
         {
             _logger.LogDebug("[CommUi] viewer open gid={Gid} count={Count} (popout)",
                 msg.GroupGid, msg.Images.Count);
+            lock (_fullResolutionLock)
+            {
+                _openSerial++;
+                _fullResolutionPending = false;
+                _completedFullImageResolution = null;
+                _fullResolutionRequested.Clear();
+            }
             _images = msg.Images;
             _index = msg.StartIndex;
             _gid = msg.GroupGid;
+            _resolveFullImages = msg.ResolveFullImages;
             WindowName = $"{msg.Title ?? $"{msg.GroupGid} · Gallery"}###SyncshellImageViewer";
             IsOpen = true;
             BringToFront();
@@ -88,6 +102,7 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
         // top-right zone the "?" help dock occupies, and first-submitted-wins
         // makes those hits ambiguous. The window title already names the
         // gallery; the help text adds nothing inside a dedicated viewer.
+        ApplyCompletedFullImageResolution();
         if (_images.Count == 0)
         {
             SpheneUI.Layout.EmptyState(FontAwesomeIcon.Images, "No photos",
@@ -95,6 +110,7 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
             return;
         }
 
+        EnsureFullImageResolution(_index);
         var keepOpen = SyncshellImageViewer.Draw(_images, _index, "viewer-popout:",
             _gid, closeOnBackdrop: false,
             setIndex: i => _index = i,
@@ -115,6 +131,129 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
         // shows nothing.
         SpheneUI.Chrome.GripCorner(ImGui.GetWindowPos() + ImGui.GetWindowSize(),
             _gripHeld, _gripAnim, out _gripHeld, out _gripAnim);
+    }
+
+    /// <summary>
+    /// Starts the one-shot full-resolution lookup for the visible community
+    /// photo. The feed intentionally ships compact thumbnails; applying the
+    /// result happens in Draw so no window state is mutated off-thread.
+    /// </summary>
+    private void EnsureFullImageResolution(int index)
+    {
+        if (!_resolveFullImages)
+        {
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_gid)
+            || _gid.StartsWith("own:", StringComparison.Ordinal)
+            || _gid.StartsWith("friend:", StringComparison.Ordinal))
+        {
+            return;
+        }
+        if (index < 0 || index >= _images.Count)
+        {
+            return;
+        }
+
+        var current = _images[index];
+        if (!string.IsNullOrEmpty(current.ImageMediaHash))
+        {
+            // Hash-backed media already resolves through the content-addressed
+            // file cache; only legacy base64 rows need the hub-side original.
+            return;
+        }
+
+        var imageId = current.Id;
+        if (imageId <= 0)
+        {
+            return;
+        }
+
+        int serial;
+        lock (_fullResolutionLock)
+        {
+            if (_fullResolutionPending || !_fullResolutionRequested.Add(imageId))
+            {
+                return;
+            }
+            _fullResolutionPending = true;
+            serial = _openSerial;
+        }
+        _ = ResolveFullImageAsync(serial, _gid, imageId);
+    }
+
+    private async Task ResolveFullImageAsync(int serial, string gid, long imageId)
+    {
+        FullImageResolution resolution;
+        try
+        {
+            var image = await _apiController.GroupGetCommunityGalleryImage(
+                new SyncshellGalleryImageRequestDto(new GroupData(gid), imageId))
+                .ConfigureAwait(false);
+            resolution = new FullImageResolution(serial, gid, imageId, image, null);
+        }
+        catch (Exception ex)
+        {
+            resolution = new FullImageResolution(serial, gid, imageId, null, ex);
+        }
+
+        lock (_fullResolutionLock)
+        {
+            if (serial == _openSerial)
+            {
+                _completedFullImageResolution = resolution;
+            }
+        }
+    }
+
+    private void ApplyCompletedFullImageResolution()
+    {
+        FullImageResolution? resolution;
+        int currentSerial;
+        lock (_fullResolutionLock)
+        {
+            resolution = _completedFullImageResolution;
+            currentSerial = _openSerial;
+            _completedFullImageResolution = null;
+            if (resolution != null)
+            {
+                _fullResolutionPending = false;
+            }
+        }
+        if (resolution == null || resolution.Serial != currentSerial)
+        {
+            return;
+        }
+        if (resolution.Error != null)
+        {
+            _logger.LogDebug(resolution.Error,
+                "Popout full image resolve failed gid={Gid} image={ImageId}",
+                resolution.Gid, resolution.ImageId);
+            return;
+        }
+        if (resolution.Image == null)
+        {
+            _logger.LogDebug("Popout full image unavailable gid={Gid} image={ImageId}",
+                resolution.Gid, resolution.ImageId);
+            return;
+        }
+
+        var index = _images.FindIndex(i => i.Id == resolution.ImageId);
+        if (index < 0)
+        {
+            return;
+        }
+
+        var current = _images[index];
+        var upgraded = new List<SyncshellGalleryImageDto>(_images);
+        upgraded[index] = resolution.Image with
+        {
+            LikedByMe = current.LikedByMe,
+            LikeCount = current.LikeCount
+        };
+        _images = upgraded;
+        _logger.LogDebug("[CommUi] viewer full image resolved gid={Gid} image={ImageId}",
+            resolution.Gid, resolution.ImageId);
     }
 
     /// <summary>
@@ -172,4 +311,7 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
             _logger.LogDebug(ex, "Popout photo like toggle failed");
         }
     }
+
+    private sealed record FullImageResolution(int Serial, string Gid, long ImageId,
+        SyncshellGalleryImageDto? Image, Exception? Error);
 }

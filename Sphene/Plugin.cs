@@ -213,7 +213,28 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 catch (Exception ex) { logger.LogDebug(ex, "Failed to initialize ShrinkU configuration integration"); }
                 return cfgSvc;
             });
-            collection.AddSingleton<ShrinkU.Services.PenumbraIpc>(s => new ShrinkU.Services.PenumbraIpc(_pluginInterface, s.GetRequiredService<Microsoft.Extensions.Logging.ILogger>()));
+            collection.AddSingleton<ShrinkU.Services.PenumbraIpc>(s =>
+            {
+                var logger = s.GetRequiredService<Microsoft.Extensions.Logging.ILogger>();
+                var ipc = new ShrinkU.Services.PenumbraIpc(_pluginInterface, logger);
+                try
+                {
+                    var configure = ipc.GetType().GetMethod("ConfigureGameInterop");
+                    if (configure == null)
+                    {
+                        logger.LogWarning("Integrated ShrinkU assembly does not expose game-ready scan configuration; a full game restart may be required to unload the stale assembly");
+                    }
+                    else
+                    {
+                        configure.Invoke(ipc, new object[] { _framework, _clientState, _objectTable, _condition });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to configure ShrinkU game interop");
+                }
+                return ipc;
+            });
             collection.AddSingleton<ShrinkU.Services.DebugTraceService>(s => new ShrinkU.Services.DebugTraceService(1000));
             collection.AddSingleton<ShrinkU.Services.ModStateService>(s => new ShrinkU.Services.ModStateService(
                 s.GetRequiredService<Microsoft.Extensions.Logging.ILogger>(),

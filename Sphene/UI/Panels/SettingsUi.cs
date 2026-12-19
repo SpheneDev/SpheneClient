@@ -3107,7 +3107,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
     {
         try
         {
-            var asm = typeof(ShrinkU.Plugin).Assembly;
+            var asm = typeof(ShrinkU.Services.PenumbraIpc).Assembly;
             var v = asm?.GetName()?.Version;
             return v?.ToString() ?? "unknown";
         }

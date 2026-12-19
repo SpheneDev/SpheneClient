@@ -94,7 +94,7 @@ public record DownloadFinishedMessage(GameObjectHandler DownloadId) : MessageBas
 public record OpenEventLogMessage : MessageBase;
 public record UiToggleMessage(Type UiType) : MessageBase;
 public record QueryWindowOpenStateMessage(Type UiType, Action<bool> Respond) : SameThreadMessage;
-public record OpenSyncshellImageViewerMessage(List<SyncshellGalleryImageDto> Images, int StartIndex, string GroupGid, string? Title = null) : MessageBase;
+public record OpenSyncshellImageViewerMessage(List<SyncshellGalleryImageDto> Images, int StartIndex, string GroupGid, string? Title = null, bool ResolveFullImages = false) : MessageBase;
 
 /// <summary>What the photo studio is editing for - fixes crop aspect, hints and defaults.</summary>
 public enum PhotoStudioTarget
