@@ -1624,10 +1624,10 @@ renders live controls for visual checking.
   `UseSpheneChrome=false` - they draw no window chrome, but their *content*
   must still be fully facade-styled (`Popups.BeginStyled`, `Text.*`,
   `Controls.*`).
-- ShrinkU is a separate assembly (SpheneClient references it, not vice versa)
-  with its own styling layer - it cannot consume `SpheneUI` and is outside
-  this system's scope. Its windows render inside Sphene's `WindowSystem`
-  via `ShrinkUHostService`.
+- ShrinkU sources are compiled directly into the client assembly for deployment,
+  but remain a separate source layer with their own styling - they must not
+  consume `SpheneUI` and are outside this system's scope. ShrinkU windows render
+  inside Sphene's `WindowSystem` via `ShrinkUHostService`.
 - Raw `ImGui` primitives stay allowed where a facade call would be wrong:
   `ImGui.Separator()` inside tooltips, native context menus and `ImGui.Columns`
   headers; `MenuItem`/`BeginCombo` popups with custom item content; low-level

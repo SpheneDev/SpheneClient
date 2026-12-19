@@ -507,7 +507,7 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         _redrawManager.NotifyGameObjectRedrawn(objectAddress, objectTableIndex);
         if (!wasRequested)
         {
-            _spheneMediator.Publish(new PenumbraRedrawMessage(objectAddress, objectTableIndex, WasRequested: false));
+            _spheneMediator.PublishIfSubscribers(new PenumbraRedrawMessage(objectAddress, objectTableIndex, WasRequested: false));
         }
     }
 
@@ -520,7 +520,7 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         if (arg1.EndsWith(".scd", StringComparison.OrdinalIgnoreCase)
             || string.Compare(arg1, arg2, ignoreCase: true, System.Globalization.CultureInfo.InvariantCulture) != 0)
         {
-            _spheneMediator.Publish(new PenumbraResourceLoadMessage(ptr, arg1, arg2));
+            _spheneMediator.PublishIfSubscribers(new PenumbraResourceLoadMessage(ptr, arg1, arg2));
         }
     }
 

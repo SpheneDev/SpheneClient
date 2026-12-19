@@ -17,6 +17,7 @@ public sealed class SpheneMediator : IHostedService
     private readonly PerformanceCollectorService _performanceCollector;
     private readonly SpheneConfigService _SpheneConfigService;
     private readonly ConcurrentDictionary<Type, HashSet<SubscriberAction>> _subscriberDict = [];
+    private readonly UnsubscribedMessageDiagnostics _unsubscribedMessageDiagnostics = new();
     private bool _processQueue = false;
     private readonly ConcurrentDictionary<Type, MethodInfo?> _genericExecuteMethods = new();
     public SpheneMediator(ILogger<SpheneMediator> logger, PerformanceCollectorService performanceCollector, SpheneConfigService SpheneConfigService)
@@ -96,6 +97,33 @@ public sealed class SpheneMediator : IHostedService
         return Task.CompletedTask;
     }
 
+    public bool HasSubscribers<T>() where T : MessageBase
+    {
+        if (!_subscriberDict.TryGetValue(typeof(T), out var subscribers) || subscribers == null)
+            return false;
+
+        _addRemoveLock.Enter();
+        try
+        {
+            return subscribers.Count != 0;
+        }
+        finally
+        {
+            _addRemoveLock.Exit();
+        }
+    }
+
+    public void PublishIfSubscribers<T>(T message) where T : MessageBase
+    {
+        if (!HasSubscribers<T>())
+        {
+            ReportUnsubscribedMessage(message.GetType());
+            return;
+        }
+
+        Publish(message);
+    }
+
     public void Subscribe<T>(IMediatorSubscriber subscriber, Action<T> action) where T : MessageBase
     {
         _addRemoveLock.Enter();
@@ -109,6 +137,7 @@ public sealed class SpheneMediator : IHostedService
             }
             var subscriberAction = new SubscriberAction(subscriber, action);
             _subscriberDict[typeof(T)].Add(subscriberAction);
+            _unsubscribedMessageDiagnostics.Reset(typeof(T));
         }
         finally
         {
@@ -154,21 +183,24 @@ public sealed class SpheneMediator : IHostedService
 
     private void ExecuteMessage(MessageBase message)
     {
-        if (!_subscriberDict.TryGetValue(message.GetType(), out HashSet<SubscriberAction>? subscribers) || subscribers == null || !subscribers.Any()) 
+        List<SubscriberAction> subscribersCopy = [];
+        if (_subscriberDict.TryGetValue(message.GetType(), out HashSet<SubscriberAction>? subscribers) && subscribers != null)
         {
-            _logger.LogDebug("No subscribers found for message type {messageType}", message.GetType().Name);
-            return;
+            _addRemoveLock.Enter();
+            try
+            {
+                subscribersCopy = subscribers.Where(s => s.Subscriber != null).OrderBy(k => k.Subscriber is IHighPriorityMediatorSubscriber ? 0 : 1).ToList();
+            }
+            finally
+            {
+                _addRemoveLock.Exit();
+            }
         }
 
-        List<SubscriberAction> subscribersCopy = [];
-        _addRemoveLock.Enter();
-        try
+        if (subscribersCopy.Count == 0)
         {
-            subscribersCopy = subscribers?.Where(s => s.Subscriber != null).OrderBy(k => k.Subscriber is IHighPriorityMediatorSubscriber ? 0 : 1).ToList() ?? [];
-        }
-        finally
-        {
-            _addRemoveLock.Exit();
+            ReportUnsubscribedMessage(message.GetType());
+            return;
         }
 
 #pragma warning disable S3011 // Reflection should not be used to increase accessibility of classes, methods, or fields
@@ -182,6 +214,15 @@ public sealed class SpheneMediator : IHostedService
 
         methodInfo!.Invoke(this, [subscribersCopy, message]);
 #pragma warning restore S3011 // Reflection should not be used to increase accessibility of classes, methods, or fields
+    }
+
+    private void ReportUnsubscribedMessage(Type messageType)
+    {
+        if (_unsubscribedMessageDiagnostics.RecordDropped(messageType, DateTime.UtcNow) is { } diagnostic)
+        {
+            _logger.LogDebug("Dropped {count} {messageType} messages over {elapsedSeconds}s because no subscriber is active. Brief occurrences can be lifecycle-related; persistent repetition indicates a stale publisher or missing subscriber registration",
+                diagnostic.DroppedCount, diagnostic.MessageType.Name, diagnostic.Elapsed.TotalSeconds);
+        }
     }
 
     private void ExecuteReflected<T>(List<SubscriberAction> subscribers, T message) where T : MessageBase

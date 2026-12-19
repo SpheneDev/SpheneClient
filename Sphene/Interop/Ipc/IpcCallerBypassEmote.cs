@@ -41,13 +41,12 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
     private readonly ICallGateSubscriber<string, string?, object> _onLocalPlayerStateChangeImmediateV1;
     private readonly ICallGateSubscriber<object> _onReady;
     private readonly ICallGateSubscriber<object> _onDispose;
+    private readonly BypassEmoteIpcState _state = new();
     private string _lastApiDiagnostics = string.Empty;
-    private string _lastLiveIpcData = string.Empty;
-    private string _lastCacheIpcData = string.Empty;
     private string _lastImmediateData = string.Empty;
     private DateTime _lastImmediateTime = DateTime.MinValue;
     private bool _preferLocalPlayerStateEvents;
-    private bool _apiWasAvailable;
+    private bool _bypassEmoteHadSignal;
     private bool _modePromptShown;
 
     public IpcCallerBypassEmote(
@@ -96,71 +95,85 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         CheckAPI();
     }
 
-    public bool APIAvailable { get; private set; }
+    public bool APIAvailable => _state.ApiAvailable;
     public string? ApiVersionDetail { get; private set; }
-    public bool PluginDetected { get; private set; }
+    public bool PluginDetected => _state.PluginDetected;
 
     public void CheckAPI()
     {
-        var hasAnySignal = false;
-        var versionCompatible = true;
+        var versionSignal = false;
+        var versionCompatible = false;
         var versionText = "n/a";
+        var readySignal = false;
+        var isReady = false;
         var isReadyText = "n/a";
+        _preferLocalPlayerStateEvents = false;
 
-        try
+        if (_apiVersion.HasFunction)
         {
-            var version = _apiVersion.InvokeFunc();
-            hasAnySignal = true;
-            versionText = $"{version.Item1}.{version.Item2}";
-            ApiVersionDetail = versionText;
-            versionCompatible = version.Item1 > RequiredApiMajorVersion
-                                || (version.Item1 == RequiredApiMajorVersion && version.Item2 >= RequiredApiMinorVersion);
-            _preferLocalPlayerStateEvents = version.Item1 > LocalPlayerEventApiMajorVersion
-                                            || (version.Item1 == LocalPlayerEventApiMajorVersion && version.Item2 >= LocalPlayerEventApiMinorVersion);
-        }
-        catch (IpcNotReadyError)
-        {
-            // expected while BypassEmote is absent or still loading - the OnReady
-            // event refires this check; an unregistered gate is no signal, so
-            // absent plugins stay silent like every other optional plugin.
-            _preferLocalPlayerStateEvents = false;
-            versionCompatible = false;
-        }
-        catch (Exception ex)
-        {
-            // a gate that answers with an error means the plugin is present
-            _preferLocalPlayerStateEvents = false;
-            versionCompatible = false;
-            hasAnySignal = true;
-            _logger.LogDebug(ex, "BypassEmote.ApiVersion IPC gate is not available");
+            try
+            {
+                var version = _apiVersion.InvokeFunc();
+                versionSignal = true;
+                versionText = $"{version.Item1}.{version.Item2}";
+                ApiVersionDetail = versionText;
+                versionCompatible = version.Item1 > RequiredApiMajorVersion
+                                    || (version.Item1 == RequiredApiMajorVersion && version.Item2 >= RequiredApiMinorVersion);
+                _preferLocalPlayerStateEvents = version.Item1 > LocalPlayerEventApiMajorVersion
+                                                || (version.Item1 == LocalPlayerEventApiMajorVersion && version.Item2 >= LocalPlayerEventApiMinorVersion);
+            }
+            catch (Exception ex) when (IsExpectedUnavailableIpcError(ex))
+            {
+                versionCompatible = false;
+            }
+            catch (Exception ex)
+            {
+                versionSignal = true;
+                _logger.LogDebug(ex, "BypassEmote.ApiVersion IPC gate is not available");
+            }
         }
 
-        try
+        if (_isReady.HasFunction)
         {
-            isReadyText = _isReady.InvokeFunc().ToString();
-            hasAnySignal = true;
-        }
-        catch (IpcNotReadyError)
-        {
-            // unregistered gate while the plugin is absent - no signal, stay silent
-        }
-        catch (Exception ex)
-        {
-            hasAnySignal = true;
-            _logger.LogDebug(ex, "BypassEmote.IsReady IPC gate is not available");
+            try
+            {
+                isReady = _isReady.InvokeFunc();
+                readySignal = true;
+                isReadyText = isReady.ToString();
+            }
+            catch (Exception ex) when (IsExpectedUnavailableIpcError(ex))
+            {
+                isReady = false;
+            }
+            catch (Exception ex)
+            {
+                readySignal = true;
+                _logger.LogDebug(ex, "BypassEmote.IsReady IPC gate is not available");
+            }
         }
 
-        PluginDetected = hasAnySignal;
-        APIAvailable = hasAnySignal && versionCompatible;
-        var diagnostics = $"apiAvailable={APIAvailable};hasSignal={hasAnySignal};version={versionText};ready={isReadyText}";
+        if (!versionSignal)
+        {
+            ApiVersionDetail = null;
+        }
+
+        var becameAvailable = _state.UpdateApiState(versionSignal, versionCompatible, readySignal, isReady);
+        var shouldLogState = PluginDetected || _bypassEmoteHadSignal;
+        if (PluginDetected)
+        {
+            _bypassEmoteHadSignal = true;
+        }
+
+        var diagnostics = $"apiAvailable={APIAvailable};hasSignal={PluginDetected};version={versionText};ready={isReadyText}";
         if (!string.Equals(_lastApiDiagnostics, diagnostics, StringComparison.Ordinal))
         {
             _lastApiDiagnostics = diagnostics;
-            _logger.LogDebug("BypassEmote API state changed: {state}", diagnostics);
+            if (shouldLogState)
+            {
+                _logger.LogDebug("BypassEmote API state changed: {state}", diagnostics);
+            }
         }
 
-        var becameAvailable = APIAvailable && !_apiWasAvailable;
-        _apiWasAvailable = APIAvailable;
         if (becameAvailable)
         {
             EvaluateBypassMode();
@@ -269,15 +282,13 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
     {
         if (characterAddress == nint.Zero) return string.Empty;
 
-        if (IsIpcDataPayload(_lastCacheIpcData))
+        var cachedPayload = _state.GetCachedPayload();
+        if (!string.IsNullOrEmpty(cachedPayload))
         {
-            return _lastCacheIpcData;
+            return cachedPayload;
         }
 
-        if (IsIpcDataPayload(_lastLiveIpcData))
-        {
-            return _lastLiveIpcData;
-        }
+        if (!APIAvailable) return string.Empty;
 
         try
         {
@@ -303,7 +314,7 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
 
     public async Task SetStateForCharacterAsync(nint characterAddress, string data)
     {
-        if (characterAddress == nint.Zero) return;
+        if (characterAddress == nint.Zero || !APIAvailable) return;
 
         try
         {
@@ -339,166 +350,104 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
 
     private string TryGetState(nint characterAddress)
     {
+        var useV1 = _getStateForCharacterV1.HasFunction;
+        var gate = useV1 ? _getStateForCharacterV1 : _getStateForCharacter;
+        return TryInvokeStateGate(gate, characterAddress, useV1 ? "GetStateForCharacterV1" : "GetStateForCharacter");
+    }
+
+    private string TryInvokeStateGate(ICallGateSubscriber<nint, string> gate, nint characterAddress, string gateName)
+    {
+        if (!gate.HasFunction) return string.Empty;
+
         try
         {
-            PluginDetected = true;
-            return _getStateForCharacterV1.InvokeFunc(characterAddress);
-        }
-        catch (IpcNotReadyError ex)
-        {
-            PluginDetected = true;
-            _logger.LogDebug(ex, "BypassEmote.GetStateForCharacterV1 failed, trying unsuffixed");
-            try
-            {
-                PluginDetected = true;
-                return _getStateForCharacter.InvokeFunc(characterAddress);
-            }
-            catch (IpcNotReadyError v1Ex)
-            {
-                PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.GetStateForCharacter IPC gate is not available");
-                return string.Empty;
-            }
-            catch (Exception v1Ex)
-            {
-                _logger.LogWarning(v1Ex, "BypassEmote.GetStateForCharacterV1 failed");
-                return string.Empty;
-            }
+            return gate.InvokeFunc(characterAddress);
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "BypassEmote.GetStateForCharacter failed, trying V1");
-            try
+            if (!IsExpectedUnavailableIpcError(ex))
             {
-                PluginDetected = true;
-                return _getStateForCharacterV1.InvokeFunc(characterAddress);
+                _logger.LogDebug(ex, "BypassEmote.{gate} failed", gateName);
             }
-            catch (IpcNotReadyError v1Ex)
-            {
-                PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.GetStateForCharacterV1 IPC gate is not available");
-                return string.Empty;
-            }
-            catch (Exception v1Ex)
-            {
-                _logger.LogWarning(v1Ex, "BypassEmote.GetStateForCharacterV1 failed");
-                return string.Empty;
-            }
+
+            return string.Empty;
         }
     }
 
     private void TryInvokeSet(nint characterAddress, string data)
     {
-        if (IsIpcDataPayload(data))
+        if (BypassEmoteIpcState.IsIpcDataPayload(data))
         {
-            try
-            {
-                PluginDetected = true;
-                _setStateV1.InvokeAction(data, true);
-                return;
-            }
-            catch (IpcNotReadyError ex)
-            {
-                PluginDetected = true;
-                _logger.LogDebug(ex, "BypassEmote.SetStateV1 IPC gate is not available while applying IpcData payload");
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "BypassEmote.SetStateV1 failed while applying IpcData payload");
-                return;
-            }
+            TryInvokeSetPayload(data);
+            return;
         }
+
+        var useV1 = _setStateForCharacterV1.HasAction;
+        var gate = useV1 ? _setStateForCharacterV1 : _setStateForCharacter;
+        TryInvokeCharacterStateGate(gate, characterAddress, data, useV1 ? "SetStateForCharacterV1" : "SetStateForCharacter");
+    }
+
+    private void TryInvokeSetPayload(string data)
+    {
+        if (!_setStateV1.HasAction) return;
 
         try
         {
-            PluginDetected = true;
-            _setStateForCharacterV1.InvokeAction(characterAddress, data);
-        }
-        catch (IpcNotReadyError ex)
-        {
-            PluginDetected = true;
-            _logger.LogDebug(ex, "BypassEmote.SetStateForCharacterV1 failed, trying unsuffixed");
-            try
-            {
-                PluginDetected = true;
-                _setStateForCharacter.InvokeAction(characterAddress, data);
-            }
-            catch (IpcNotReadyError v1Ex)
-            {
-                PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.SetStateForCharacter IPC gate is not available");
-            }
-            catch (Exception v1Ex)
-            {
-                _logger.LogWarning(v1Ex, "BypassEmote.SetStateForCharacter failed");
-            }
+            _setStateV1.InvokeAction(data, true);
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "BypassEmote.SetStateForCharacterV1 failed, trying unsuffixed");
-            try
+            if (!IsExpectedUnavailableIpcError(ex))
             {
-                PluginDetected = true;
-                _setStateForCharacter.InvokeAction(characterAddress, data);
+                _logger.LogDebug(ex, "BypassEmote.SetStateV1 failed while applying IpcData payload");
             }
-            catch (IpcNotReadyError v1Ex)
+        }
+    }
+
+    private void TryInvokeCharacterStateGate(ICallGateSubscriber<nint, string, object> gate, nint characterAddress, string data, string gateName)
+    {
+        if (!gate.HasAction) return;
+
+        try
+        {
+            gate.InvokeAction(characterAddress, data);
+        }
+        catch (Exception ex)
+        {
+            if (!IsExpectedUnavailableIpcError(ex))
             {
-                PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.SetStateForCharacter IPC gate is not available");
-            }
-            catch (Exception v1Ex)
-            {
-                _logger.LogWarning(v1Ex, "BypassEmote.SetStateForCharacter failed");
+                _logger.LogDebug(ex, "BypassEmote.{gate} failed", gateName);
             }
         }
     }
 
     private void TryInvokeClear(nint characterAddress)
     {
+        var useV1 = _clearStateForCharacterV1.HasAction;
+        var gate = useV1 ? _clearStateForCharacterV1 : _clearStateForCharacter;
+        TryInvokeClearGate(gate, characterAddress, useV1 ? "ClearStateForCharacterV1" : "ClearStateForCharacter");
+    }
+
+    private void TryInvokeClearGate(ICallGateSubscriber<nint, object> gate, nint characterAddress, string gateName)
+    {
+        if (!gate.HasAction) return;
+
         try
         {
-            PluginDetected = true;
-            _clearStateForCharacterV1.InvokeAction(characterAddress);
-        }
-        catch (IpcNotReadyError ex)
-        {
-            PluginDetected = true;
-            _logger.LogDebug(ex, "BypassEmote.ClearStateForCharacterV1 failed, trying unsuffixed");
-            try
-            {
-                PluginDetected = true;
-                _clearStateForCharacter.InvokeAction(characterAddress);
-            }
-            catch (IpcNotReadyError v1Ex)
-            {
-                PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.ClearStateForCharacter IPC gate is not available");
-            }
-            catch (Exception v1Ex)
-            {
-                _logger.LogWarning(v1Ex, "BypassEmote.ClearStateForCharacterV1 failed");
-            }
+            gate.InvokeAction(characterAddress);
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "BypassEmote.ClearStateForCharacter failed, trying V1");
-            try
+            if (!IsExpectedUnavailableIpcError(ex))
             {
-                PluginDetected = true;
-                _clearStateForCharacterV1.InvokeAction(characterAddress);
-            }
-            catch (IpcNotReadyError v1Ex)
-            {
-                PluginDetected = true;
-                _logger.LogDebug(v1Ex, "BypassEmote.ClearStateForCharacterV1 IPC gate is not available");
-            }
-            catch (Exception v1Ex)
-            {
-                _logger.LogWarning(v1Ex, "BypassEmote.ClearStateForCharacterV1 failed");
+                _logger.LogDebug(ex, "BypassEmote.{gate} failed", gateName);
             }
         }
     }
+
+    private static bool IsExpectedUnavailableIpcError(Exception ex)
+        => ex is IpcNotReadyError or ObjectDisposedException
+           || ex.InnerException is ObjectDisposedException;
 
     private void OnStateChangeLegacy(string data)
     {
@@ -586,6 +535,10 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
     private void OnDispose()
     {
         ObservedBypassMode = null;
+        _state.MarkDisposed();
+        _preferLocalPlayerStateEvents = false;
+        _lastImmediateData = string.Empty;
+        _lastImmediateTime = DateTime.MinValue;
         _mediator.Publish(new BypassEmoteMessage(string.Empty));
     }
 
@@ -593,7 +546,7 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
     {
         var playerAddress = await _dalamudUtil.GetPlayerPointerAsync().ConfigureAwait(false);
         var state = await GetStateForCharacterAsync(playerAddress).ConfigureAwait(false);
-        if (IsIpcDataPayload(state))
+        if (BypassEmoteIpcState.IsIpcDataPayload(state))
         {
             PublishState(state);
         }
@@ -601,30 +554,7 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
 
     private void CacheIpcPayload(string liveData, string? cacheData)
     {
-        if (IsIpcDataPayload(liveData))
-        {
-            _lastLiveIpcData = liveData;
-        }
-
-        if (IsIpcDataPayload(cacheData))
-        {
-            _lastCacheIpcData = cacheData!;
-        }
-        else if (cacheData == null)
-        {
-            _lastCacheIpcData = string.Empty;
-        }
-    }
-
-    private static bool IsIpcDataPayload(string? data)
-    {
-        if (string.IsNullOrWhiteSpace(data))
-        {
-            return false;
-        }
-
-        return data.Contains("\"PlayerData\"", StringComparison.Ordinal)
-               && data.Contains("\"Configuration\"", StringComparison.Ordinal);
+        _state.CachePayload(liveData, cacheData);
     }
 
     private void TrySubscribe(Action subscribeAction, string gateName)
@@ -633,17 +563,19 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         {
             subscribeAction.Invoke();
         }
-        catch (IpcNotReadyError ex)
-        {
-            _logger.LogDebug(ex, "BypassEmote IPC gate not ready during subscribe: {gate}", gateName);
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogDebug(ex, "BypassEmote IPC gate invalid operation during subscribe: {gate}", gateName);
-        }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "BypassEmote IPC gate unavailable during subscribe: {gate}", gateName);
+            if (!IsExpectedUnavailableIpcError(ex))
+            {
+                if (ex is InvalidOperationException)
+                {
+                    _logger.LogDebug(ex, "BypassEmote IPC gate invalid operation during subscribe: {gate}", gateName);
+                }
+                else
+                {
+                    _logger.LogDebug(ex, "BypassEmote IPC gate unavailable during subscribe: {gate}", gateName);
+                }
+            }
         }
     }
 
@@ -653,17 +585,19 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         {
             unsubscribeAction.Invoke();
         }
-        catch (IpcNotReadyError ex)
-        {
-            _logger.LogDebug(ex, "BypassEmote IPC gate not ready during unsubscribe: {gate}", gateName);
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogDebug(ex, "BypassEmote IPC gate invalid operation during unsubscribe: {gate}", gateName);
-        }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "BypassEmote IPC gate unavailable during unsubscribe: {gate}", gateName);
+            if (!IsExpectedUnavailableIpcError(ex))
+            {
+                if (ex is InvalidOperationException)
+                {
+                    _logger.LogDebug(ex, "BypassEmote IPC gate invalid operation during unsubscribe: {gate}", gateName);
+                }
+                else
+                {
+                    _logger.LogDebug(ex, "BypassEmote IPC gate unavailable during unsubscribe: {gate}", gateName);
+                }
+            }
         }
     }
 

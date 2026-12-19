@@ -1658,6 +1658,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         var atlas = ImGui.GetIO().Fonts;
         if (atlas.Handle != null)
         {
+            var atlasLocked = atlas.Locked;
             var fonts = atlas.Fonts;
             for (var fi = 0; fi < fonts.Size && _imguiFont == null; fi++)
             {
@@ -1665,7 +1666,11 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 if (imf.Handle == null)
                     continue;
                 if (imf.Handle->IndexLookup.Size == 0)
+                {
+                    if (atlasLocked)
+                        continue;
                     imf.Handle->BuildLookupTable();
+                }
                 var probe = (ImGuiHelpers.ImFontGlyphReal*)imf.FindGlyph(0xAB);
                 if (probe == null || !probe->Visible)
                     probe = (ImGuiHelpers.ImFontGlyphReal*)imf.FindGlyph(0xE040);
@@ -1679,7 +1684,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 _imguiFontSize = imf.FontSize;
                 _altNextSlot += pages;
             }
-            if (_imguiFont == null)
+            if (_imguiFont == null && !atlasLocked)
             {
                 // glyphs rasterize lazily - drawing the characters once with an
                 // invisible off-screen color makes the shared atlas build them
@@ -3735,7 +3740,15 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         {
             var font = ImGui.GetFont();
             if (font.Handle->IndexLookup.Size == 0)
+            {
+                var fontAtlas = font.ContainerAtlas;
+                if (!fontAtlas.IsNull && fontAtlas.Locked)
+                {
+                    _glyphFail = 'l';
+                    return count;
+                }
                 font.Handle->BuildLookupTable();
+            }
             CaptureAtlasTextures(font);
             var nodeA = _plates.NodeAlpha[plate] / 255f;
             var fallbackRect = name != null ? _plates.NameRect[plate] : _plates.TitleRect[plate];
