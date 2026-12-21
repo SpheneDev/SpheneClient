@@ -35,7 +35,6 @@ public sealed partial class CharaDataManager : DisposableMediatorSubscriberBase
     private readonly Dictionary<string, Task> _sharedMetaInfoTimeoutTasks = [];
     private readonly Dictionary<UserData, List<CharaDataMetaInfoExtendedDto>> _sharedWithYouData = [];
     private readonly ShrinkU.Services.TextureConversionService _shrinkuConversionService;
-    private readonly ShrinkU.Services.TextureBackupService _shrinkuBackupService;
     private readonly ShrinkUConfigService _shrinkuConfigService;
     private readonly CharacterAnalyzer _characterAnalyzer;
     private readonly Dictionary<string, CharaDataExtendedUpdateDto> _updateDtos = [];
@@ -53,7 +52,7 @@ public sealed partial class CharaDataManager : DisposableMediatorSubscriberBase
         CharaDataConfigService charaDataConfigService, CharaDataNearbyManager charaDataNearbyManager,
         CharaDataCharacterHandler charaDataCharacterHandler, PairManager pairManager,
         ShrinkU.Services.TextureConversionService shrinkuConversionService, ShrinkUConfigService shrinkuConfigService,
-        ShrinkU.Services.TextureBackupService shrinkuBackupService, CharacterAnalyzer characterAnalyzer) : base(logger, spheneMediator)
+        CharacterAnalyzer characterAnalyzer) : base(logger, spheneMediator)
     {
         _apiController = apiController;
         _fileHandler = charaDataFileHandler;
@@ -64,7 +63,6 @@ public sealed partial class CharaDataManager : DisposableMediatorSubscriberBase
         _characterHandler = charaDataCharacterHandler;
         _pairManager = pairManager;
         _shrinkuConversionService = shrinkuConversionService;
-        _shrinkuBackupService = shrinkuBackupService;
         _shrinkuConfigService = shrinkuConfigService;
         _characterAnalyzer = characterAnalyzer;
         spheneMediator.Subscribe<ConnectedMessage>(this, (msg) =>
@@ -108,12 +106,6 @@ public sealed partial class CharaDataManager : DisposableMediatorSubscriberBase
                     {
                         Logger.LogDebug("Analysis complete but automatic mode is disabled");
                         return;
-                    }
-
-                    if (_shrinkuConversionService.IsConverting)
-                    {
-                        Logger.LogDebug("Analysis complete while conversion is running; cancelling and restoring before starting new conversion");
-                        await CancelAndRestoreBeforeNewConversionAsync().ConfigureAwait(false);
                     }
 
                     _shrinkuConfigService.Current.AutomaticControllerName = "Sphene";
@@ -1118,16 +1110,6 @@ public sealed partial class CharaDataManager : DisposableMediatorSubscriberBase
         var res = await _apiController.CharaDataUpdate(baseUpdateDto).ConfigureAwait(false);
         await AddOrUpdateDto(res).ConfigureAwait(false);
 
-        // If an automatic conversion is in progress, cancel and restore before starting a new one
-        try
-        {
-            await CancelAndRestoreBeforeNewConversionAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogDebug(ex, "Cancel/restore before new conversion failed");
-        }
-
         // Trigger ShrinkU background automatic conversion when an outfit is created/updated
         try
         {
@@ -1171,54 +1153,6 @@ public sealed partial class CharaDataManager : DisposableMediatorSubscriberBase
         catch (Exception ex)
         {
             Logger.LogDebug(ex, "Failed to start background automatic conversion");
-        }
-    }
-
-    private async Task CancelAndRestoreBeforeNewConversionAsync()
-    {
-        if (!_shrinkuConversionService.IsConverting)
-            return;
-
-        Logger.LogDebug("Detected outfit change during conversion; cancelling current conversion and restoring backups");
-
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void onCompleted() { try { tcs.TrySetResult(true); } catch (Exception ex) { Logger.LogDebug(ex, "Failed to signal conversion completion TCS"); } }
-
-        try
-        {
-            _shrinkuConversionService.OnConversionCompleted += onCompleted;
-        }
-        catch (Exception ex) { Logger.LogDebug(ex, "Failed to subscribe to conversion completed event"); }
-
-        try
-        {
-            _shrinkuConversionService.Cancel();
-        }
-        catch (Exception ex) { Logger.LogDebug(ex, "Failed to cancel current conversion"); }
-
-        try
-        {
-            await tcs.Task.ConfigureAwait(false);
-        }
-        finally
-        {
-            try { _shrinkuConversionService.OnConversionCompleted -= onCompleted; }
-            catch (Exception ex) { Logger.LogDebug(ex, "Failed to unsubscribe from conversion completed event"); }
-        }
-
-        try
-        {
-            var progress = new Progress<(string, int, int)>();
-            await _shrinkuBackupService.RestoreLatestAsync(progress, CancellationToken.None).ConfigureAwait(false);
-            try { await _ipcManager.Penumbra.RedrawPlayerAsync().ConfigureAwait(false); }
-            catch (Exception ex) { Logger.LogDebug(ex, "Failed to redraw player after restore"); }
-            try { _shrinkuConversionService.NotifyExternalTextureChange("restore-latest"); }
-            catch (Exception ex) { Logger.LogDebug(ex, "Failed to notify external texture change after restore"); }
-            Logger.LogDebug("Restored latest backups after cancelling conversion");
-        }
-        catch (Exception ex)
-        {
-            Logger.LogDebug(ex, "Restore after cancelling conversion failed");
         }
     }
 

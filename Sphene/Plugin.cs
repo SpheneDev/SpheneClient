@@ -250,7 +250,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<ShrinkU.Services.PenumbraIpc>(),
                 s.GetRequiredService<ShrinkU.Services.TextureBackupService>(),
                 s.GetRequiredService<ShrinkUConfigService>(),
-                s.GetRequiredService<ShrinkU.Services.ModStateService>()));
+                s.GetRequiredService<ShrinkU.Services.ModStateService>(),
+                s.GetRequiredService<ShrinkU.Services.TextureInventoryService>()));
             collection.AddSingleton<ShrinkU.Services.PenumbraFolderWatcherService>(s => new ShrinkU.Services.PenumbraFolderWatcherService(
                 s.GetRequiredService<Microsoft.Extensions.Logging.ILogger>(),
                 s.GetRequiredService<ShrinkU.Services.PenumbraIpc>(),
@@ -290,6 +291,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 () => s.GetRequiredService<ShrinkU.UI.ReleaseChangelogUI>().IsOpen = true,
                 s.GetRequiredService<ShrinkU.Services.DebugTraceService>(),
                 () => s.GetRequiredService<ShrinkU.UI.DebugUI>().IsOpen = true));
+            collection.AddSingleton<ShrinkU.Services.TextureInventoryService>(s => new ShrinkU.Services.TextureInventoryService(
+                s.GetRequiredService<Microsoft.Extensions.Logging.ILogger>(),
+                s.GetRequiredService<ShrinkU.Services.PenumbraIpc>()));
             collection.AddSingleton<ConversionUI>(s => new ConversionUI(
                 s.GetRequiredService<Microsoft.Extensions.Logging.ILogger>(),
                 s.GetRequiredService<ShrinkUConfigService>(),
@@ -303,7 +307,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                     s.GetRequiredService<ShrinkU.Services.TextureBackupService>(),
                     s.GetRequiredService<ShrinkU.Services.ModStateService>()
                 ),
-                s.GetRequiredService<ShrinkU.Services.DebugTraceService>()));
+                s.GetRequiredService<ShrinkU.Services.DebugTraceService>(),
+                s.GetRequiredService<ShrinkU.Services.TextureInventoryService>()));
             collection.AddSingleton<FirstRunSetupUI>(s =>
             {
                 var ui = new FirstRunSetupUI(

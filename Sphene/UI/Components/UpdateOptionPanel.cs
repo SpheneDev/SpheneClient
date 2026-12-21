@@ -87,7 +87,9 @@ public static class UpdateOptionPanel
         SupportReportHubPage,
         HubHomeDashboard,
         ProfileAudienceTiers,
-        BypassEmoteEmoteMode
+        BypassEmoteEmoteMode,
+        ShrinkUVramInventory,
+        ShrinkUReconversionBackup
     }
 
     private static readonly IReadOnlySet<Link> SupporterFeatureLinks = new HashSet<Link>
@@ -157,6 +159,8 @@ public static class UpdateOptionPanel
         new("v.1.1.57", [Link.HubHomeDashboard]),
         new("v.1.1.58", [Link.ProfileAudienceTiers]),
         new("v.1.1.59", [Link.BypassEmoteEmoteMode]),
+        new("v.1.1.60", [Link.ShrinkUVramInventory]),
+        new("v.1.1.61", [Link.ShrinkUReconversionBackup]),
     ];
 
     private static readonly IReadOnlyDictionary<Link, string> LinkTitles = new Dictionary<Link, string>
@@ -235,7 +239,9 @@ public static class UpdateOptionPanel
         [Link.SupportReportHubPage] = "Support: report form is now a Hub page with a 3-step summary and collapsible details",
         [Link.HubHomeDashboard] = "Home: consolidated dashboard - overview rows plus discover card sit beside the feed",
         [Link.ProfileAudienceTiers] = "Profile: per-section audience tiers - a Public/Private pill on the tab strip plus a quick settings flyout",
-        [Link.BypassEmoteEmoteMode] = "Plugins: BypassEmote emote sync mode preference + external-change prompt (Default: Direct Play)"
+        [Link.BypassEmoteEmoteMode] = "Plugins: BypassEmote emote sync mode preference + external-change prompt (Default: Direct Play)",
+        [Link.ShrinkUVramInventory] = "ShrinkU: texture VRAM inventory + conversion no longer rolls back on outfit change",
+        [Link.ShrinkUReconversionBackup] = "ShrinkU: re-convert updated mods even when a backup exists"
     };
 
     private static readonly IReadOnlyDictionary<Link, Action<SpheneConfigService, UiSharedService, SpheneMediator>> LinkDrawers
@@ -638,6 +644,16 @@ public static class UpdateOptionPanel
         [Link.BypassEmoteEmoteMode] = (_, _, _) =>
         {
             SpheneUI.Text.Wrapped("The BypassEmote sync mode is now a Sphene preference in the plugins section on the settings overview: Direct Play (default) replays the real emote through Sphene for your pairs, Emote Swap is kept available for users who want the Penumbra-based variant. When the mode is changed inside BypassEmote's own settings instead, Sphene detects the divergence and asks once per session which mode to keep - the prompt explains the tradeoffs and can jump straight to the setting.");
+        },
+        [Link.ShrinkUVramInventory] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("ShrinkU now measures your texture memory: a strip above the scanned files overview shows the total VRAM footprint of your mod textures, how much of it is uncompressed, the savings conversion would bring and the mods with the largest potential - hover any mod row for its per-mod breakdown with format details.");
+            SpheneUI.Controls.HelpText("Conversion also no longer throws work away: changing your outfit while a conversion runs used to cancel it, restore every backup and start over. The new run simply continues with the fresh file set, so conversions finish faster and trigger fewer redraws.");
+        },
+        [Link.ShrinkUReconversionBackup] = (_, _, _) =>
+        {
+            SpheneUI.Text.Wrapped("Mods that were updated or restored after a previous conversion can now be converted again directly: the Convert button appears next to Restore whenever the texture inventory proves uncompressed files are present, even though a backup already exists. Before converting, ShrinkU checks whether the existing backup still secures the current files and creates a fresh one when the mod changed - so Restore always brings back the current version of your mod, never an outdated one.");
+            SpheneUI.Controls.HelpText("Conversion also never re-encodes files the inventory already proves to be optimally compressed, avoiding quality loss from repeated BC7 compression. The texture counts in the overview now show the live compression state read from the actual file headers instead of stale backup bookkeeping.");
         }
     };
 
