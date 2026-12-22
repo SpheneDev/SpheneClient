@@ -71,6 +71,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private bool _pendingCoalescedForceRedrawIfDisabled;
     private bool _pendingCoalescedForceRedrawApplication;
     private Guid _pendingCoalescedApplicationBase;
+    private MinionReceiptContext? _pendingCoalescedReceiptContext;
     private string? _lastAppliedBypassEmoteData;
     private nint _lastAppliedBypassEmoteAddress = nint.Zero;
     private DateTime _lastAppliedBypassEmoteTime = DateTime.MinValue;
@@ -85,9 +86,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private string _lastSuccessfullyAppliedMinionName = string.Empty;
     private string? _lastSuccessfullyAppliedMinionContentHash;
     private string _lastObservedMinionName = string.Empty;
-    private string? _minionContentHashAtTypeChange;
-    private bool _awaitingMinionTypeData;
-    private DateTime _minionTypeDataWaitStartUtc = DateTime.MinValue;
+    private readonly MinionTypeDataWaitState _minionTypeDataWait = new();
     private DateTime _minionPositionWatchStartUtc = DateTime.MinValue;
     private DateTime _lastMinionPositionWatchLogUtc = DateTime.MinValue;
     private Vector3? _lastMinionPositionWatchPosition;
@@ -108,7 +107,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private nint _lastMinionTempModsAddress = nint.Zero;
     private int _lastMinionTempModsHash;
     private Guid _lastMinionTempModsCollection = Guid.Empty;
-    private int _minionTempModsApplyInProgress;
+    private readonly SemaphoreSlim _minionTempModsApplyLock = new(1, 1);
     private DateTime _lastMinionReapplyDebugLogUtc = DateTime.MinValue;
     private string _lastMinionReapplyDebugKey = string.Empty;
     private readonly ConcurrentDictionary<string, long> _minionLogThrottle = new(StringComparer.Ordinal);
@@ -696,8 +695,14 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         => _configService.Current.EnableDutyCombatSyncWithoutRedraw
            && (_dalamudUtil.IsInCombatOrPerforming || _dalamudUtil.IsInDuty);
 
-    public void ApplyCharacterData(Guid applicationBase, CharacterData characterData, bool forceApplyCustomization = false, bool forceRedrawIfDisabled = false, bool forceRedrawApplication = false)
+    internal void ApplyCharacterData(Guid applicationBase, CharacterData characterData, bool forceApplyCustomization = false, bool forceRedrawIfDisabled = false, bool forceRedrawApplication = false, MinionReceiptContext? receiptContextOverride = null)
     {
+        // Capture the observed minion/mount type at the earliest receiver-side point. The
+        // application pipeline can outlast the object type it applies to, so attributing
+        // data at completion time misfiles type-specific data whenever the type changes
+        // mid-application. Coalesced pushes re-capture per push so the newest data pairs
+        // with the type observed when that data arrived.
+        var receiptContext = receiptContextOverride ?? new MinionReceiptContext(_lastObservedMinionName, DateTime.UtcNow);
         _redrawOnNextApplication |= forceRedrawApplication;
 
         if (_dalamudUtil.IsInCombatOrPerforming && !IsDutyCombatNoRedrawModeActive())
@@ -741,6 +746,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 _pendingCoalescedForceRedrawIfDisabled = forceRedrawIfDisabled || _pendingCoalescedForceRedrawIfDisabled;
                 _pendingCoalescedForceRedrawApplication = forceRedrawApplication || _pendingCoalescedForceRedrawApplication;
                 _pendingCoalescedApplicationBase = applicationBase;
+                _pendingCoalescedReceiptContext = receiptContext;
             }
 
             if (!string.IsNullOrEmpty(characterData.DataHash?.Value))
@@ -818,7 +824,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         Logger.LogDebug("[BASE-{appbase}] Downloading and applying character for {name}", applicationBase, this);
 
-        _applyPipelineTask = DownloadAndApplyCharacter(applicationBase, characterData.DeepClone(), charaDataToUpdate, forceApplyCustomization, forceRedrawIfDisabled);
+        _applyPipelineTask = DownloadAndApplyCharacter(applicationBase, characterData.DeepClone(), charaDataToUpdate, forceApplyCustomization, forceRedrawIfDisabled, receiptContext);
     }
 
 
@@ -1329,20 +1335,26 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private static string ComputeMinionDataHash(List<FileReplacementData> minionReplacements)
     {
         if (minionReplacements == null || minionReplacements.Count == 0) return string.Empty;
-        var hash = new HashCode();
+        var builder = new System.Text.StringBuilder();
         foreach (var item in minionReplacements.OrderBy(x => x.Hash, StringComparer.Ordinal))
         {
-            hash.Add(item.Hash, StringComparer.Ordinal);
+            builder.Append(item.Hash).Append('\u001f');
             if (item.GamePaths != null)
             {
                 foreach (var path in item.GamePaths.OrderBy(x => x, StringComparer.Ordinal))
                 {
-                    hash.Add(path, StringComparer.Ordinal);
+                    builder.Append(path).Append('\u001e');
                 }
             }
-            hash.Add(item.FileSwapPath, StringComparer.Ordinal);
+            builder.Append(item.FileSwapPath).Append('\u001d');
         }
-        return hash.ToHashCode().ToString();
+        return ComputeStableContentHash(builder.ToString());
+    }
+
+    private static string ComputeStableContentHash(string content)
+    {
+        var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content));
+        return Convert.ToHexString(bytes);
     }
 
     private static HashSet<string> GetNormalizedGamePathsForObjectKind(CharacterData data, ObjectKind objectKind)
@@ -1374,20 +1386,20 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return null;
         }
 
-        var hash = new HashCode();
+        var builder = new System.Text.StringBuilder();
         if (data.GlamourerData.TryGetValue(ObjectKind.MinionOrMount, out var glamourerData))
         {
-            hash.Add(glamourerData ?? string.Empty, StringComparer.Ordinal);
+            builder.Append(glamourerData ?? string.Empty).Append('\u001f');
         }
         if (data.CustomizePlusData.TryGetValue(ObjectKind.MinionOrMount, out var customizeData))
         {
-            hash.Add(customizeData ?? string.Empty, StringComparer.Ordinal);
+            builder.Append(customizeData ?? string.Empty).Append('\u001f');
         }
         if (data.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var replacements))
         {
-            hash.Add(ComputeMinionDataHash(replacements), StringComparer.Ordinal);
+            builder.Append(ComputeMinionDataHash(replacements));
         }
-        return hash.ToHashCode().ToString();
+        return ComputeStableContentHash(builder.ToString());
     }
 
     private bool IsMinionApplicationAlreadyCurrent(nint address, string observedName, CharacterData data, out string? contentHash)
@@ -1657,17 +1669,15 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         });
     }
 
-    private void RememberObservedMinionData(CharacterData data, string reason, string? observedMinionNameOverride = null)
+    private void RememberObservedMinionData(CharacterData data, string reason, string minionName, DateTime receiptUtc)
     {
-        var minionName = observedMinionNameOverride ?? _lastObservedMinionName;
         if (string.IsNullOrEmpty(minionName) || !HasMinionData(data))
         {
             return;
         }
 
         var contentHash = ComputeMinionContentHash(data);
-        if (_awaitingMinionTypeData
-            && string.Equals(contentHash, _minionContentHashAtTypeChange, StringComparison.Ordinal))
+        if (!_minionTypeDataWait.ShouldStoreObservedData(contentHash, receiptUtc))
         {
             if (ShouldLogMinionReapplyDebug("minion-reapply-data:skip-stale-store"))
             {
@@ -1680,8 +1690,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         _minionDataByObservedName[minionName] = CreateMinionOnlyPersistentSnapshot(data);
         PersistObservedMinionData(minionName, data);
-        _awaitingMinionTypeData = false;
-        _minionContentHashAtTypeChange = null;
+        _minionTypeDataWait.OnDataStored();
         if (ShouldLogMinionReapplyDebug("minion-reapply-data:remember-" + reason))
         {
             Logger.LogDebug("{tag} Remembered minion data for {user}: name={name} hash={hash} reason={reason} entries={entries}",
@@ -1705,33 +1714,29 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return typedData;
         }
 
-        if (_awaitingMinionTypeData)
+        if (_minionTypeDataWait.AwaitingTypeData)
         {
             var currentContentHash = ComputeMinionContentHash(_cachedData);
-            if (string.Equals(currentContentHash, _minionContentHashAtTypeChange, StringComparison.Ordinal))
+            if (_minionTypeDataWait.ShouldWaitForTypeData(DateTime.UtcNow, currentContentHash))
             {
-                if (DateTime.UtcNow - _minionTypeDataWaitStartUtc < TimeSpan.FromSeconds(6))
+                if (ShouldLogMinionReapplyDebug("minion-reapply-data:waiting-type-data"))
                 {
-                    if (ShouldLogMinionReapplyDebug("minion-reapply-data:waiting-type-data"))
-                    {
-                        Logger.LogDebug("{tag} Waiting for type-matching minion data for {user}: name={name} currentHash={hash}",
-                            SyncProgressTag, Pair.UserData.AliasOrUID, minionName, _cachedData?.DataHash?.Value ?? "none");
-                        PublishMinionDebug("Waiting for type-matching minion data", $"name={minionName} currentHash={_cachedData?.DataHash?.Value ?? "none"}");
-                    }
-                    return null;
-                }
-
-                if (ShouldLogMinionReapplyDebug("minion-reapply-data:type-data-timeout"))
-                {
-                    Logger.LogDebug("{tag} Type-matching minion data wait timed out for {user}: name={name} currentHash={hash}",
+                    Logger.LogDebug("{tag} Waiting for type-matching minion data for {user}: name={name} currentHash={hash}",
                         SyncProgressTag, Pair.UserData.AliasOrUID, minionName, _cachedData?.DataHash?.Value ?? "none");
-                    PublishMinionDebug("Type-matching minion data wait timed out", $"name={minionName} currentHash={_cachedData?.DataHash?.Value ?? "none"}");
+                    PublishMinionDebug("Waiting for type-matching minion data", $"name={minionName} currentHash={_cachedData?.DataHash?.Value ?? "none"}");
                 }
+                return null;
             }
 
-            _awaitingMinionTypeData = false;
-            _minionContentHashAtTypeChange = null;
-            _minionTypeDataWaitStartUtc = DateTime.MinValue;
+            if (_minionTypeDataWait.TryMarkWaitTimedOut(DateTime.UtcNow, currentContentHash))
+            {
+                // The awaiting state intentionally survives the timeout: the fallback below is
+                // only a transient best-effort application. Its content is still unproven for
+                // the new type and must never be stored as type-specific data.
+                Logger.LogWarning("{tag} No type-matching minion data for {user}: name={name} currentHash={hash}; using unproven fallback data (appearance may be vanilla or wrong type)",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, minionName, _cachedData?.DataHash?.Value ?? "none");
+                PublishMinionDebug("Type-matching minion data wait timed out", $"name={minionName} currentHash={_cachedData?.DataHash?.Value ?? "none"}");
+            }
         }
 
         if (_cachedData != null && HasMinionData(_cachedData))
@@ -1759,7 +1764,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         return null;
     }
 
-    private Task DownloadAndApplyCharacter(Guid applicationBase, CharacterData charaData, Dictionary<ObjectKind, HashSet<PlayerChanges>> updatedData, bool forceApplyCustomization, bool forceRedrawIfDisabled)
+    private Task DownloadAndApplyCharacter(Guid applicationBase, CharacterData charaData, Dictionary<ObjectKind, HashSet<PlayerChanges>> updatedData, bool forceApplyCustomization, bool forceRedrawIfDisabled, MinionReceiptContext receiptContext)
     {
         if (!updatedData.Any())
         {
@@ -1807,7 +1812,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             try
             {
-                await DownloadAndApplyCharacterAsync(applicationBase, charaData, updatedData, updateModdedPaths, updateManip, forceApplyCustomization, forceRedrawIfDisabled, downloadToken).ConfigureAwait(false);
+                await DownloadAndApplyCharacterAsync(applicationBase, charaData, updatedData, updateModdedPaths, updateManip, forceApplyCustomization, forceRedrawIfDisabled, downloadToken, receiptContext).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -1845,7 +1850,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private Task? _pairDownloadTask;
 
     private async Task DownloadAndApplyCharacterAsync(Guid applicationBase, CharacterData charaData, Dictionary<ObjectKind, HashSet<PlayerChanges>> updatedData,
-        bool updateModdedPaths, bool updateManip, bool forceApplyCustomization, bool forceRedrawIfDisabled, CancellationToken downloadToken)
+        bool updateModdedPaths, bool updateManip, bool forceApplyCustomization, bool forceRedrawIfDisabled, CancellationToken downloadToken, MinionReceiptContext receiptContext)
     {
         Logger.LogDebug("{tag} Apply pipeline enter: user={user} hash={hash} modFiles={modFiles} manip={manip}",
             SyncProgressTag, Pair.UserData.AliasOrUID, charaData.DataHash?.Value ?? "null", updateModdedPaths, updateManip);
@@ -2040,7 +2045,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         Logger.LogDebug("{tag} Apply start: user={user} hash={hash} applicationBase={appBase}",
             SyncProgressTag, Pair.UserData.AliasOrUID, charaData.DataHash?.Value ?? "null", applicationBase);
-        _applicationTask = ApplyCharacterDataAsync(applicationBase, charaData, updatedData, updateModdedPaths, updateManip, moddedPaths, forceRedrawIfDisabled, token);
+        _applicationTask = ApplyCharacterDataAsync(applicationBase, charaData, updatedData, updateModdedPaths, updateManip, moddedPaths, forceRedrawIfDisabled, token, receiptContext);
     }
 
     private sealed class RedrawTracking
@@ -2064,7 +2069,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     }
 
     private async Task ApplyCharacterDataAsync(Guid applicationBase, CharacterData charaData, Dictionary<ObjectKind, HashSet<PlayerChanges>> updatedData, bool updateModdedPaths, bool updateManip,
-        Dictionary<(string GamePath, string? Hash), string> moddedPaths, bool forceRedrawIfDisabled, CancellationToken token)
+        Dictionary<(string GamePath, string? Hash), string> moddedPaths, bool forceRedrawIfDisabled, CancellationToken token, MinionReceiptContext? receiptContext = null)
     {
         try
         {
@@ -2179,7 +2184,10 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             _cachedData = charaData;
             UpdateLastKnownMinionData(charaData);
-            RememberObservedMinionData(charaData, "application");
+            if (receiptContext != null)
+            {
+                RememberObservedMinionData(charaData, "application", receiptContext.ObservedName, receiptContext.ReceiptUtc);
+            }
             _lastSuccessfullyAppliedPenumbraHash = charaData.PenumbraHash.Value;
             _lastSuccessfullyAppliedGlamourerHash = charaData.GlamourerHash.Value;
             _lastSuccessfullyAppliedRestHash = charaData.RestHash.Value;
@@ -2575,7 +2583,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _lastMinionPositionWatchPosition = position;
         Logger.LogDebug("{tag} Minion position watch for {user}: name={name} elapsedMs={elapsed} pos=({x:F3},{y:F3},{z:F3}) delta={delta:F3} awaiting={awaiting} reapply={reapply} applied={applied:X}",
             SyncProgressTag, Pair.UserData.AliasOrUID, _minionPositionWatchName, (int)elapsed.TotalMilliseconds,
-            position.X, position.Y, position.Z, delta, _awaitingMinionTypeData, _minionReapplyInProgress, _lastAppliedMinionAddress);
+            position.X, position.Y, position.Z, delta, _minionTypeDataWait.AwaitingTypeData, _minionReapplyInProgress, _lastAppliedMinionAddress);
     }
 
     /// <summary>
@@ -2652,8 +2660,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             _lastSuccessfullyAppliedMinionContentHash = null;
             _lastBoundMinionAddress = nint.Zero;
             _lastObservedMinionName = string.Empty;
-            _minionContentHashAtTypeChange = null;
-            _awaitingMinionTypeData = false;
+            _minionTypeDataWait.Reset();
             _minionPositionWatchStartUtc = DateTime.MinValue;
             _lastMinionPositionWatchPosition = null;
             _minionPositionWatchName = string.Empty;
@@ -2677,15 +2684,13 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         if (!string.Equals(minionName, _lastObservedMinionName, StringComparison.Ordinal))
         {
-            _minionContentHashAtTypeChange = ComputeMinionContentHash(_cachedData);
-            _awaitingMinionTypeData = true;
-            _minionTypeDataWaitStartUtc = DateTime.UtcNow;
+            _minionTypeDataWait.BeginTypeChange(ComputeMinionContentHash(_cachedData), DateTime.UtcNow, !string.IsNullOrEmpty(_lastObservedMinionName));
 
             if (ShouldLogMinionReapplyDebug("minion-reapply-type-change"))
             {
                 Logger.LogDebug("{tag} Minion type changed for {user}: previous={previous} current={current} awaitingTypeData={awaiting} staleContentHash={staleHash}",
-                    SyncProgressTag, Pair.UserData.AliasOrUID, _lastObservedMinionName, minionName, _awaitingMinionTypeData, _minionContentHashAtTypeChange ?? "none");
-                PublishMinionDebug("Minion type changed", $"previous={_lastObservedMinionName} current={minionName} awaitingTypeData={_awaitingMinionTypeData} staleContentHash={_minionContentHashAtTypeChange ?? "none"}");
+                    SyncProgressTag, Pair.UserData.AliasOrUID, _lastObservedMinionName, minionName, _minionTypeDataWait.AwaitingTypeData, _minionTypeDataWait.ContentHashAtTypeChange ?? "none");
+                PublishMinionDebug("Minion type changed", $"previous={_lastObservedMinionName} current={minionName} awaitingTypeData={_minionTypeDataWait.AwaitingTypeData} staleContentHash={_minionTypeDataWait.ContentHashAtTypeChange ?? "none"}");
             }
 
             BeginMinionPositionWatch(minionAddress, minionName, "type-change");
@@ -2811,7 +2816,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     MarkMinionApplicationCurrent(minionAddress, minionName, minionData, "reapply");
                     if (!string.IsNullOrEmpty(minionName))
                     {
-                        RememberObservedMinionData(minionData, "reapply", minionName);
+                        RememberObservedMinionData(minionData, "reapply", minionName, DateTime.UtcNow);
                     }
                 }
                 else if (ShouldLogMinionReapplyDebug("minion-reapply-result:files-failed"))
@@ -3027,15 +3032,14 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return true;
         }
 
-        if (Interlocked.Exchange(ref _minionTempModsApplyInProgress, 1) == 1)
-        {
-            return true;
-        }
-
-        var mergedTempMods = MergeWithLoadedCollectionPaths(tempMods);
-        var writeRequired = !LoadedMinionCollectionMatches(mergedTempMods);
+        // Competing writers must serialize: previously a concurrent application made the
+        // caller believe its write succeeded while it was silently dropped, so the reapply
+        // chain marked data as current that never reached Penumbra.
+        await _minionTempModsApplyLock.WaitAsync().ConfigureAwait(false);
         try
         {
+            var mergedTempMods = MergeWithLoadedCollectionPaths(tempMods);
+            var writeRequired = !LoadedMinionCollectionMatches(mergedTempMods);
             if (writeRequired)
             {
                 await _ipcManager.Penumbra.SetTemporaryModsAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, mergedTempMods).ConfigureAwait(false);
@@ -3056,16 +3060,16 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 PublishMinionDebug("Minion temp mods collection already current (skipping rewrite)",
                     $"entries={mergedTempMods.Count} collection={_penumbraMinionCollection}");
             }
+
+            _lastMinionTempModsApplyAttempt = DateTime.UtcNow;
+            _lastMinionTempModsAddress = nint.Zero;
+            _lastMinionTempModsHash = tempModsHash;
+            _lastMinionTempModsCollection = _penumbraMinionCollection;
         }
         finally
         {
-            Interlocked.Exchange(ref _minionTempModsApplyInProgress, 0);
+            _minionTempModsApplyLock.Release();
         }
-
-        _lastMinionTempModsApplyAttempt = DateTime.UtcNow;
-        _lastMinionTempModsAddress = nint.Zero;
-        _lastMinionTempModsHash = tempModsHash;
-        _lastMinionTempModsCollection = _penumbraMinionCollection;
 
         return true;
     }
@@ -3084,43 +3088,42 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return false;
         }
 
-        if (!_pendingPenumbraReapply
-            && _penumbraMinionCollection != Guid.Empty
-            && minionAddress == _lastMinionTempModsAddress
-            && tempModsHash == _lastMinionTempModsHash
-            && _penumbraMinionCollection == _lastMinionTempModsCollection)
-        {
-            if (await AreMinionValidationPathsActiveAsync(validationPaths).ConfigureAwait(false))
-            {
-                if (ShouldLogMinionReapplyDebug("minion-tempmods:skip-unchanged"))
-                {
-                    Logger.LogDebug("{tag} Minion temp mods unchanged and active for {user}; skipping redraw (address={address:X} entries={entries} collection={collection})",
-                        SyncProgressTag, Pair.UserData.AliasOrUID, minionAddress, tempMods.Count, _penumbraMinionCollection);
-                    PublishMinionDebug("Minion temp mods unchanged and active (skipping redraw)",
-                        $"address={minionAddress:X} collection={_penumbraMinionCollection} entries={tempMods.Count}");
-                }
-                return true;
-            }
-
-            if (ShouldLogMinionReapplyDebug("minion-tempmods:unchanged-inactive"))
-            {
-                Logger.LogDebug("{tag} Minion temp mods unchanged but validation paths are not active for {user}; reapplying redraw (address={address:X} entries={entries} collection={collection})",
-                    SyncProgressTag, Pair.UserData.AliasOrUID, minionAddress, tempMods.Count, _penumbraMinionCollection);
-                PublishMinionDebug("Minion temp mods unchanged but not active (reapplying redraw)",
-                    $"address={minionAddress:X} collection={_penumbraMinionCollection} entries={tempMods.Count}");
-            }
-        }
-
-        if (Interlocked.Exchange(ref _minionTempModsApplyInProgress, 1) == 1)
-        {
-            return true;
-        }
-
-        var mergedTempMods = MergeWithLoadedCollectionPaths(tempMods);
-        var writeRequired = !LoadedMinionCollectionMatches(mergedTempMods);
-        using var minionHandler = await _gameObjectHandlerFactory.Create(ObjectKind.MinionOrMount, () => minionAddress, isWatched: false).ConfigureAwait(false);
+        // Competing writers must serialize: previously a concurrent application made the
+        // caller believe its write succeeded while it was silently dropped, so the reapply
+        // chain marked data as current that never reached Penumbra. The skip evaluation
+        // lives inside the lock because the collection state may change while waiting.
+        await _minionTempModsApplyLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            if (!_pendingPenumbraReapply
+                && minionAddress == _lastMinionTempModsAddress
+                && tempModsHash == _lastMinionTempModsHash
+                && _penumbraMinionCollection == _lastMinionTempModsCollection)
+            {
+                if (await AreMinionValidationPathsActiveAsync(validationPaths).ConfigureAwait(false))
+                {
+                    if (ShouldLogMinionReapplyDebug("minion-tempmods:skip-unchanged"))
+                    {
+                        Logger.LogDebug("{tag} Minion temp mods unchanged and active for {user}; skipping redraw (address={address:X} entries={entries} collection={collection})",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, minionAddress, tempMods.Count, _penumbraMinionCollection);
+                        PublishMinionDebug("Minion temp mods unchanged and active (skipping redraw)",
+                            $"address={minionAddress:X} collection={_penumbraMinionCollection} entries={tempMods.Count}");
+                    }
+                    return true;
+                }
+
+                if (ShouldLogMinionReapplyDebug("minion-tempmods:unchanged-inactive"))
+                {
+                    Logger.LogDebug("{tag} Minion temp mods unchanged but validation paths are not active for {user}; reapplying redraw (address={address:X} entries={entries} collection={collection})",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, minionAddress, tempMods.Count, _penumbraMinionCollection);
+                    PublishMinionDebug("Minion temp mods unchanged but not active (reapplying redraw)",
+                        $"address={minionAddress:X} collection={_penumbraMinionCollection} entries={tempMods.Count}");
+                }
+            }
+
+            var mergedTempMods = MergeWithLoadedCollectionPaths(tempMods);
+            var writeRequired = !LoadedMinionCollectionMatches(mergedTempMods);
+            using var minionHandler = await _gameObjectHandlerFactory.Create(ObjectKind.MinionOrMount, () => minionAddress, isWatched: false).ConfigureAwait(false);
             if (writeRequired)
             {
                 await _ipcManager.Penumbra.SetTemporaryModsAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, mergedTempMods).ConfigureAwait(false);
@@ -3142,16 +3145,16 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     $"entries={mergedTempMods.Count} collection={_penumbraMinionCollection}");
             }
             await _ipcManager.Penumbra.RedrawAsync(Logger, minionHandler, Guid.NewGuid(), token).ConfigureAwait(false);
+
+            _lastMinionTempModsApplyAttempt = DateTime.UtcNow;
+            _lastMinionTempModsAddress = minionAddress;
+            _lastMinionTempModsHash = tempModsHash;
+            _lastMinionTempModsCollection = _penumbraMinionCollection;
         }
         finally
         {
-            Interlocked.Exchange(ref _minionTempModsApplyInProgress, 0);
+            _minionTempModsApplyLock.Release();
         }
-
-        _lastMinionTempModsApplyAttempt = DateTime.UtcNow;
-        _lastMinionTempModsAddress = minionAddress;
-        _lastMinionTempModsHash = tempModsHash;
-        _lastMinionTempModsCollection = _penumbraMinionCollection;
 
         return true;
     }
@@ -3941,6 +3944,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         bool forceRedrawIfDisabled;
         bool forceRedrawApp;
         Guid appBase;
+        MinionReceiptContext? coalescedReceiptContext;
 
         lock (_coalesceLock)
         {
@@ -3950,6 +3954,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             forceRedrawIfDisabled = _pendingCoalescedForceRedrawIfDisabled;
             forceRedrawApp = _pendingCoalescedForceRedrawApplication;
             appBase = _pendingCoalescedApplicationBase;
+            coalescedReceiptContext = _pendingCoalescedReceiptContext;
+            _pendingCoalescedReceiptContext = null;
             _pendingCoalescedForceApply = false;
             _pendingCoalescedForceRedrawIfDisabled = false;
             _pendingCoalescedForceRedrawApplication = false;
@@ -3959,7 +3965,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             Logger.LogDebug("{tag} Apply coalesced pending: user={user} hash={hash}",
                 SyncProgressTag, Pair.UserData.AliasOrUID, pendingData.DataHash?.Value ?? "null");
-            ApplyCharacterData(appBase, pendingData, forceApply, forceRedrawIfDisabled, forceRedrawApp);
+            ApplyCharacterData(appBase, pendingData, forceApply, forceRedrawIfDisabled, forceRedrawApp, coalescedReceiptContext);
         }
     }
 }

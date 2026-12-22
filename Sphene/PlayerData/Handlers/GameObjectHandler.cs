@@ -376,8 +376,8 @@ public sealed class GameObjectHandler : DisposableMediatorSubscriberBase, IHighP
     {
         if (Address == IntPtr.Zero) return DrawCondition.ObjectZero;
         if (DrawObjectAddress == IntPtr.Zero) return DrawCondition.DrawObjectZero;
-        var renderFlags = (((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)Address)->RenderFlags) != default;
-        if (renderFlags) return DrawCondition.RenderFlags;
+        var renderFlags = (int)((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)Address)->RenderFlags;
+        if (RenderFlagDrawState.IsLoadingRenderFlags(renderFlags)) return DrawCondition.RenderFlags;
 
         if (ObjectKind == ObjectKind.Player)
         {

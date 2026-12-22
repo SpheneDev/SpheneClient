@@ -55,7 +55,6 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
     private bool _sentBetweenAreas = false;
     private bool _wasInDuty = false;
     private Lazy<ulong> _cid;
-    private const int StillRenderingFlagMask = 1 << 11;
     private readonly Dictionary<uint, byte[]> _plotSizesByLandSetRowId = new();
     private readonly Dictionary<uint, byte[]> _plotSizesByTerritoryIdExact = new();
     private readonly Dictionary<uint, uint> _housingLandSetRowIdByTerritoryId = new();
@@ -600,7 +599,7 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
         const int tick = 250;
         int curWaitTime = 0;
         _logger.LogTrace("RenderFlags: {flags}", ((int)obj->RenderFlags).ToString("X"));
-        while (obj->RenderFlags != default && curWaitTime < timeOut)
+        while (PlayerData.Handlers.RenderFlagDrawState.IsLoadingRenderFlags((int)obj->RenderFlags) && curWaitTime < timeOut)
         {
             _logger.LogTrace($"Waiting for gpose actor to finish drawing");
             curWaitTime += tick;
@@ -631,7 +630,7 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
         if ((nint)drawObj != IntPtr.Zero)
         {
             var renderFlags = (int)gameObj->RenderFlags;
-            isDrawing = (renderFlags & StillRenderingFlagMask) != 0;
+            isDrawing = PlayerData.Handlers.RenderFlagDrawState.IsLoadingRenderFlags(renderFlags);
             if (!isDrawing)
             {
                 isDrawing = ((CharacterBase*)drawObj)->HasModelInSlotLoaded != 0;
