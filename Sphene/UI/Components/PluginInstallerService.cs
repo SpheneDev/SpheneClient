@@ -42,6 +42,12 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
     /// used to match its own rows and pending updates in Dalamud's lists.</summary>
     public string SelfInternalName => _pluginInterface.InternalName;
 
+    /// <summary>Penumbra/Glamourer IPC operational state - installed, loaded and API
+    /// answering at a sufficient version. Updated on the framework thread; this is the
+    /// truest readiness signal for guided setup gating, cheaper than reflection reads.</summary>
+    public bool PenumbraOperational => _penumbraExists;
+    public bool GlamourerOperational => _glamourerExists;
+
     public PluginInstallerService(ILogger<PluginInstallerService> logger,
         IpcManager ipcManager, IDalamudPluginInterface pluginInterface,
         SpheneMediator mediator) : base(logger, mediator)

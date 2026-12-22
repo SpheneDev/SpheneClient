@@ -25,17 +25,23 @@ public static class SupporterNameplateOptionBlock
     public static void DrawSupporterIconOverlayOption(SpheneConfigService configService, UiSharedService uiShared, string blockId = "SupporterIconOverlay")
     {
         var enabled = configService.Current.SupporterIconEnabled;
-        if (SpheneUI.Controls.Toggle("Show Sphene icon above supporter nameplates##" + blockId, ref enabled))
+        if (SpheneUI.Controls.Toggle("Show Sphene icon next to supporter nameplates##" + blockId, ref enabled))
         {
             configService.Current.SupporterIconEnabled = enabled;
             configService.Save();
         }
 
-        SpheneUI.Controls.HelpText("Draws the Sphene icon above the nameplate of every supporter.");
+        SpheneUI.Controls.HelpText("Draws the Sphene icon next to the nameplate of every supporter.");
     }
 
     public static void DrawSupporterIconLabelOption(SpheneConfigService configService, UiSharedService uiShared, string blockId = "SupporterIconLabel")
     {
+        // The icon label text option is disabled for now - the feature stays
+        // implemented but dormant, nobody can enable it. If it is ever
+        // reactivated, this toggle AND the server-side transmission strip in
+        // SpheneHub.User.cs (UserUpdateSupporterStyle) must be re-enabled
+        // together - one must not go live without the other.
+#if false
         var enabled = configService.Current.SupporterIconLabelEnabled;
         if (SpheneUI.Controls.Toggle("Show label text next to the Sphene icon##" + blockId, ref enabled))
         {
@@ -44,22 +50,7 @@ public static class SupporterNameplateOptionBlock
         }
 
         SpheneUI.Controls.HelpText("Draws the configured icon label text as an overlay next to the Sphene icon.");
-    }
-
-    public static void DrawSupporterDepthOcclusionOption()
-    {
-        SpheneUI.Controls.HelpText("The old CPU depth readback is retired. Use GPU occlusion for per-pixel clipping, or leave it off for the original collision checks.");
-    }
-
-    public static void DrawGpuDepthOcclusionOption(SpheneConfigService configService, string blockId = "GpuDepthOcclusion")
-    {
-        var enabled = configService.Current.SupporterNameplateGpuOcclusion;
-        if (SpheneUI.Controls.Toggle("GPU occlusion for supporter icons and labels##" + blockId, ref enabled))
-        {
-            configService.Current.SupporterNameplateGpuOcclusion = enabled;
-            configService.Save();
-        }
-        SpheneUI.Controls.HelpText("Depth-tests icons, animations, labels and outlines per pixel against the scene and native nameplate glyph pixels. Enabled by default; falls back to collision checks if the GPU path is unavailable.");
+#endif
     }
 
     public static void DrawSupporterDebugOverlayOption(SpheneConfigService configService, string blockId = "SupporterDebugOverlay")
@@ -439,29 +430,5 @@ public static class SupporterNameplateOptionBlock
             configService.Save();
         }
         SpheneUI.Controls.HelpText("Scales the Sphene icon drawn next to supporter nameplates on your screen.");
-    }
-
-    public static void DrawSupporterCustomizationInfo(SpheneConfigService configService, UiSharedService uiShared, string blockId = "SupporterCustomization")
-    {
-        SpheneUI.Text.Wrapped("Customize the supporter nameplate: preset or custom symbols, separate label texts for the nameplate and the Sphene icon, game palette colors for symbol and label, optional glow colors for both, and a free color picker for the icon label.");
-        SpheneUI.Controls.HelpText("Open Settings > Supporter to configure all customization options.");
-    }
-
-    public static void DrawSupporterGlowColorsInfo(SpheneConfigService configService, UiSharedService uiShared, string blockId = "SupporterGlowColors")
-    {
-        SpheneUI.Text.Wrapped("Supporter nameplate symbol and label can now have an edge glow color · a colored outline that sits behind the glyph like a background halo.");
-        SpheneUI.Controls.HelpText("Pick glow colors in Settings > Supporter, or choose None to keep the default.");
-    }
-
-    public static void DrawSupporterStyleSyncInfo(SpheneConfigService configService, UiSharedService uiShared, string blockId = "SupporterStyleSync")
-    {
-        SpheneUI.Text.Wrapped("Your supporter nameplate style is now shared with other Sphene users: they see your nameplate exactly the way you configured it.");
-        SpheneUI.Controls.HelpText("Configure your personal supporter look in Settings > Supporter.");
-    }
-
-    public static void DrawSupporterServerIconsInfo(SpheneConfigService configService, UiSharedService uiShared, string blockId = "SupporterServerIcons")
-    {
-        SpheneUI.Text.Wrapped("Servers can now provide custom supporter icons, including animated ones. Pick your favorite in the supporter settings and other users will see it on your nameplate.");
-        SpheneUI.Controls.HelpText("Open Settings > Supporter to choose an icon provided by your server.");
     }
 }

@@ -170,6 +170,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(_partyList);
             collection.AddSingleton(_namePlateGui);
             collection.AddSingleton(_objectTable);
+            collection.AddSingleton(_clientState);
             collection.AddSingleton(_gameGui);
             collection.AddSingleton(_gameData);
             collection.AddSingleton(_gameInventory);
@@ -608,7 +609,10 @@ public sealed class Plugin : IAsyncDalamudPlugin
 #if SPHENE_EMOTE_SYNC
             collection.AddSingleton<LocalPairEmoteForceSyncService>();
 #endif
-            collection.AddSingleton<PairNativeEmoteRetriggerService>();
+            collection.AddSingleton<Services.EmoteSync.NativeEmoteCallGuard>();
+            collection.AddSingleton<Services.EmoteSync.EmoteStateSyncService>();
+            collection.AddSingleton<Services.EmoteSync.EmoteStateReconcileService>();
+            collection.AddSingleton<Services.EmoteSync.IEmoteSyncDebugData, Services.EmoteSync.EmoteSyncDebugData>();
             collection.AddSingleton(s => new EnhancedAcknowledgmentManager(s.GetRequiredService<ILogger<EnhancedAcknowledgmentManager>>(),
                 s.GetRequiredService<Lazy<ApiController>>().Value, s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SpheneMediator>(),
                 new AcknowledgmentConfiguration(), s.GetRequiredService<SessionAcknowledgmentManager>()));
@@ -912,7 +916,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddHostedService(p => p.GetRequiredService<SupporterNameplateService>());
             collection.AddHostedService(p => p.GetRequiredService<NotificationInboxService>());
             collection.AddHostedService(p => p.GetRequiredService<CrashReportDetectionService>());
-            collection.AddHostedService(p => p.GetRequiredService<PairNativeEmoteRetriggerService>());
+            collection.AddHostedService(p => p.GetRequiredService<Services.EmoteSync.EmoteStateSyncService>());
+            collection.AddHostedService(p => p.GetRequiredService<Services.EmoteSync.EmoteStateReconcileService>());
             collection.AddHostedService(p => p.GetRequiredService<CommunityFeedService>());
             collection.AddHostedService(p => p.GetRequiredService<PublicProfileService>());
             collection.AddHostedService(p => p.GetRequiredService<AnnouncementService>());

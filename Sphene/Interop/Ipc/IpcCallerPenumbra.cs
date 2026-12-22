@@ -56,6 +56,7 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
     private readonly GetCollectionForObject _penumbraCollectionForObject;
     private readonly GetAllModSettings _penumbraAllModSettings;
     private readonly GetModList _penumbraModList;
+    private readonly OpenMainWindow _penumbraOpenMainWindow;
 
     public IpcCallerPenumbra(ILogger<IpcCallerPenumbra> logger, IDalamudPluginInterface pi, DalamudUtilService dalamudUtil,
         SpheneMediator spheneMediator, RedrawManager redrawManager) : base(logger, spheneMediator)
@@ -87,6 +88,7 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         _penumbraCollectionForObject = new GetCollectionForObject(pi);
         _penumbraAllModSettings = new GetAllModSettings(pi);
         _penumbraModList = new GetModList(pi);
+        _penumbraOpenMainWindow = new OpenMainWindow(pi);
 
         _penumbraGameObjectResourcePathResolved = GameObjectResourcePathResolved.Subscriber(pi, ResourceLoaded);
 
@@ -162,6 +164,27 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         else
         {
             ModDirectory = _penumbraResolveModDir!.Invoke().ToLowerInvariant();
+        }
+    }
+
+    /// <summary>Opens Penumbra's main window on the settings tab so users can
+    /// configure the mod directory during guided setup. Returns false when the
+    /// API is unavailable or the call fails.</summary>
+    public bool OpenSettingsWindow()
+    {
+        if (!APIAvailable)
+        {
+            return false;
+        }
+
+        try
+        {
+            return _penumbraOpenMainWindow.Invoke(TabType.Settings, string.Empty, string.Empty) == PenumbraApiEc.Success;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Failed to open the Penumbra settings window through IPC");
+            return false;
         }
     }
 

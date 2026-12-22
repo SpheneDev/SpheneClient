@@ -169,13 +169,16 @@ public partial class IntroUi : WindowMediatorSubscriberBase
                     DrawAgreementPageContent();
                     break;
                 case 2:
-                    DrawCacheSetupPageContent();
+                    DrawPluginSetupPageContent();
                     break;
                 case 3:
+                    DrawCacheSetupPageContent();
+                    break;
+                case 4:
                     _showShrinkUPage = true;
                     DrawShrinkUPageContent();
                     break;
-                case 4:
+                case 5:
                     DrawNetworkAuthenticationPageContent();
                     break;
                 default:
@@ -201,15 +204,25 @@ public partial class IntroUi : WindowMediatorSubscriberBase
     /// <summary>Wizard page index derived from config state - the furthest point reached.</summary>
     private int StatePage()
     {
-        if (_showShrinkUPage) return 3;
+        if (_showShrinkUPage) return 4;
         if (!_configService.Current.AcceptedAgreement) return _readFirstPage ? 1 : 0;
+        if (!RequiredPluginsReady()) return 2;
         if (string.IsNullOrEmpty(_configService.Current.CacheFolder)
             || !_configService.Current.InitialScanComplete
-            || !Directory.Exists(_configService.Current.CacheFolder)) return 2;
-        if (!_configService.Current.HasSeenSyncshellSettings) return 3;
-        if (!_uiShared.ApiController.ServerAlive) return 4;
-        return 5;
+            || !Directory.Exists(_configService.Current.CacheFolder)) return 3;
+        if (!_configService.Current.HasSeenSyncshellSettings) return 4;
+        if (!_uiShared.ApiController.ServerAlive) return 5;
+        return 6;
     }
+
+    /// <summary>The hard setup gate of the plugins step: both required plugins
+    /// installed and operational, plus a valid Penumbra mod directory. Readiness is
+    /// externally observable Dalamud state - no config flag, so users who already
+    /// satisfy it pass straight through to the archive step.</summary>
+    private bool RequiredPluginsReady()
+        => _pluginInstaller.PenumbraOperational
+            && _pluginInstaller.GlamourerOperational
+            && _uiShared.HasValidPenumbraModPath;
 
     /// <summary>Forward CTA on a viewed page: step the view forward, resume state flow at the frontier.</summary>
     private void AdvanceOrResume(int page)
@@ -222,7 +235,7 @@ public partial class IntroUi : WindowMediatorSubscriberBase
     {
         var scale = SpheneUI.Scale;
         var dl = ImGui.GetWindowDrawList();
-        var labels = new[] { "Welcome", "Agreement", "Archive", "Extras", "Connect" };
+        var labels = new[] { "Welcome", "Agreement", "Plugins", "Archive", "Extras", "Connect" };
         var pos = ImGui.GetCursorScreenPos();
         var avail = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
         var seg = avail / labels.Length;
@@ -398,6 +411,169 @@ public partial class IntroUi : WindowMediatorSubscriberBase
 
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
             SpheneUI.Text.ColoredWrapped(Strings.ToS.LastUpdated, ImGuiColors.DalamudGrey3);
+    }
+
+    private int _requiredPluginsBusy;
+
+    private void DrawPluginSetupPageContent()
+    {
+        var penumbraState = _pluginInstaller.GetPluginInstallState("Penumbra");
+        var glamourerState = _pluginInstaller.GetPluginInstallState("Glamourer");
+        var installBusy = Volatile.Read(ref _requiredPluginsBusy) == 1;
+        var scale = SpheneUI.Scale;
+
+        SpheneUI.Layout.SectionCard(() =>
+        {
+            SpheneUI.Text.Wrapped("Sphene synchronizes your appearance through two required plugins. One click handles everything for both - repository, download and activation.");
+
+            SpheneUI.Layout.VerticalSpace();
+            SpheneUI.Layout.RowGroup(() =>
+            {
+                DrawRequiredPluginRow("Penumbra", penumbraState);
+                DrawRequiredPluginRow("Glamourer", glamourerState);
+            }, "intro-required-plugins");
+
+            SpheneUI.Layout.VerticalSpace();
+            var bothReady = penumbraState.IsInstalled && penumbraState.IsEnabled
+                && glamourerState.IsInstalled && glamourerState.IsEnabled;
+            if (bothReady)
+            {
+                SpheneUI.Icons.Icon(FontAwesomeIcon.CheckCircle, ImGuiColors.HealerGreen);
+                ImGui.SameLine(0f, 6f * scale);
+                SpheneUI.Text.Colored("Both plugins are installed and active.", ImGuiColors.HealerGreen);
+            }
+            else
+            {
+                var anythingMissing = !penumbraState.IsInstalled || !glamourerState.IsInstalled;
+                var label = installBusy
+                    ? "Installing - please wait..."
+                    : anythingMissing ? "Install Penumbra & Glamourer" : "Enable Penumbra & Glamourer";
+                if (SpheneUI.Controls.PrimaryButton(label, FontAwesomeIcon.Download,
+                        new Vector2(-1f, 32f * scale), enabled: !installBusy))
+                {
+                    StartRequiredPluginsInstall();
+                }
+                SpheneUI.AttachTooltip("Adds the SeaOfStars repository to Dalamud if needed, then installs and activates both plugins in one go.");
+            }
+        }, title: "Required Plugins", icon: FontAwesomeIcon.PuzzlePiece);
+
+        SpheneUI.Layout.VerticalSpace();
+        SpheneUI.Layout.SectionCard(() =>
+        {
+            SpheneUI.Text.Wrapped("Penumbra stores your mods in a dedicated folder - the mod directory. " +
+                "Without it Penumbra cannot work, so Sphene cannot synchronize anything either.");
+
+            SpheneUI.Layout.VerticalSpace();
+            var accent = SpheneUI.Palette.SpheneGold;
+            DrawNumberedGuideStep(1, "Open Penumbra's settings with the button below.", accent);
+            DrawNumberedGuideStep(2, "Set the Mod Directory at the top to a folder of your choice.", accent);
+            DrawNumberedGuideStep(3, "Return here - Sphene detects the path automatically.", accent);
+
+            SpheneUI.Layout.VerticalSpace();
+            var penumbraUp = _uiShared.PenumbraApiAvailable;
+            if (SpheneUI.Controls.PrimaryButton("Open Penumbra Settings", FontAwesomeIcon.ExternalLinkAlt,
+                    new Vector2(-1f, 30f * scale), enabled: penumbraUp))
+            {
+                _uiShared.OpenPenumbraSettings();
+            }
+            SpheneUI.AttachTooltip(penumbraUp
+                ? "Opens Penumbra's window directly on the settings tab."
+                : "Available once Penumbra is installed and active.");
+
+            SpheneUI.Layout.VerticalSpace();
+            if (_uiShared.HasValidPenumbraModPath)
+            {
+                SpheneUI.Icons.Icon(FontAwesomeIcon.CheckCircle, ImGuiColors.HealerGreen);
+                ImGui.SameLine(0f, 6f * scale);
+                SpheneUI.Text.Colored("Mod directory detected:", ImGuiColors.HealerGreen);
+                ImGui.SameLine(0f, 6f * scale);
+                SpheneUI.Text.Colored(_uiShared.PenumbraModDirectory, ImGuiColors.DalamudGrey3);
+            }
+            else
+            {
+                SpheneUI.Icons.Icon(FontAwesomeIcon.TimesCircle, ImGuiColors.DalamudRed);
+                ImGui.SameLine(0f, 6f * scale);
+                SpheneUI.Text.Colored("No valid mod directory set yet.", ImGuiColors.DalamudRed);
+            }
+        }, title: "Penumbra Mod Directory", icon: FontAwesomeIcon.FolderOpen);
+
+        SpheneUI.Layout.VerticalSpace();
+        SpheneUI.Text.MutedWrapped("Optional integrations like Customize+, Honorific or Moodles stay optional - manage them anytime in Settings \u2192 Plugins.");
+    }
+
+    private static void DrawRequiredPluginRow(string label, PluginInstallerService.PluginInstallState state)
+    {
+        string status;
+        Vector4 color;
+        if (!state.IsInstalled)
+        {
+            status = "not installed";
+            color = ImGuiColors.DalamudRed;
+        }
+        else if (!state.IsEnabled)
+        {
+            status = "installed - disabled";
+            color = ImGuiColors.DalamudYellow;
+        }
+        else
+        {
+            status = state.HasUpdate ? "active - update available" : "active";
+            color = ImGuiColors.HealerGreen;
+        }
+        SpheneUI.Rows.Value(label, status, valueColor: color);
+    }
+
+    private static void DrawNumberedGuideStep(int number, string text, Vector4 accent)
+    {
+        SpheneUI.Text.Colored($"{number}.", accent);
+        ImGui.SameLine(0f, 8f * SpheneUI.Scale);
+        SpheneUI.Text.Wrapped(text);
+    }
+
+    private void StartRequiredPluginsInstall()
+    {
+        if (Interlocked.CompareExchange(ref _requiredPluginsBusy, 1, 0) != 0)
+        {
+            return;
+        }
+
+        // capture the per-plugin course of action on the UI thread - Dalamud's
+        // installed-plugin lists are not re-read off-thread afterwards
+        var actions = new Dictionary<string, bool>(StringComparer.Ordinal)
+        {
+            ["Penumbra"] = !_pluginInstaller.GetPluginInstallState("Penumbra").IsInstalled,
+            ["Glamourer"] = !_pluginInstaller.GetPluginInstallState("Glamourer").IsInstalled,
+        };
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _pluginInstaller.AddRepoViaReflectionAsync(PluginInstallerService.SeaOfStarsRepoUrl, "SeaOfStars Repo").ConfigureAwait(false);
+                await Task.Delay(1500).ConfigureAwait(false);
+                foreach (var (name, needsInstall) in actions)
+                {
+                    if (needsInstall)
+                    {
+                        await _pluginInstaller.InstallPluginViaReflectionAsync(name).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await _pluginInstaller.EnablePluginViaReflectionAsync(name).ConfigureAwait(false);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Required plugin installation failed");
+                Mediator.Publish(new NotificationMessage("Error",
+                    "Failed to install the required plugins - check the Dalamud logs.", NotificationType.Error));
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _requiredPluginsBusy, 0);
+            }
+        });
     }
 
     private void DrawCacheSetupPageContent()
@@ -638,6 +814,21 @@ public partial class IntroUi : WindowMediatorSubscriberBase
                 }
                 break;
             case 2:
+                if (RequiredPluginsReady())
+                {
+                    if (SpheneUI.Controls.PrimaryButton("Continue",
+                            Dalamud.Interface.FontAwesomeIcon.ArrowRight, fullW, successColor))
+                    {
+                        AdvanceOrResume(page);
+                    }
+                }
+                else
+                {
+                    SpheneUI.Controls.PrimaryButton("Continue - complete the steps above first",
+                        Dalamud.Interface.FontAwesomeIcon.Lock, fullW, enabled: false);
+                }
+                break;
+            case 3:
                 if (!_cacheMonitor.IsScanRunning && !string.IsNullOrEmpty(_configService.Current.CacheFolder)
                     && _uiShared.HasValidPenumbraModPath && Directory.Exists(_configService.Current.CacheFolder)
                     && SpheneUI.Controls.PrimaryButton("Start Archive Scan",
@@ -646,7 +837,7 @@ public partial class IntroUi : WindowMediatorSubscriberBase
                     _cacheMonitor.InvokeScan();
                 }
                 break;
-            case 3:
+            case 4:
                 if (SpheneUI.Controls.PrimaryButton("Continue to Authentication",
                         Dalamud.Interface.FontAwesomeIcon.ArrowRight, fullW, successColor))
                 {
@@ -656,7 +847,7 @@ public partial class IntroUi : WindowMediatorSubscriberBase
                     _viewPage = null;
                 }
                 break;
-            case 4:
+            case 5:
                 if (_useLegacyLogin && _secretKey.Length == 64 && Base32Regex().IsMatch(_secretKey)
                     && SpheneUI.Controls.PrimaryButton("Save Authentication Key",
                         Dalamud.Interface.FontAwesomeIcon.Key, fullW, successColor))

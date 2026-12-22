@@ -643,6 +643,24 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         RecreateLazy();
     }
 
+    public void ReceiveEmoteState(Sphene.API.Dto.User.EmoteStateUpdateDto dto)
+    {
+        if (dto.Sender == null)
+        {
+            Logger.LogWarning("Received emote state update with null Sender");
+            return;
+        }
+
+        if (_allClientPairs.TryGetValue(dto.Sender, out _))
+        {
+            Mediator.Publish(new PairEmoteStateReceivedMessage(dto.Sender, dto));
+        }
+        else
+        {
+            Logger.LogDebug("Emote state sender {User} not found in client pairs", dto.Sender.AliasOrUID);
+        }
+    }
+
     public void ReceiveBypassEmote(BypassEmoteUpdateDto dto)
     {
         if (dto.Sender == null)

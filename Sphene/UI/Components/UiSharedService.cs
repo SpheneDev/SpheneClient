@@ -149,6 +149,18 @@ public partial class UiSharedService : DisposableMediatorSubscriberBase
     public IFontHandle GameFont { get; init; }
     public bool HasValidPenumbraModPath => !(_ipcManager.Penumbra.ModDirectory ?? string.Empty).IsNullOrEmpty() && Directory.Exists(_ipcManager.Penumbra.ModDirectory);
 
+    /// <summary>Raw Penumbra mod directory as configured in Penumbra (empty when unset
+    /// or Penumbra unavailable) - for status display without validity checks.</summary>
+    public string PenumbraModDirectory => _ipcManager.Penumbra.ModDirectory ?? string.Empty;
+
+    /// <summary>Whether Penumbra's IPC API is operational right now - the prerequisite
+    /// for opening its settings window or reading a meaningful mod directory.</summary>
+    public bool PenumbraApiAvailable => _ipcManager.Penumbra.APIAvailable;
+
+    /// <summary>Opens Penumbra's settings tab through IPC so the user can set the mod
+    /// directory. Returns false when Penumbra is not operational.</summary>
+    public bool OpenPenumbraSettings() => _ipcManager.Penumbra.OpenSettingsWindow();
+
     public IFontHandle DisplayFont { get; init; }
 
     public IFontHandle HeadingFont { get; init; }

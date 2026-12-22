@@ -767,7 +767,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             }
             _logger.LogDebug("[Nameplate] Tick: players={players} self={self} matched={matched} icons={icons} occ={occ} gpu={gpu} pl={plates}{iconOrder}",
                 playerCount, selfPlatePresent, matchedCount, _iconPositions.Count, _occDebug ?? "-",
-                _configService.Current.SupporterNameplateGpuOcclusion ? _gpuMask.Status : "off",
+                _gpuMask.Status,
                 _plates.DebugText ?? "-", _plates.OrderDebug.ToString());
         }
         LogStartupGates();
@@ -4589,37 +4589,36 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             }
             _occRejectDebug.Clear();
             SubtractPlateOccluders(min, rectMax, entry, out var plateClips, out var chromeClips);
-            if (_configService.Current.SupporterNameplateGpuOcclusion)
+            // GPU occlusion is always on - the collision cell path below only
+            // runs when the GPU mask is unavailable on this machine.
+            var glyphMasks = CollectTextMasks(min, rectMax, entry);
+            var mask = _gpuMask.Begin(drawList, entry.PlateIndex, entry.TargetWorldPos,
+                _maskTexture, _mask2Texture, _mask3Texture, _mask4Texture,
+                _mask5Texture, _mask6Texture, _mask7Texture, _mask8Texture,
+                _maskScreen, _maskUv,
+                _maskChannel, _maskAlpha, _maskTexSel, _maskEdge, glyphMasks);
+            if (mask != 0)
             {
-                var glyphMasks = CollectTextMasks(min, rectMax, entry);
-                var mask = _gpuMask.Begin(drawList, entry.PlateIndex, entry.TargetWorldPos,
-                    _maskTexture, _mask2Texture, _mask3Texture, _mask4Texture,
-                    _mask5Texture, _mask6Texture, _mask7Texture, _mask8Texture,
-                    _maskScreen, _maskUv,
-                    _maskChannel, _maskAlpha, _maskTexSel, _maskEdge, glyphMasks);
-                if (mask != 0)
+                LogMilestone(ref _cutoutsActiveLogged, "gpu mask");
+                var fontsReady = 0;
+                foreach (var h in _fontHandles)
                 {
-                    LogMilestone(ref _cutoutsActiveLogged, "gpu mask");
-                    var fontsReady = 0;
-                    foreach (var h in _fontHandles)
-                    {
-                        if (h.Available)
-                            fontsReady++;
-                    }
-                    _occDebug = $"gpu+{chromeClips?.Count ?? 0}np/{glyphMasks}g f{fontsReady}/{_fontHandles.Count} hud{_plates.HudScanUnits}u{_plates.HudScanNodes}n:{_plates.HudCount}{(_plates.HudSourceName != null ? $"[{_plates.HudSourceName}|{(_plates.HudSourceSolid ? "s" : "t")}]" : "")} v{_plates.HudRejState} a{_plates.HudRejChain} b{_plates.HudRejBound} r{_plates.HudRejSrv} ir({min.X:0},{min.Y:0},{rectMax.X:0},{rectMax.Y:0}) {_occRejectDebug}";
-                    try
-                    {
-                        if (chromeClips is { Count: 0 })
-                            continue;
-                        DrawOverlayClipped(drawList, chromeClips, handle, uv0, uv1, min, size, label,
-                            labelColor, entry.IconLabelEdgeColor, labelSize, anchor.Y, entryScale, ps, testSize, plateAlpha);
-                    }
-                    finally
-                    {
-                        GpuNameplateImGuiMask.End(drawList, mask);
-                    }
-                    continue;
+                    if (h.Available)
+                        fontsReady++;
                 }
+                _occDebug = $"gpu+{chromeClips?.Count ?? 0}np/{glyphMasks}g f{fontsReady}/{_fontHandles.Count} hud{_plates.HudScanUnits}u{_plates.HudScanNodes}n:{_plates.HudCount}{(_plates.HudSourceName != null ? $"[{_plates.HudSourceName}|{(_plates.HudSourceSolid ? "s" : "t")}]" : "")} v{_plates.HudRejState} a{_plates.HudRejChain} b{_plates.HudRejBound} r{_plates.HudRejSrv} ir({min.X:0},{min.Y:0},{rectMax.X:0},{rectMax.Y:0}) {_occRejectDebug}";
+                try
+                {
+                    if (chromeClips is { Count: 0 })
+                        continue;
+                    DrawOverlayClipped(drawList, chromeClips, handle, uv0, uv1, min, size, label,
+                        labelColor, entry.IconLabelEdgeColor, labelSize, anchor.Y, entryScale, ps, testSize, plateAlpha);
+                }
+                finally
+                {
+                    GpuNameplateImGuiMask.End(drawList, mask);
+                }
+                continue;
             }
             if (plateClips is { Count: 0 })
                 continue;
@@ -4724,7 +4723,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     /// </summary>
     internal unsafe nint BeginFxLayer(in NameplateFxContext ctx, NameplateFxLayer layer)
     {
-        if (!_configService.Current.SupporterNameplateGpuOcclusion || ctx.WorldPos == Vector3.Zero)
+        if (ctx.WorldPos == Vector3.Zero)
             return 0;
         var (min, max) = ctx.FxBounds;
         var entry = new IconDrawPosition(Vector2.Zero, ctx.WorldPos, ctx.WorldPos, ctx.Plate,

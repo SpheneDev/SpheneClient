@@ -3087,7 +3087,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         {
             SupporterNameplateOptionBlock.DrawShowSupporterNameplateOption(_configService, _uiShared, "AppearanceShowSupporterNameplate");
             SupporterNameplateOptionBlock.DrawSupporterIconSizeOption(_configService, "AppearanceSupporterIconSize");
-            SupporterNameplateOptionBlock.DrawGpuDepthOcclusionOption(_configService, "AppearanceGpuDepthOcclusion");
         }, "Controls how supporter symbols, icons and labels appear on in-game nameplates for you.");
 
         DrawSettingsCard("Profile Settings", FontAwesomeIcon.UserCog, () =>

@@ -530,12 +530,20 @@ same language as nav rails and the header band:
 - `Layout.HeadedRowGroup(title, content, icon, description?, accent?)`
   is **the canonical settings card**: a `RowGroup` under an integrated
   `CardHeader` - accent-tinted header band, bare accent icon glyph (no
-  plate), `HeadingFont` title, optional one-line muted description,
-  optional `· N` count and right-docked icon actions - then a full-width
-  divider and the body. All ~45 `DrawSettingsCard` sites route through it
+  plate), `HeadingFont` title, optional `· N` count and right-docked icon
+  actions - then a full-width divider and the body. The header band is
+  always a single uniform title line; an optional description never lives
+  in the header but renders as the first body element inside the
+  **description well** (`CardDescriptionWell`): wrapped secondary-bright
+  text (never ellipsized) in a tonal rounded well whose fill steps between
+  card surface and header band, marked by a constant-width accent seam
+  that hugs the well's rounded left contour and tapers to a rightward
+  point inside both corner arcs - the card reads as a tonal cascade
+  band → well → body.
+  All ~45 `DrawSettingsCard` sites route through it
   plus the Edit Profile privacy card. `Layout.HeadedSurface` is the
   identical chrome for free-content bodies. `Layout.CardHeader` is the
-  standalone geometry helper (icon/title/description/actions measured and
+  standalone geometry helper (icon/title/count/actions measured and
   painted into a caller-managed surface) for bespoke headed panels.
 - **Card-header icons are required and semantic (Variant B).** Every
   integrated card header takes a `FontAwesomeIcon` chosen for the card's
@@ -926,6 +934,17 @@ page is left (see `CharaDataHubUi`).
 to `ContentRightBound`. Never place it in `SameLine` chains, table cells,
 inside narrow children, or before text that must follow on the same row -
 use `Controls.Checkbox` (compact themed box, label flows inline) there.
+The optional `inlineHint` draws muted text inline directly after the label
+(`Label · default: on`) — the uniform position for value/default hints.
+The same middot-suffix pattern is available on group headings via
+`Layout.SettingsGroup(inlineHint: …)`, so a hint always reads as a suffix
+of the naming text regardless of whether the entry is a single control row
+or a multi-control group. Never put default hints in the row's trailing
+zone: the switch keeps its standard right-edge docking there, aligned with
+plain toggle rows in neighboring groups. (The right-aligned `hint` on
+`SettingsGroup` remains for dynamic metadata like filter counts.)
+For standalone single-control settings entries prefer a meaningful full
+label plus an inlineHint over a bare `Enabled` row.
 
 ## Images
 

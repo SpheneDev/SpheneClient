@@ -1907,10 +1907,9 @@ public sealed class SupporterNameplateStudioUi
                 SpheneUI.Layout.RowGroup(() =>
                 {
                     SupporterNameplateOptionBlock.DrawSupporterIconSizeOption(_configService, "StudioIconSize");
-                    SupporterNameplateOptionBlock.DrawGpuDepthOcclusionOption(_configService, "StudioGpuDepthOcclusion");
                     SupporterNameplateOptionBlock.DrawShowSupporterNameplateOption(_configService, _uiShared, "StudioShowSupporterNameplate");
                 }, id: "studio-advanced");
-                SpheneUI.Controls.HelpText("Occlusion, icon size and visibility apply to every supporter plate on your screen. Diagnostic overlays and mask tuning live on the Debug settings page.");
+                SpheneUI.Controls.HelpText("Icon size and visibility apply to every supporter plate on your screen. Diagnostic overlays and mask tuning live on the Debug settings page.");
             }
         });
     }

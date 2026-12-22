@@ -64,6 +64,7 @@ public record BypassEmoteMessage(string BypassEmoteData) : MessageBase;
 public record BypassEmoteModePromptMessage(int ActualMode) : MessageBase;
 public record PairCharacterDataAppliedMessage(nint CharacterAddress, string? Uid = null, bool IsDataChange = true, bool IsModDataChange = false, string? ChangeSummary = null) : MessageBase;
 public record BypassEmoteUpdateMessage(string BypassEmoteData, string DataHash) : MessageBase;
+public record PairEmoteStateReceivedMessage(Sphene.API.Data.UserData Sender, Sphene.API.Dto.User.EmoteStateUpdateDto State) : MessageBase;
 public record PairBypassEmoteReceivedMessage(UserData Sender, string BypassEmoteData) : MessageBase;
 public record TransientResourceChangedMessage(IntPtr Address) : MessageBase;
 public record TransientFilesDetectedMessage(List<string> FilePaths) : MessageBase;
@@ -338,6 +339,11 @@ public record ThemeNavigateToButtonSettingsMessage(string ButtonStyleKey) : Mess
 public record CompactUiStickToSettingsMessage(bool Enabled, Vector2 SettingsPos, Vector2 SettingsSize) : SameThreadMessage;
 
 public record OpenPairRequestsUiMessage : SameThreadMessage;
+
+// Opens the New Options window as a preview for one specific release tag,
+// regardless of the seen state - development tooling, nothing publishes this
+// outside devbridge builds.
+public record OpenNewOptionsPreviewMessage(string Tag) : SameThreadMessage;
 
 // Server announcements · publish pushes carry the DTO for the toast,
 // changed asks every cache to invalidate.

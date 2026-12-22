@@ -739,6 +739,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         OnUpdateUserIndividualPairStatusDto(dto => _ = Client_UpdateUserIndividualPairStatusDto(dto));
         OnUserReceiveFileNotification(dto => _ = Client_UserReceiveFileNotification(dto));
         OnUserReceiveBypassEmote(dto => _ = Client_UserReceiveBypassEmote(dto));
+        OnUserReceiveEmoteState(dto => _ = Client_UserReceiveEmoteState(dto));
         OnUserReceiveCharacterDataAcknowledgment(dto => _ = Client_UserReceiveCharacterDataAcknowledgment(dto));
         OnUserReceiveCharacterDataAcknowledgmentV2(dto => _ = Client_UserReceiveCharacterDataAcknowledgmentV2(dto));
         OnUserCharacterDataRefreshRequested(dto => _ = Client_UserCharacterDataRefreshRequested(dto));
@@ -811,6 +812,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         _spheneHub.Remove(nameof(Client_UpdateUserIndividualPairStatusDto));
         _spheneHub.Remove(nameof(Client_UserReceiveFileNotification));
         _spheneHub.Remove(nameof(Client_UserReceiveBypassEmote));
+        _spheneHub.Remove(nameof(Client_UserReceiveEmoteState));
         _spheneHub.Remove(nameof(Client_UserReceiveCharacterDataAcknowledgment));
         _spheneHub.Remove(nameof(Client_UserReceiveCharacterDataAcknowledgmentV2));
         _spheneHub.Remove(nameof(Client_UserCharacterDataRefreshRequested));

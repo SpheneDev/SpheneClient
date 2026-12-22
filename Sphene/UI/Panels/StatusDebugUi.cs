@@ -72,6 +72,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
     private readonly UiSharedService _uiShared;
     private readonly PerformanceCollectorService _performanceCollector;
     private readonly Services.Gifs.IGifProvider _gifProvider;
+    private readonly Services.EmoteSync.IEmoteSyncDebugData? _emoteSyncDebugData;
     private API.Data.CharacterData? _lastCreatedCharacterData;
     
     private enum DebugLogLevel
@@ -132,7 +133,8 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         ActiveMismatchTrackerService mismatchTracker,
         Services.Gifs.IGifProvider gifProvider,
         EnhancedAcknowledgmentManager? acknowledgmentManager = null,
-        SessionAcknowledgmentManager? sessionAcknowledgmentManager = null)
+        SessionAcknowledgmentManager? sessionAcknowledgmentManager = null,
+        Services.EmoteSync.IEmoteSyncDebugData? emoteSyncDebugData = null)
         : base(logger, mediator, "Sphene Status Debug###SpheneStatusDebug", performanceCollectorService)
     {
         _logger = logger;
@@ -147,6 +149,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         _mismatchTracker = mismatchTracker;
         _acknowledgmentManager = acknowledgmentManager;
         _sessionAcknowledgmentManager = sessionAcknowledgmentManager;
+        _emoteSyncDebugData = emoteSyncDebugData;
         
         IsOpen = false;
         SizeConstraints = new()
@@ -823,6 +826,11 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             return;
         }
 
+        using (var t = ImRaii.TabItem("Emote Sync"))
+        {
+            if (t) DrawEmoteSyncTab();
+        }
+
         using (var t = ImRaii.TabItem("Mismatch Tracker"))
         {
             if (t)
@@ -847,10 +855,139 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             if (t) DrawPerformanceTab();
         }
 
+
         using (var t = ImRaii.TabItem("Tools"))
         {
             if (t) DrawToolsTab();
         }
+    }
+
+    private static string FormatEmoteState(Services.EmoteSync.EmoteStateSnapshot state)
+    {
+        if (state.IsIdle) return "idle";
+        var modeName = state.Mode switch
+        {
+            3 => "EmoteLoop",
+            11 => "InPositionLoop",
+            1 => "Normal",
+            4 => "Mounted",
+            _ => $"Mode{state.Mode}",
+        };
+        var poseName = state.PoseType switch
+        {
+            0 => "Idle",
+            1 => "WeaponDrawn",
+            2 => "Sit",
+            3 => "GroundSit",
+            4 => "Doze",
+            5 => "Umbrella",
+            6 => "Accessory",
+            _ => $"Pose{state.PoseType}",
+        };
+        var parts = $"emote {state.EmoteId}";
+        if (state.PoseType != 0) parts += $" {poseName}";
+        if (state.CPoseState != 0) parts += $" cpose{state.CPoseState}";
+        if (state.Mode != 1) parts += $" {modeName}/{state.ModeParam}";
+        return parts;
+    }
+
+    private void DrawEmoteSyncTab()
+    {
+        if (_emoteSyncDebugData == null)
+        {
+            SpheneUI.Text.Wrapped("Emote sync services are not available.");
+            return;
+        }
+
+        var ownState = _emoteSyncDebugData.LastSentState;
+        SpheneUI.Layout.HeadedRowGroup("Own State (Sender)", () =>
+        {
+            if (ownState.HasValue)
+            {
+                var age = DateTime.UtcNow - _emoteSyncDebugData.LastSendUtc;
+                SpheneUI.Text.Plain(FormatEmoteState(ownState.Value));
+                ImGui.SameLine();
+                SpheneUI.Text.Muted($"  sent {age.TotalSeconds:F0}s ago");
+            }
+            else
+            {
+                SpheneUI.Text.Muted("nothing sent yet (no visible recipients)");
+            }
+        }, FontAwesomeIcon.Upload, "The emote/pose state this client currently broadcasts to visible pairs.",
+        id: "statusdebug-emotesync-own");
+
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+
+        var debugInfo = _emoteSyncDebugData.GetPairDebugInfo();
+        SpheneUI.Layout.HeadedRowGroup("Pair States (Receiver)", () =>
+        {
+            if (debugInfo.Count == 0)
+            {
+                SpheneUI.Text.Muted("No pair states tracked yet.");
+                return;
+            }
+
+            foreach (var info in debugInfo.OrderBy(i => i.Uid, StringComparer.Ordinal))
+            {
+                var pairName = _pairManager.GetPairByUID(info.Uid)?.UserData.AliasOrUID ?? info.Uid;
+                var mismatch = info.Mismatch;
+
+                if (mismatch)
+                {
+                    SpheneUI.Text.Colored($"! {pairName}", SpheneUI.Colors.Danger);
+                }
+                else
+                {
+                    SpheneUI.Text.Plain(pairName);
+                }
+
+                var desiredText = info.Desired.HasValue ? FormatEmoteState(info.Desired.Value) : "no data";
+                var desiredAge = info.DesiredReceivedAtUtc != DateTime.MinValue
+                    ? $" ({(DateTime.UtcNow - info.DesiredReceivedAtUtc).TotalSeconds:F0}s ago)"
+                    : string.Empty;
+
+                using (ImRaii.PushIndent(SpheneUI.Spacing.X16))
+                {
+                    SpheneUI.Text.Muted("desired:");
+                    ImGui.SameLine();
+                    SpheneUI.Text.Plain(desiredText);
+                    ImGui.SameLine();
+                    SpheneUI.Text.Muted(desiredAge);
+
+                    SpheneUI.Text.Muted("actual: ");
+                    ImGui.SameLine();
+                    if (info.ActualLive)
+                    {
+                        var actualMismatch = mismatch;
+                        if (actualMismatch)
+                            SpheneUI.Text.Colored(FormatEmoteState(info.Actual), SpheneUI.Colors.Danger);
+                        else
+                            SpheneUI.Text.Plain(FormatEmoteState(info.Actual));
+                    }
+                    else
+                    {
+                        SpheneUI.Text.Muted("(object not live)");
+                    }
+
+                    ImGui.SameLine();
+                    var statusColor = string.Equals(info.Status, "MISMATCH", StringComparison.Ordinal) ? SpheneUI.Colors.Danger
+                        : string.Equals(info.Status, "in sync", StringComparison.Ordinal) ? SpheneUI.Colors.Success
+                        : string.Equals(info.Status, "idle", StringComparison.Ordinal) ? SpheneUI.Colors.TextMuted
+                        : SpheneUI.Colors.Warning;
+                    SpheneUI.Text.Colored($"  [{info.Status}]", statusColor);
+
+                    if (info.CorrectionCount > 0 || info.LastCorrectionDescription != null)
+                    {
+                        var since = info.LastCorrectionUtc != DateTime.MinValue
+                            ? $" ({(DateTime.UtcNow - info.LastCorrectionUtc).TotalSeconds:F0}s ago)"
+                            : string.Empty;
+                        SpheneUI.Text.Muted($"corrections: {info.CorrectionCount}, last: {info.LastCorrectionDescription ?? "-"}{since}");
+                    }
+                }
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            }
+        }, FontAwesomeIcon.ExchangeAlt, "Desired (sender truth) vs. actually displayed emote state per visible pair. Mismatches are highlighted.",
+        id: "statusdebug-emotesync-pairs");
     }
 
     private void DrawPerformanceTab()
@@ -878,6 +1015,24 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             SpheneUI.AttachTooltip("Opens the Network Event Log window.");
         }, FontAwesomeIcon.Tools, "Open dedicated windows for acknowledgment and event monitoring.",
         id: "statusdebug-tools-windows");
+
+#if SPHENE_DEV_BRIDGE
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+
+        SpheneUI.Layout.HeadedRowGroup("New Options Preview", () =>
+        {
+            var tags = UpdateOptionPanel.GetKnownTags();
+            var selected = SpheneUI.Controls.Combo("Version##newoptionspreviewtag", tags,
+                t => t ?? string.Empty, initialSelectedItem: tags.FirstOrDefault());
+            if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Eye, "Open New Options preview")
+                && !string.IsNullOrEmpty(selected))
+            {
+                Mediator.Publish(new OpenNewOptionsPreviewMessage(selected));
+            }
+            SpheneUI.AttachTooltip("Opens the New Options window with exactly this version's entries, regardless of the seen state. Closing the preview does not mark anything as seen.");
+        }, FontAwesomeIcon.ListUl, "DevBridge-only: preview the New Options panel for a chosen release tag.",
+        id: "statusdebug-newoptions-preview");
+#endif
 
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 

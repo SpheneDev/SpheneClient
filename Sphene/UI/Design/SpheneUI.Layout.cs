@@ -275,11 +275,15 @@ public static partial class SpheneUI
             var bandBottom = -1f;
             if (!string.IsNullOrEmpty(title))
             {
-                var headerBottom = CardHeader(title, icon, description, accent,
+                var headerBottom = CardHeader(title, icon, accent,
                     count, innerRight, actions);
                 bandBottom = headerBottom + bandTopPad;
                 ImGui.SetCursorScreenPos(new Vector2(cardMin.X + padX,
                     bandBottom + HeaderBodyGap));
+                if (!string.IsNullOrWhiteSpace(description))
+                {
+                    CardDescriptionWell(description, accent, innerWidth);
+                }
             }
             using (ImRaii.Group())
             {
@@ -346,10 +350,12 @@ public static partial class SpheneUI
         /// <summary>
         /// Integrated card header row · optional semantic accent icon in a
         /// uniform invisible slot (fixed width - <see cref="CardHeaderIconSlot"/>,
-        /// no plate), heading title, optional count, optional muted
-        /// description under the title and right-aligned icon actions -
-        /// icon, title block and actions all vertically centered against
-        /// each other from real font metrics. The title always begins at
+        /// no plate), heading title, optional count and right-aligned icon
+        /// actions - icon, title and actions all vertically centered against
+        /// each other from real font metrics. The header is always a single
+        /// title line so stacked cards share one uniform band height;
+        /// descriptions live in the card body instead
+        /// (<see cref="CardDescriptionWell"/>). The title always begins at
         /// left + slot + gap regardless of the glyph's rendered width, so
         /// stacked card headers share one title column. A null icon leaves
         /// the slot empty so the title column still aligns.
@@ -361,7 +367,7 @@ public static partial class SpheneUI
         /// the first real row still skips its separator.
         /// </summary>
         public static float CardHeader(string title, FontAwesomeIcon? icon = null,
-            string? description = null, Vector4? accent = null, int? count = null,
+            Vector4? accent = null, int? count = null,
             float rightEdge = -1f,
             params (FontAwesomeIcon Icon, string Tooltip, Action OnClick)?[] actions)
         {
@@ -384,9 +390,7 @@ public static partial class SpheneUI
                     titleW = ImGui.CalcTextSize(title).X;
                 }
             }
-            var hasDesc = !string.IsNullOrWhiteSpace(description);
-            var blockH = titleH + (hasDesc ? 2f * scale + lineH : 0f);
-            var rowH = MathF.Max(iconSize.Y, blockH);
+            var rowH = MathF.Max(iconSize.Y, titleH);
             // Uniform invisible icon slot · every integrated card header
             // reserves the same horizontal area, so the title's X offset
             // never depends on the glyph's rendered width:
@@ -447,7 +451,7 @@ public static partial class SpheneUI
             // the title line) - no plate, no tile, it reads as part of the
             // heading itself.
             var glyphX = headerMin.X + MathF.Max(0f, (iconSlotW - iconSize.X) * 0.5f);
-                var glyphY = headerMin.Y + (rowH - blockH) * 0.5f
+                var glyphY = headerMin.Y + (rowH - titleH) * 0.5f
                     + (titleH - iconSize.Y) * 0.5f;
                 if (icon.HasValue)
                 {
@@ -460,7 +464,7 @@ public static partial class SpheneUI
 
             // Title/description block · clipped left of the action dock so a
             // long title never runs under the buttons.
-            var titleY = headerMin.Y + (rowH - blockH) * 0.5f;
+            var titleY = headerMin.Y + (rowH - titleH) * 0.5f;
             drawList.PushClipRect(new Vector2(textX, headerMin.Y - 1f),
                 new Vector2(MathF.Max(textX + 4f, textRight),
                     headerMin.Y + rowH + 1f), true);
@@ -482,14 +486,6 @@ public static partial class SpheneUI
                         titleY + (titleH - lineH) * 0.5f),
                     ColorUtils.ToU32(Colors.TextMuted), $"· {count.Value}");
             }
-            if (hasDesc)
-            {
-                drawList.AddText(new Vector2(textX,
-                        titleY + titleH + 2f * scale),
-                    ColorUtils.ToU32(Colors.TextMuted),
-                    Text.Ellipsize(description!,
-                        MathF.Max(20f, textRight - textX)));
-            }
             drawList.PopClipRect();
 
             ImGui.SetCursorScreenPos(new Vector2(headerMin.X,
@@ -501,6 +497,154 @@ public static partial class SpheneUI
         /// integrated card header reserves (≈ glyph + breathing room);
         /// titles always begin at left + slot + <see cref="Spacing.X8"/>.</summary>
         private const float CardHeaderIconSlot = 20f;
+
+        /// <summary>
+        /// Card description well · the dedicated zone for a headed card's
+        /// description, rendered as the first body element below the header
+        /// divider. Wrapped secondary-bright text inside a tonal rounded
+        /// well whose fill steps between the card surface and the header
+        /// band, marked by a constant-width accent seam that hugs the
+        /// rounded left contour and tapers to a rightward point inside both
+        /// corner arcs, so the card reads as a tonal cascade: band
+        /// (strongest accent tint) → well → body (plain surface). Text
+        /// wraps at the well width and is never ellipsized. Advances the
+        /// flow cursor below the well plus a small trailing gap.
+        /// </summary>
+        internal static void CardDescriptionWell(string description, Vector4 tone, float width)
+        {
+            var scale = SpheneUI.Scale;
+            var drawList = ImGui.GetWindowDrawList();
+            var pos = ImGui.GetCursorScreenPos();
+            var padX = Spacing.X10.Scaled;
+            var padY = Spacing.X4.Scaled + Spacing.X2.Scaled;
+            var wrapWidth = MathF.Max(20f, width - padX * 2f);
+            var textSize = ImGui.CalcTextSize(description, wrapWidth: wrapWidth);
+            var boxMax = new Vector2(pos.X + width,
+                pos.Y + textSize.Y + padY * 2f);
+            var fill = NavRailBandColor();
+            var radius = AccentCardRounding * scale * 0.75f;
+
+            var wellFill = ColorUtils.LerpColor(fill, tone, 0.08f);
+            drawList.AddRectFilled(pos, boxMax, ColorUtils.ToU32(wellFill), radius);
+            // Tapered accent seam hugging the well's rounded left contour ·
+            // echoes the card seam language and marks the zone as a
+            // deliberate caption area rather than a tonal smudge.
+            DrawWellSeam(drawList, pos, boxMax, radius, tone, wellFill);
+
+            var innerMin = pos + new Vector2(padX, padY);
+            ImGui.SetCursorScreenPos(innerMin);
+            using (ImRaii.PushColor(ImGuiCol.Text, Colors.TextSecondary))
+            {
+                // PushTextWrapPos is window-local, not screen space.
+                var wrapLocalX = pos.X - ImGui.GetWindowPos().X + width - padX;
+                ImGui.PushTextWrapPos(wrapLocalX);
+                ImGui.TextUnformatted(description);
+                ImGui.PopTextWrapPos();
+            }
+
+            ImGui.SetCursorScreenPos(new Vector2(pos.X, boxMax.Y + Spacing.X4.Scaled));
+        }
+
+        /// <summary>
+        /// The description well's left accent seam as a constant-width
+        /// brushstroke following the well's rounded left contour: full width
+        /// along the straight edge, tapering to a point only inside the
+        /// corner arcs - the sweep reaches most of the way around each
+        /// corner, so both tips run out pointing rightward along the arc
+        /// tangent. The inset contour is stroked sample-to-sample with
+        /// per-segment thickness - high-level lines only, so the taper
+        /// rasterizes through the same antialiased mesh generation as every
+        /// other shape. The seam color is precomposed opaque against the
+        /// well fill, so overlapping joint caps overwrite identical color
+        /// instead of double-blending.
+        /// </summary>
+        private static void DrawWellSeam(ImDrawListPtr drawList, Vector2 min, Vector2 max,
+            float radius, Vector4 tone, Vector4 wellFill)
+        {
+            const float arcFraction = 0.8f;
+            var scale = SpheneUI.Scale;
+            var inset = 2f * scale;
+            var maxWidth = 2.5f * scale;
+            var r = MathF.Max(1f, radius - inset);
+            var x = min.X + inset;
+            var topCenter = new Vector2(x + r, min.Y + inset + r);
+            var bottomCenter = new Vector2(x + r, max.Y - inset - r);
+            var straightTop = topCenter.Y;
+            var straightBottom = MathF.Max(straightTop, bottomCenter.Y);
+
+            var halfPi = MathF.PI * 0.5f;
+            var arcSweep = arcFraction * halfPi;
+            var arcLen = arcSweep * r;
+            var straightLen = straightBottom - straightTop;
+            var totalLen = 2f * arcLen + straightLen;
+            if (totalLen <= 0.01f)
+            {
+                return;
+            }
+
+            var color = ColorUtils.ToU32(ColorUtils.LerpColor(wellFill, tone, 0.6f));
+            var step = MathF.Max(0.3f * scale, totalLen / 160f);
+            var prevCenter = Vector2.Zero;
+            var prevWidth = 0f;
+            var hasPrev = false;
+            for (var s = 0f; s <= totalLen + step * 0.5f; s += step)
+            {
+                var clamped = MathF.Min(s, totalLen);
+                Vector2 outer;
+                Vector2 inward;
+                if (clamped < arcLen)
+                {
+                    // Top tip -> corner arc down into the straight edge:
+                    // angle sweeps from PI + arcSweep back to PI.
+                    var angle = MathF.PI + arcSweep - clamped / r;
+                    var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+                    outer = topCenter + dir * r;
+                    inward = -dir;
+                }
+                else if (clamped < arcLen + straightLen)
+                {
+                    outer = new Vector2(x, straightTop + (clamped - arcLen));
+                    inward = Vector2.UnitX;
+                }
+                else
+                {
+                    // Straight edge end -> corner arc curving toward the
+                    // bottom edge: angle sweeps from PI down to PI - arcSweep.
+                    var angle = MathF.PI - (clamped - arcLen - straightLen) / r;
+                    var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+                    outer = bottomCenter + dir * r;
+                    inward = -dir;
+                }
+
+                // Constant width along the strip - the taper lives entirely
+                // inside the two corner arcs: zero at each tip, reaching full
+                // width where the arc meets the straight edge.
+                var taper = MathF.Min(Math.Clamp(clamped / arcLen, 0f, 1f),
+                    Math.Clamp((totalLen - clamped) / arcLen, 0f, 1f));
+                var width = maxWidth * MathF.Pow(taper, 0.75f);
+                var center = outer + inward * (width * 0.5f);
+                if (hasPrev)
+                {
+                    var thickness = (width + prevWidth) * 0.5f;
+                    var seg = center - prevCenter;
+                    var segLen = seg.Length();
+                    if (thickness > 0.01f && segLen > 0.001f)
+                    {
+                        // Overlap each joint by half a step on both ends:
+                        // butt caps then cover the wedge gaps the rotating
+                        // corner arc would otherwise open between segments.
+                        var dir = seg / segLen;
+                        var ext = step * 0.5f;
+                        drawList.AddLine(prevCenter - dir * ext, center + dir * ext, color,
+                            MathF.Max(0.5f, thickness));
+                    }
+                }
+
+                prevCenter = center;
+                prevWidth = width;
+                hasPrev = true;
+            }
+        }
 
         /// <summary>
         /// The authoritative header-to-body gap for integrated cards: the
@@ -551,14 +695,20 @@ public static partial class SpheneUI
             using var splitScope = new ChannelSplitGuard(drawList);
             drawList.ChannelsSetCurrent(1);
 
+            var tone = accent ?? Colors.Accent;
             ImGui.SetCursorScreenPos(cardMin + new Vector2(padX, padY));
-            var headerBottom = CardHeader(title, icon, description, accent,
+            var headerBottom = CardHeader(title, icon, accent,
                 count, innerRight, actions);
             var bandBottom = headerBottom + padY;
             // Divider sits at the band edge · the shared gap below it is
             // owned by this helper (see HeaderBodyGap).
             ImGui.SetCursorScreenPos(new Vector2(cardMin.X + padX,
                 bandBottom + HeaderBodyGap));
+
+            if (!string.IsNullOrWhiteSpace(description))
+            {
+                CardDescriptionWell(description, tone, innerWidth);
+            }
 
             using (ImRaii.Group())
             {
@@ -583,7 +733,6 @@ public static partial class SpheneUI
             // Header band · a touch of accent over the card fill so the
             // header reads as its own zone, top-rounded with the card and
             // closed by a full-width divider line.
-            var tone = accent ?? Colors.Accent;
             drawList.AddRectFilled(cardMin, new Vector2(cardRightX, bandBottom),
                 ColorUtils.ToU32(ColorUtils.LerpColor(fill, tone, 0.07f)),
                 radius, ImDrawFlags.RoundCornersTop);
@@ -626,13 +775,19 @@ public static partial class SpheneUI
             using var splitScope = new ChannelSplitGuard(drawList);
             drawList.ChannelsSetCurrent(1);
 
+            var tone = accent ?? Colors.Accent;
             ImGui.SetCursorScreenPos(cardMin + new Vector2(padX,
                 Spacing.X8.Scaled));
-            var headerBottom = CardHeader(title, icon, description, accent,
+            var headerBottom = CardHeader(title, icon, accent,
                 count, innerRight, actions);
             var bandBottom = headerBottom + Spacing.X8.Scaled;
             ImGui.SetCursorScreenPos(new Vector2(cardMin.X + padX,
                 bandBottom + HeaderBodyGap));
+
+            if (!string.IsNullOrWhiteSpace(description))
+            {
+                CardDescriptionWell(description, tone, innerWidth);
+            }
 
             using (ImRaii.Group())
             {
@@ -652,7 +807,6 @@ public static partial class SpheneUI
             drawList.ChannelsSetCurrent(0);
             var fill = NavRailBandColor();
             drawList.AddRectFilled(cardMin, cardMax, ColorUtils.ToU32(fill), radius);
-            var tone = accent ?? Colors.Accent;
             drawList.AddRectFilled(cardMin, new Vector2(cardRightX, bandBottom),
                 ColorUtils.ToU32(ColorUtils.LerpColor(fill, tone, 0.07f)),
                 radius, ImDrawFlags.RoundCornersTop);
@@ -1668,7 +1822,8 @@ public static partial class SpheneUI
         /// group.
         /// </summary>
         public static void SettingsGroup(string label,
-            FontAwesomeIcon? icon = null, bool firstGroup = false)
+            FontAwesomeIcon? icon = null, bool firstGroup = false, string? hint = null,
+            string? inlineHint = null)
         {
             var scale = SpheneUI.Scale;
             var drawList = ImGui.GetWindowDrawList();
@@ -1701,6 +1856,22 @@ public static partial class SpheneUI
             drawList.AddText(
                 new Vector2(textX + MathF.Max(1f, scale), labelPos.Y),
                 labelU32, label);
+            if (!string.IsNullOrEmpty(hint))
+            {
+                var rightBound = GroupState.CurrentRightBound;
+                if (rightBound > 0f)
+                {
+                    var hintWidth = ImGui.CalcTextSize(hint).X;
+                    drawList.AddText(new Vector2(rightBound - hintWidth, labelPos.Y),
+                        ColorUtils.ToU32(Colors.TextMuted), hint);
+                }
+            }
+            if (!string.IsNullOrEmpty(inlineHint))
+            {
+                var labelWidth = ImGui.CalcTextSize(label).X;
+                drawList.AddText(new Vector2(textX + labelWidth + Spacing.X8.Scaled, labelPos.Y),
+                    ColorUtils.ToU32(Colors.TextMuted), $"· {inlineHint}");
+            }
             ImGui.SetCursorScreenPos(new Vector2(labelPos.X,
                 labelPos.Y + lineH + Spacing.X4.Scaled));
         }

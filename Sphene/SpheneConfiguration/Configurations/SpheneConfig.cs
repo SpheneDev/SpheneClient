@@ -282,7 +282,6 @@ public class SpheneConfig : ISpheneConfiguration
     public bool SupporterIconLabelEdgeEnabled { get; set; } = true;
     public uint SupporterIconLabelEdgeColor { get; set; } = 0xFF000000u;
     public bool SupporterNameplateDepthOcclusion { get; set; } = false;
-    public bool SupporterNameplateGpuOcclusion { get; set; } = true;
     public bool SupporterNameplateDebugOverlay { get; set; } = false;
     public bool SupporterNameplateDebugBands { get; set; } = true;
     public bool SupporterNameplateDebugQuads { get; set; } = true;

@@ -383,9 +383,14 @@ public static partial class SpheneUI
         /// </summary>
         /// <param name="icon">Leading icon drawn inside the row, in the label color.</param>
         /// <param name="labelColor">Optional override for the label/icon text color.</param>
+        /// <param name="inlineHint">Muted metadata text (e.g. a default-value
+        /// note) rendered inline directly after the label text, separated by a
+        /// middot - the uniform position for value/default hints, so the switch
+        /// keeps its right-edge docking consistent with plain toggle rows.</param>
         public static bool Toggle(string label, ref bool value, bool indented = false,
             float trailingWidth = 0f, string? menuPopupId = null,
-            FontAwesomeIcon? icon = null, Vector4? labelColor = null)
+            FontAwesomeIcon? icon = null, Vector4? labelColor = null,
+            string? inlineHint = null)
         {
             var grouped = GroupState.RowStart();
             var idSplit = label.IndexOf("##", StringComparison.Ordinal);
@@ -480,6 +485,11 @@ public static partial class SpheneUI
                 if (text.Length > 0)
                 {
                     Text.Colored(indented ? "  " + text : text, textColor);
+                }
+                if (!string.IsNullOrEmpty(inlineHint) && (text.Length > 0 || icon.HasValue))
+                {
+                    ImGui.SameLine(0f, Spacing.X8.Scaled);
+                    Text.Colored($"· {inlineHint}", Colors.TextMuted);
                 }
             }
 

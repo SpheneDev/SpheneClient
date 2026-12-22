@@ -61,6 +61,21 @@ public partial class ApiController
         }
     }
 
+    public async Task EmoteStateUpdate(EmoteStateUpdateDto updateDto)
+    {
+        if (!IsConnected) return;
+        if (_spheneHub == null || _spheneHub.State != HubConnectionState.Connected) return;
+
+        try
+        {
+            await _spheneHub!.InvokeAsync(nameof(EmoteStateUpdate), updateDto).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Failed to send emote state update");
+        }
+    }
+
     public async Task<bool> CharaDataDelete(string id)
     {
         if (!IsConnected) return false;
