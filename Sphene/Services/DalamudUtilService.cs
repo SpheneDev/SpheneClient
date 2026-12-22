@@ -276,6 +276,35 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
         return await RunOnFrameworkThread(() => GetMinionOrMountPtr(playerPointer)).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Reads the type identity (Mount or Companion sheet row id) of the minion/mount currently
+    /// associated with the given character from its object table entry. Mount takes precedence:
+    /// the minion stays reported while mounted but only the mount occupies the spawn slot.
+    /// Returns null when the character has neither or is not in the object table.
+    /// </summary>
+    public (bool IsMount, uint TypeId)? GetMinionMountTypeIdentity(IntPtr characterAddress)
+    {
+        EnsureIsOnFramework();
+        if (characterAddress == IntPtr.Zero) return null;
+        for (int i = 0; i < 200; i += 2)
+        {
+            var obj = _objectTable[i];
+            if (obj == null || obj.Address != characterAddress || obj is not ICharacter character)
+                continue;
+            if (character.CurrentMount is { IsValid: true } mount)
+                return (true, mount.RowId);
+            if (character.CurrentMinion is { IsValid: true } minion)
+                return (false, minion.RowId);
+            return null;
+        }
+        return null;
+    }
+
+    public async Task<(bool IsMount, uint TypeId)?> GetMinionMountTypeIdentityAsync(IntPtr characterAddress)
+    {
+        return await RunOnFrameworkThread(() => GetMinionMountTypeIdentity(characterAddress)).ConfigureAwait(false);
+    }
+
     public unsafe IntPtr GetPetPtr(IntPtr? playerPointer = null)
     {
         EnsureIsOnFramework();

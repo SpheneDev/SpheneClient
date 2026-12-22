@@ -16,6 +16,8 @@ public class CharacterData
     public string PetNamesData { get; set; } = string.Empty;
     public string BypassEmoteData { get; set; } = string.Empty; // Kept for internal use, not sent to API
     public bool HasBypassEmote { get; set; } = false;
+    public uint MinionOrMountTypeId { get; set; } = 0;
+    public bool MinionOrMountIsMount { get; set; } = false;
 
     public void SetFragment(ObjectKind kind, CharacterDataFragment? fragment)
     {
@@ -36,12 +38,22 @@ public class CharacterData
             CustomizePlusScale.Remove(kind);
             FileReplacements.Remove(kind);
             GlamourerString.Remove(kind);
+            if (kind == ObjectKind.MinionOrMount)
+            {
+                MinionOrMountTypeId = 0;
+                MinionOrMountIsMount = false;
+            }
         }
         else
         {
             CustomizePlusScale[kind] = fragment.CustomizePlusScale;
             FileReplacements[kind] = fragment.FileReplacements;
             GlamourerString[kind] = fragment.GlamourerString;
+            if (kind == ObjectKind.MinionOrMount)
+            {
+                MinionOrMountTypeId = fragment.MinionOrMountTypeId;
+                MinionOrMountIsMount = fragment.MinionOrMountIsMount;
+            }
         }
     }
 
@@ -76,7 +88,9 @@ public class CharacterData
             HonorificData = HonorificData,
             MoodlesData = MoodlesData,
             PetNamesData = PetNamesData,
-            HasBypassEmote = HasBypassEmote
+            HasBypassEmote = HasBypassEmote,
+            MinionOrMountTypeId = MinionOrMountTypeId,
+            MinionOrMountIsMount = MinionOrMountIsMount
         };
     }
 }

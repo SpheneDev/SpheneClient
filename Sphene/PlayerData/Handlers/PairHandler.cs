@@ -47,6 +47,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private CharacterData? _cachedData = null;
     private CharacterData? _lastKnownMinionData = null;
     private readonly Dictionary<string, CharacterData> _minionDataByObservedName = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CharacterData> _minionDataByTypeKey = new(StringComparer.Ordinal);
+    private string? _lastObservedMinionTypeKey;
     private readonly ConcurrentDictionary<string, string> _lastKnownMinionFileOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _lastKnownMinionScdOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _lastLoadedCollectionPaths = new(StringComparer.OrdinalIgnoreCase);
@@ -163,34 +165,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         if (!ShouldDestroyTemporaryCollectionOnInvisible())
             return;
 
-        if (_penumbraCollection == Guid.Empty)
-            return;
-
-        var collectionToRemove = _penumbraCollection;
-        var minionCollectionToRemove = _penumbraMinionCollection;
-        _penumbraCollection = Guid.Empty;
-        _penumbraMinionCollection = Guid.Empty;
-        _lastLoadedMinionCollectionPathsCollection = Guid.Empty;
-        _lastMinionTempModsCollection = Guid.Empty;
-        _lastMinionTempModsAddress = nint.Zero;
-        _lastMinionTempModsHash = 0;
-        var applicationId = Guid.NewGuid();
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                Logger.LogDebug("[{applicationId}] Destroying temp collection for {user} after invisible state ({reason})", applicationId, Pair.UserData.AliasOrUID, reason);
-                await _ipcManager.Penumbra.RemoveTemporaryCollectionAsync(Logger, applicationId, collectionToRemove).ConfigureAwait(false);
-                if (minionCollectionToRemove != Guid.Empty)
-                {
-                    await _ipcManager.Penumbra.RemoveTemporaryCollectionAsync(Logger, applicationId, minionCollectionToRemove).ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(ex, "[{applicationId}] Failed destroying temp collection for {user} ({reason})", applicationId, Pair.UserData.AliasOrUID, reason);
-            }
-        });
+        RemoveOwnedTemporaryCollections($"invisible:{reason}");
     }
 
     public PairHandler(ILogger<PairHandler> logger, Pair pair,
@@ -383,14 +358,14 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         if (_ipcManager.Honorific.APIAvailable && PlayerCharacter != nint.Zero)
         {
             Logger.LogDebug("Clearing Honorific title for {user}", Pair.UserData.AliasOrUID);
-            _ = _ipcManager.Honorific.ClearTitleAsync(PlayerCharacter);
+            ObserveCleanupTaskErrors(_ipcManager.Honorific.ClearTitleAsync(PlayerCharacter), "honorific-clear");
         }
 
         // Clear BypassEmote state
         if (_ipcManager.BypassEmote.APIAvailable && PlayerCharacter != nint.Zero)
         {
             Logger.LogDebug("Clearing BypassEmote state for {user}", Pair.UserData.AliasOrUID);
-            _ = _ipcManager.BypassEmote.SetStateForCharacterAsync(PlayerCharacter, string.Empty);
+            ObserveCleanupTaskErrors(_ipcManager.BypassEmote.SetStateForCharacterAsync(PlayerCharacter, string.Empty), "bypassemote-clear");
         }
 
         // Revert Glamourer
@@ -398,20 +373,57 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             Logger.LogDebug("Reverting Glamourer for {user}", Pair.UserData.AliasOrUID);
             var applicationId = Guid.NewGuid();
-            _ = _ipcManager.Glamourer.RevertByNameAsync(Logger, PlayerName, applicationId);
+            ObserveCleanupTaskErrors(_ipcManager.Glamourer.RevertByNameAsync(Logger, PlayerName, applicationId), "glamourer-revert");
         }
 
-        // Remove temporary Penumbra collection
-        if (_ipcManager.Penumbra.APIAvailable)
+        RemoveOwnedTemporaryCollections("reset-to-vanilla");
+    }
+
+    private void ObserveCleanupTaskErrors(Task task, string operation)
+    {
+        _ = task.ContinueWith(t =>
         {
-            Logger.LogDebug("Removing temporary Penumbra collection for {user}", Pair.UserData.AliasOrUID);
-            var applicationId = Guid.NewGuid();
-            _ = _ipcManager.Penumbra.RemoveTemporaryCollectionAsync(Logger, applicationId, _penumbraCollection);
-            if (_penumbraMinionCollection != Guid.Empty)
+            Logger.LogDebug(t.Exception, "Vanilla cleanup {operation} failed for {user}", operation, Pair.UserData.AliasOrUID);
+        }, TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    private void RemoveOwnedTemporaryCollections(string reason)
+    {
+        var collectionToRemove = _penumbraCollection;
+        var minionCollectionToRemove = _penumbraMinionCollection;
+        _penumbraCollection = Guid.Empty;
+        _penumbraMinionCollection = Guid.Empty;
+        _lastLoadedMinionCollectionPathsCollection = Guid.Empty;
+        _lastMinionTempModsCollection = Guid.Empty;
+        _lastMinionTempModsAddress = nint.Zero;
+        _lastMinionTempModsHash = 0;
+
+        if (collectionToRemove == Guid.Empty && minionCollectionToRemove == Guid.Empty)
+            return;
+
+        if (!_ipcManager.Penumbra.APIAvailable)
+            return;
+
+        var applicationId = Guid.NewGuid();
+        Logger.LogDebug("[{applicationId}] Removing temporary Penumbra collections for {user} ({reason})", applicationId, Pair.UserData.AliasOrUID, reason);
+        _ = Task.Run(async () =>
+        {
+            try
             {
-                _ = _ipcManager.Penumbra.RemoveTemporaryCollectionAsync(Logger, applicationId, _penumbraMinionCollection);
+                if (collectionToRemove != Guid.Empty)
+                {
+                    await _ipcManager.Penumbra.RemoveTemporaryCollectionAsync(Logger, applicationId, collectionToRemove).ConfigureAwait(false);
+                }
+                if (minionCollectionToRemove != Guid.Empty)
+                {
+                    await _ipcManager.Penumbra.RemoveTemporaryCollectionAsync(Logger, applicationId, minionCollectionToRemove).ConfigureAwait(false);
+                }
             }
-        }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "[{applicationId}] Failed removing temporary Penumbra collections for {user} ({reason})", applicationId, Pair.UserData.AliasOrUID, reason);
+            }
+        });
     }
 
     internal IReadOnlyDictionary<string, string> GetLastLoadedCollectionPathsSnapshot()
@@ -726,6 +738,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 .Any(p => p.Value.Contains(PlayerChanges.ModManip) || p.Value.Contains(PlayerChanges.ModFiles));
             _forceApplyMods = hasDiffMods || _forceApplyMods || (PlayerCharacter == IntPtr.Zero && _cachedData == null);
             _cachedData = GetEffectiveCharacterData(characterData);
+            RememberTypedMinionData(_cachedData, "receipt-deferred-state");
             Logger.LogDebug("[BASE-{appBase}] Setting data: {hash}, forceApplyMods: {force}", applicationBase, _cachedData.DataHash.Value, _forceApplyMods);
             return;
         }
@@ -793,6 +806,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 "Cannot apply character data: you are in GPose, a Cutscene or Penumbra/Glamourer is not available")));
             Logger.LogInformation("[BASE-{appbase}] Application of data for {player} while in cutscene/gpose or Penumbra/Glamourer unavailable, returning", applicationBase, this);
             _cachedData = characterData;
+            RememberTypedMinionData(characterData, "receipt-deferred-cutscene");
             _pendingPenumbraReapply = true;
             return;
         }
@@ -891,6 +905,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             }
 
             RestoreVanillaState();
+
+            // The handler owns its temporary Penumbra collections - removal must not depend on the
+            // player object still being spawned or on zoning state, otherwise orphaned collections
+            // accumulate in Penumbra until the plugin unloads.
+            RemoveOwnedTemporaryCollections("dispose");
         }
         catch (Exception ex)
         {
@@ -1034,6 +1053,32 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             if (handler.Address == nint.Zero)
             {
                 return;
+            }
+
+            if (changes.Key == ObjectKind.MinionOrMount)
+            {
+                // Never apply data that is wire-attributed to a different minion/mount type than the
+                // one currently spawned. Unresolvable live identity does not block application -
+                // the spawn reapply chain converges once the type can be read.
+                var dataTypeKey = GetTypeKeyForData(charaData);
+                if (dataTypeKey != null)
+                {
+                    var liveIdentity = await _dalamudUtil.GetMinionMountTypeIdentityAsync(ptr).ConfigureAwait(false);
+                    string? liveTypeKey = null;
+                    if (liveIdentity.HasValue && liveIdentity.Value.TypeId != 0)
+                    {
+                        liveTypeKey = (liveIdentity.Value.IsMount ? "type:mount:" : "type:minion:") + liveIdentity.Value.TypeId;
+                    }
+
+                    if (liveTypeKey != null && !string.Equals(liveTypeKey, dataTypeKey, StringComparison.Ordinal))
+                    {
+                        Logger.LogDebug("{tag} Skipping wrong-type minion customization for {user}: dataTypeKey={dataTypeKey} liveTypeKey={liveTypeKey} address={address:X}",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, dataTypeKey, liveTypeKey, handler.Address);
+                        PublishMinionDebug("Skipping wrong-type minion customization",
+                            $"dataTypeKey={dataTypeKey} liveTypeKey={liveTypeKey} address={handler.Address:X}");
+                        return;
+                    }
+                }
             }
 
             if (changes.Key == ObjectKind.MinionOrMount
@@ -1508,7 +1553,14 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                         continue;
                     }
 
-                    _minionDataByObservedName[entry.Key] = CreateMinionOnlyPersistentSnapshot(entry.Value.CharacterData);
+                    if (entry.Key.StartsWith("type:", StringComparison.Ordinal))
+                    {
+                        _minionDataByTypeKey[entry.Key] = CreateMinionOnlyPersistentSnapshot(entry.Value.CharacterData);
+                    }
+                    else
+                    {
+                        _minionDataByObservedName[entry.Key] = CreateMinionOnlyPersistentSnapshot(entry.Value.CharacterData);
+                    }
                     loaded++;
                 }
 
@@ -1669,6 +1721,54 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         });
     }
 
+    private static string? GetTypeKeyForData(CharacterData? data)
+    {
+        if (data == null || data.MinionOrMountTypeId == 0)
+        {
+            return null;
+        }
+
+        return data.MinionOrMountIsMount
+            ? "type:mount:" + data.MinionOrMountTypeId
+            : "type:minion:" + data.MinionOrMountTypeId;
+    }
+
+    private string? ComputeCurrentMinionTypeKey()
+    {
+        if (PlayerCharacter == nint.Zero)
+        {
+            return null;
+        }
+
+        var identity = _dalamudUtil.GetMinionMountTypeIdentity(PlayerCharacter);
+        if (!identity.HasValue || identity.Value.TypeId == 0)
+        {
+            return null;
+        }
+
+        return identity.Value.IsMount
+            ? "type:mount:" + identity.Value.TypeId
+            : "type:minion:" + identity.Value.TypeId;
+    }
+
+    private void RememberTypedMinionData(CharacterData data, string reason)
+    {
+        var typeKey = GetTypeKeyForData(data);
+        if (typeKey == null || !HasMinionData(data))
+        {
+            return;
+        }
+
+        _minionDataByTypeKey[typeKey] = CreateMinionOnlyPersistentSnapshot(data);
+        PersistObservedMinionData(typeKey, data);
+        if (ShouldLogMinionReapplyDebug("minion-reapply-data:typed-remember-" + reason))
+        {
+            Logger.LogDebug("{tag} Remembered typed minion data for {user}: typeKey={typeKey} hash={hash} reason={reason} entries={entries}",
+                SyncProgressTag, Pair.UserData.AliasOrUID, typeKey, data.DataHash?.Value ?? "none", reason, _minionDataByTypeKey.Count);
+            PublishMinionDebug("Remembered typed minion data", $"typeKey={typeKey} hash={data.DataHash?.Value ?? "none"} reason={reason} entries={_minionDataByTypeKey.Count}");
+        }
+    }
+
     private void RememberObservedMinionData(CharacterData data, string reason, string minionName, DateTime receiptUtc)
     {
         if (string.IsNullOrEmpty(minionName) || !HasMinionData(data))
@@ -1701,6 +1801,42 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private CharacterData? GetMinionReapplyData(string minionName)
     {
+        // Type-exact resolution takes precedence: wire-attributed data is self-describing and
+        // never requires observation or hash guessing. A wrong-type application is worse than
+        // a temporary vanilla appearance, so when the newest data is proven to belong to a
+        // different type the lookup waits for the matching push instead of falling back.
+        var typeKey = _lastObservedMinionTypeKey;
+        if (typeKey != null)
+        {
+            if (_minionDataByTypeKey.TryGetValue(typeKey, out var exactTypedData) && HasMinionData(exactTypedData))
+            {
+                if (ShouldLogMinionReapplyDebug("minion-reapply-data:type-exact"))
+                {
+                    Logger.LogDebug("{tag} Using type-exact minion data for {user}: typeKey={typeKey} hash={hash}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, typeKey, exactTypedData.DataHash?.Value ?? "none");
+                    PublishMinionDebug("Using type-exact minion data", $"typeKey={typeKey} hash={exactTypedData.DataHash?.Value ?? "none"}");
+                }
+                return exactTypedData;
+            }
+
+            var cachedTypeKey = GetTypeKeyForData(_cachedData);
+            if (cachedTypeKey != null && !string.Equals(cachedTypeKey, typeKey, StringComparison.Ordinal))
+            {
+                if (ShouldLogMinionReapplyDebug("minion-reapply-data:waiting-typed-push"))
+                {
+                    Logger.LogDebug("{tag} Waiting for type-matching minion data push for {user}: typeKey={typeKey} dataTypeKey={dataTypeKey}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, typeKey, cachedTypeKey);
+                    PublishMinionDebug("Waiting for type-matching minion data push", $"typeKey={typeKey} dataTypeKey={cachedTypeKey}");
+                }
+                return null;
+            }
+
+            if (cachedTypeKey != null && _cachedData != null && HasMinionData(_cachedData))
+            {
+                return _cachedData;
+            }
+        }
+
         if (!string.IsNullOrEmpty(minionName)
             && _minionDataByObservedName.TryGetValue(minionName, out var typedData)
             && HasMinionData(typedData))
@@ -1778,6 +1914,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 Logger.LogDebug("[BASE-{appBase}] Nothing to update for {obj}", applicationBase, this);
                 _cachedData = charaData;
                 UpdateLastKnownMinionData(charaData);
+                RememberTypedMinionData(charaData, "receipt-no-update");
                 if (_charaHandler != null)
                 {
                     _lastSuccessfullyAppliedPenumbraHash = charaData.PenumbraHash.Value;
@@ -2035,6 +2172,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             Logger.LogDebug("{tag} Apply deferred: user={user} hash={hash} reason=stateOrApi",
                 SyncProgressTag, Pair.UserData.AliasOrUID, charaData.DataHash?.Value ?? "null");
             _cachedData = charaData;
+            RememberTypedMinionData(charaData, "receipt-deferred-apply");
             _pendingPenumbraReapply = true;
             return;
         }
@@ -2184,6 +2322,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             _cachedData = charaData;
             UpdateLastKnownMinionData(charaData);
+            RememberTypedMinionData(charaData, "application");
             if (receiptContext != null)
             {
                 RememberObservedMinionData(charaData, "application", receiptContext.ObservedName, receiptContext.ReceiptUtc);
@@ -2660,6 +2799,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             _lastSuccessfullyAppliedMinionContentHash = null;
             _lastBoundMinionAddress = nint.Zero;
             _lastObservedMinionName = string.Empty;
+            _lastObservedMinionTypeKey = null;
             _minionTypeDataWait.Reset();
             _minionPositionWatchStartUtc = DateTime.MinValue;
             _lastMinionPositionWatchPosition = null;
@@ -2682,8 +2822,14 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
+        if (_lastObservedMinionTypeKey == null)
+        {
+            _lastObservedMinionTypeKey = ComputeCurrentMinionTypeKey();
+        }
+
         if (!string.Equals(minionName, _lastObservedMinionName, StringComparison.Ordinal))
         {
+            _lastObservedMinionTypeKey = ComputeCurrentMinionTypeKey();
             _minionTypeDataWait.BeginTypeChange(ComputeMinionContentHash(_cachedData), DateTime.UtcNow, !string.IsNullOrEmpty(_lastObservedMinionName));
 
             if (ShouldLogMinionReapplyDebug("minion-reapply-type-change"))
@@ -2814,6 +2960,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 {
                     _lastAppliedMinionAddress = minionAddress;
                     MarkMinionApplicationCurrent(minionAddress, minionName, minionData, "reapply");
+                    RememberTypedMinionData(minionData, "reapply");
                     if (!string.IsNullOrEmpty(minionName))
                     {
                         RememberObservedMinionData(minionData, "reapply", minionName, DateTime.UtcNow);

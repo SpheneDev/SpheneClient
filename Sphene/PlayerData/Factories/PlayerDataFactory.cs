@@ -122,6 +122,22 @@ public class PlayerDataFactory
 
         ct.ThrowIfCancellationRequested();
 
+        if (objectKind == ObjectKind.MinionOrMount)
+        {
+            var ownerPointer = await _dalamudUtil.RunOnFrameworkThread(() => _dalamudUtil.GetPlayerPtr()).ConfigureAwait(false);
+            var typeIdentity = await _dalamudUtil.GetMinionMountTypeIdentityAsync(ownerPointer).ConfigureAwait(false);
+            if (typeIdentity.HasValue)
+            {
+                fragment.MinionOrMountIsMount = typeIdentity.Value.IsMount;
+                fragment.MinionOrMountTypeId = typeIdentity.Value.TypeId;
+                _logger.LogDebug("MinionOrMount type identity: {type} {id}", typeIdentity.Value.IsMount ? "mount" : "minion", typeIdentity.Value.TypeId);
+            }
+            else
+            {
+                _logger.LogDebug("MinionOrMount type identity unresolved for this capture");
+            }
+        }
+
         Dictionary<string, List<ushort>>? boneIndices =
             objectKind != ObjectKind.Player
             ? null

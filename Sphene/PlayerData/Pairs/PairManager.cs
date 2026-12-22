@@ -571,6 +571,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
                 if (_allClientPairs.TryGetValue(user, out var pair) && pair.IsOnline)
                 {
                     Mediator.Publish(new ClearProfileDataMessage(pair.UserData));
+                    pair.ResetSpheneDataToVanilla();
                     pair.MarkOffline(wait: true, endGracePeriod: true);
                     RecreateLazy();
                 }
