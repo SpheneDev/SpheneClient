@@ -1104,12 +1104,13 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             // detection fills in lazily after the first summon, so without this the minion
             // keeps the initial incomplete file set until it is manually re-summoned.
             var skipForcedRedraw = false;
+            var filesApplied = false;
             if (changes.Key == ObjectKind.MinionOrMount
                 && (changes.Value.Contains(PlayerChanges.ModFiles) || changes.Value.Contains(PlayerChanges.ForcedRedraw))
                 && charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var pipelineMinionReplacements)
                 && pipelineMinionReplacements.Count > 0)
             {
-                var filesApplied = await TryApplyMinionFileReplacementsAsync(handler.Address, charaData, token).ConfigureAwait(false);
+                filesApplied = await TryApplyMinionFileReplacementsAsync(handler.Address, charaData, token).ConfigureAwait(false);
                 // The temp mod application already redraws exactly when the written content
                 // changed or validation fails - a second forced redraw in the same pass
                 // would only add flicker.
@@ -1227,11 +1228,21 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 token.ThrowIfCancellationRequested();
             }
 
-            if (changes.Key == ObjectKind.MinionOrMount
-                && (!charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var appliedReplacements)
-                    || appliedReplacements.Count == 0))
+            if (changes.Key == ObjectKind.MinionOrMount)
             {
-                MarkMinionApplicationCurrent(handler.Address, handler.Name, charaData, "application");
+                // The visible state matches the data when the file replacements are either absent,
+                // were (re)written this pass, or did not change in this push - unchanged files keep
+                // the previously written temp mods, which are keyed by game path and content.
+                var hasMinionFiles = charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var appliedReplacements)
+                    && appliedReplacements.Count > 0;
+                var filesStateConsistent = !hasMinionFiles
+                    || filesApplied
+                    || !changes.Value.Contains(PlayerChanges.ModFiles);
+                if (filesStateConsistent)
+                {
+                    MarkMinionApplicationCurrent(handler.Address, handler.Name, charaData,
+                        filesApplied ? "application-files" : "application");
+                }
             }
 
         }
