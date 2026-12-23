@@ -426,9 +426,11 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
     public async Task RedrawAsync(ILogger logger, GameObjectHandler handler, Guid applicationId, CancellationToken token, bool forceRedrawIfDisabled = false)
     {
         if (!APIAvailable || _dalamudUtil.IsZoning) return;
+        // The wait must stay outside the try: when it is cancelled the semaphore was never
+        // acquired, and releasing in the finally would corrupt the count for every later caller.
+        await _redrawManager.RedrawSemaphore.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            await _redrawManager.RedrawSemaphore.WaitAsync(token).ConfigureAwait(false);
             await _redrawManager.PenumbraRedrawInternalAsync(logger, handler, applicationId, (chara) =>
             {
                 logger.LogDebug("[{appid}] Calling on IPC: PenumbraRedraw", applicationId);

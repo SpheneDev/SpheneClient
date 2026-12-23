@@ -193,7 +193,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     private bool _iconsActiveLogged;
     private bool _cutoutsActiveLogged;
     private string? _lastSupporterSettingsKey;
-    private readonly TimeSpan _cacheRefreshInterval = TimeSpan.FromSeconds(5);
+    private readonly TimeSpan _cacheRefreshInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan TraceInterval = TimeSpan.FromSeconds(5);
     private static readonly GameFontFamilyAndSize[] MaskFontCandidates =
     [
@@ -365,11 +365,25 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var styles = new Dictionary<string, SupporterStyleDto>(StringComparer.OrdinalIgnoreCase);
+        // A disconnected client has no live style truth at all: every cached decoration is stale
+        // data from a session that no longer exists and must not be republished into plates.
+        if (!_apiController.IsConnected)
+        {
+            _supporterNameCache = names;
+            _supporterStyleMap = styles;
+            _supporterStyleFingerprint = string.Empty;
+            return;
+        }
+
         foreach (var pair in _pairManager.PairsWithGroups.Keys)
         {
             if (pair.UserData == null || string.IsNullOrEmpty(pair.UserData.UID))
                 continue;
             if (!pair.UserData.IsSupporter)
+                continue;
+            // Pausing means the owner wants nothing from that pair affecting their client -
+            // the supporter decoration is part of what the pair publishes, so it must vanish too.
+            if (pair.IsPaused)
                 continue;
             var playerName = pair.PlayerName;
             if (string.IsNullOrEmpty(playerName))
@@ -639,6 +653,9 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     {
         RefreshHonorificTitleColors();
         CaptureLocalPlate(handlers);
+        // The cache feeds the settings key, so it must refresh first - otherwise a emptied cache
+        // (disconnect, pause) is detected one pass late or, behind the early gates, never at all.
+        RefreshSupporterNameCache();
         RequestRedrawIfSettingsChanged();
 
         if (!_configService.Current.ShowSupporterNameplate || !_apiController.SupporterFeaturesEnabled)
@@ -655,7 +672,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         var logThisTick = ShouldLogTrace();
         var localAddr = _objectTable.LocalPlayer?.Address ?? IntPtr.Zero;
 
-        RefreshSupporterNameCache();
         if (_supporterNameCache.Count == 0)
         {
             _iconPositions = [];

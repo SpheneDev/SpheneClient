@@ -547,6 +547,26 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         var key = GetOfflineGraceKey(user);
         CancelPendingOfflineGraceByKey(key);
         CancelPendingOfflineCharacterDataPurgeByKey(key);
+
+        // Paused pairs have nothing worth preserving across a reconnect - the grace window exists
+        // purely to ride out connection hiccups of active pairs. Skipping it here also prevents
+        // the offline notification that trails a permission change from re-scheduling a redundant
+        // 10 second cleanup for a pair that was already torn down.
+        if (_allClientPairs.TryGetValue(user, out var pausedCheck) && pausedCheck.IsPaused)
+        {
+            // Same work as the grace-expiry path but without the window - off the receive thread
+            // because the dispose chain inside contains blocking IPC waits.
+            _ = Task.Run(() =>
+            {
+                Mediator.Publish(new ClearProfileDataMessage(pausedCheck.UserData));
+                pausedCheck.ResetSpheneDataToVanilla();
+                pausedCheck.MarkOffline(wait: true, endGracePeriod: true);
+                RecreateLazy();
+                StartOfflineCharacterDataPurge(user);
+            });
+            return;
+        }
+
         var cts = new CancellationTokenSource();
         _pendingOfflineGrace[key] = cts;
 
@@ -701,6 +721,13 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             {
                 Logger.LogWarning("{tag} Receive dropped: user not paired and uid empty user={user}", SyncProgressTag, dto.User.AliasOrUID);
             }
+            return;
+        }
+
+        if (pair.IsPaused)
+        {
+            Logger.LogDebug("{tag} Receive dropped: pair is paused user={user} hash={hash}",
+                SyncProgressTag, dto.User.AliasOrUID, dto.DataHash[..Math.Min(8, dto.DataHash.Length)]);
             return;
         }
 
@@ -1005,7 +1032,10 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
                 var key = GetOfflineGraceKey(dto.User);
                 CancelPendingOfflineGraceByKey(key);
                 pair.ResetSpheneDataToVanilla();
-                pair.MarkOffline();
+                // Pausing is a deliberate act, not a connection hiccup: the grace window must not
+                // apply here. End it immediately so cached character data is dropped and the pair
+                // handler disposes now instead of 10 seconds later.
+                pair.MarkOffline(endGracePeriod: true);
             }
         }
 
@@ -1169,7 +1199,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             pair.ResetSpheneDataToVanilla();
             
             Mediator.Publish(new ClearProfileDataMessage(pair.UserData));
-            pair.MarkOffline();
+            pair.MarkOffline(endGracePeriod: true);
             
             affectedPairs++;
         }

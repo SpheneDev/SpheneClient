@@ -376,7 +376,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }, TaskContinuationOptions.OnlyOnFaulted);
     }
 
-    private void RemoveOwnedTemporaryCollections(string reason)
+    private void RemoveOwnedTemporaryCollections(string reason, bool waitForCompletion = false)
     {
         var collectionToRemove = _penumbraCollection;
         var minionCollectionToRemove = _penumbraMinionCollection;
@@ -395,7 +395,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         var applicationId = Guid.NewGuid();
         Logger.LogDebug("[{applicationId}] Removing temporary Penumbra collections for {user} ({reason})", applicationId, Pair.UserData.AliasOrUID, reason);
-        _ = Task.Run(async () =>
+        var removalTask = Task.Run(async () =>
         {
             try
             {
@@ -407,12 +407,64 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 {
                     await _ipcManager.Penumbra.RemoveTemporaryCollectionAsync(Logger, applicationId, minionCollectionToRemove).ConfigureAwait(false);
                 }
+
+                await RedrawObjectsAfterCollectionRemovalAsync(applicationId).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 Logger.LogWarning(ex, "[{applicationId}] Failed removing temporary Penumbra collections for {user} ({reason})", applicationId, Pair.UserData.AliasOrUID, reason);
             }
         });
+
+        if (waitForCompletion)
+        {
+            try
+            {
+                removalTask.Wait(TimeSpan.FromSeconds(3));
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "[{applicationId}] Timed out waiting for collection removal for {user} ({reason})", applicationId, Pair.UserData.AliasOrUID, reason);
+            }
+        }
+    }
+
+    private async Task RedrawObjectsAfterCollectionRemovalAsync(Guid applicationId)
+    {
+        // Penumbra redirects only resolve at load/redraw time: deleting the collections alone leaves
+        // the already-loaded modded resources active. The objects must be redrawn after removal or
+        // they stay visually modded even though nothing is assigned anymore.
+        if (!_ipcManager.Penumbra.APIAvailable || _dalamudUtil.IsZoning || _dalamudUtil.IsInCutscene)
+            return;
+
+        var address = _dalamudUtil.GetPlayerCharacterFromCachedTableByIdent(Pair.Ident);
+        if (address == nint.Zero)
+            return;
+
+        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try
+        {
+            var playerHandler = await _gameObjectHandlerFactory.Create(ObjectKind.Player, () => address, isWatched: false).ConfigureAwait(false);
+            using (playerHandler)
+            {
+                await _ipcManager.Penumbra.RedrawAsync(Logger, playerHandler, applicationId, timeoutCts.Token).ConfigureAwait(false);
+            }
+            Logger.LogDebug("[{applicationId}] Redrew player object after collection removal for {user}", applicationId, Pair.UserData.AliasOrUID);
+
+            var minionHandler = await _gameObjectHandlerFactory.Create(ObjectKind.MinionOrMount, () => _dalamudUtil.GetMinionOrMountPtr(address), isWatched: false).ConfigureAwait(false);
+            using (minionHandler)
+            {
+                if (minionHandler.Address != nint.Zero)
+                {
+                    await _ipcManager.Penumbra.RedrawAsync(Logger, minionHandler, applicationId, timeoutCts.Token).ConfigureAwait(false);
+                    Logger.LogDebug("[{applicationId}] Redrew minion/mount object after collection removal for {user}", applicationId, Pair.UserData.AliasOrUID);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "[{applicationId}] Redraw after collection removal failed for {user}", applicationId, Pair.UserData.AliasOrUID);
+        }
     }
 
     internal IReadOnlyDictionary<string, string> GetLastLoadedCollectionPathsSnapshot()
@@ -897,8 +949,10 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             // The handler owns its temporary Penumbra collections - removal must not depend on the
             // player object still being spawned or on zoning state, otherwise orphaned collections
-            // accumulate in Penumbra until the plugin unloads.
-            RemoveOwnedTemporaryCollections("dispose");
+            // accumulate in Penumbra until the plugin unloads. Disposal waits for completion so the
+            // post-removal redraw actually runs before the plugin teardown proceeds - except on the
+            // framework thread itself, where waiting would deadlock the marshalled IPC calls.
+            RemoveOwnedTemporaryCollections("dispose", waitForCompletion: !_dalamudUtil.IsOnFrameworkThread);
         }
         catch (Exception ex)
         {
@@ -945,6 +999,26 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         catch (Exception ex)
         {
             Logger.LogDebug(ex, "Failed to restore Glamourer for {name}", name);
+        }
+
+        // Restore Minion/Mount Glamourer (synchronous with short timeout) - the minion object keeps
+        // whatever customization was applied to it unless it is explicitly reverted, and it does not
+        // despawn just because the pair went offline or the connection dropped.
+        try
+        {
+            using GameObjectHandler minionHandler = _gameObjectHandlerFactory.Create(ObjectKind.MinionOrMount, () => _dalamudUtil.GetMinionOrMountPtr(address), isWatched: false).GetAwaiter().GetResult();
+            if (minionHandler.Address != nint.Zero)
+            {
+                var minionApplicationId = Guid.NewGuid();
+                using var minionCts = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken.None);
+                minionCts.CancelAfter(TimeSpan.FromSeconds(2));
+                _ipcManager.Glamourer.RevertAsync(Logger, minionHandler, minionApplicationId, minionCts.Token).GetAwaiter().GetResult();
+                Logger.LogDebug("Restored Glamourer for {name} MinionOrMount", name);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Failed to restore Glamourer for {name} MinionOrMount", name);
         }
 
         // Restore Heels (synchronous with short timeout)
