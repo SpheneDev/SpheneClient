@@ -524,7 +524,17 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
         {
             if (!_framework.IsInFrameworkUpdateThread)
             {
-                await _framework.RunOnFrameworkThread(act).ContinueWith((_) => Task.CompletedTask).ConfigureAwait(false);
+                // the continuation deliberately does not propagate failures to the awaiting
+                // caller: dozens of long application chains rely on continuing after transient
+                // IPC failures inside framework actions. the exception is still observed here
+                // so the faulted task does not die unobserved on the finalizer thread.
+                await _framework.RunOnFrameworkThread(act).ContinueWith((t) =>
+                {
+                    if (t.Exception != null)
+                    {
+                        _logger.LogDebug(t.Exception, "Framework action failed in RunOnFrameworkThread");
+                    }
+                }).ConfigureAwait(false);
                 while (_framework.IsInFrameworkUpdateThread) // yield the thread again, should technically never be triggered
                 {
                     _logger.LogTrace("Still on framework");

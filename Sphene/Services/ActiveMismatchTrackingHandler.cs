@@ -15,8 +15,6 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
     private readonly ILogger<ActiveMismatchTrackingHandler> _logger;
     private readonly ActiveMismatchTrackerService _tracker;
     private readonly PairManager _pairManager;
-    private readonly IpcManager _ipcManager;
-    private readonly GameObjectHandlerFactory _gameObjectHandlerFactory;
     private readonly SpheneConfigService _configService;
     private DateTimeOffset _lastRefreshTime;
     private const int RefreshIntervalSeconds = 10;
@@ -44,16 +42,12 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
         ILogger<ActiveMismatchTrackingHandler> logger,
         ActiveMismatchTrackerService tracker,
         PairManager pairManager,
-        IpcManager ipcManager,
-        GameObjectHandlerFactory gameObjectHandlerFactory,
         SpheneConfigService configService,
         SpheneMediator mediator)
     {
         _logger = logger;
         _tracker = tracker;
         _pairManager = pairManager;
-        _ipcManager = ipcManager;
-        _gameObjectHandlerFactory = gameObjectHandlerFactory;
         _configService = configService;
         Mediator = mediator;
         _lastRefreshTime = DateTimeOffset.UtcNow;
@@ -165,7 +159,7 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
                 {
                     mismatchCount++;
                     hasAnyMismatch = true;
-                    
+
                     // Check if this is a critical bone deformer file
                     if (CriticalBoneDeformerFiles.Contains(gamePath) && !isMinionOrMountPath && !isPetPath)
                     {
@@ -200,53 +194,25 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
                 _logger.LogDebug("[MismatchTracker] {uid}: {active} active delivered, {mismatch} mismatches found", uid, activeDeliveredCount, mismatchCount);
             }
             
-            // Trigger redraw if critical bone deformer mismatch detected
+            // the redraw escalation for bone deformers is intentionally retired: receiver evidence
+            // (2026-12-23, pair Z6NUXNPPVR) showed the file resolving ACTIVE for 20-30s after every
+            // redraw and then leaving the enumerable resource set again - the game reads bone deformer
+            // tables into memory structures and releases them, so 'not active' is the normal permanent
+            // state of a perfectly applied redirect, not breakage. every escalation redraw was pure
+            // cost: it interrupted emote playback, flickered the pair and restarted companion sounds
+            // without changing any user-visible outcome. the scans stay as diagnostics only.
             if (hasCriticalBoneDeformerMismatch)
             {
-                _logger.LogInformation("[MismatchTracker] Triggering redraw for {uid} due to persistent bone deformer mismatch", uid);
                 foreach (var key in currentCriticalMismatchKeys)
                 {
                     _criticalBoneDeformerMismatchScans.Remove(key);
                 }
-                _ = TriggerRedrawForPairAsync(pair);
+                _logger.LogDebug("[MismatchTracker] Persistent bone deformer mismatch recorded for {uid} - diagnostic only, no redraw escalated", uid);
             }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to track active mismatches for {uid}", uid);
-        }
-    }
-
-    private async Task TriggerRedrawForPairAsync(Pair pair)
-    {
-        try
-        {
-            var playerAddress = pair.GetPlayerCharacterAddress();
-            if (playerAddress == nint.Zero)
-            {
-                _logger.LogDebug("[MismatchTracker] Cannot redraw {uid} - player address is zero", pair.UserData.UID);
-                return;
-            }
-
-            // Create a GameObjectHandler for the redraw
-            using var handler = await _gameObjectHandlerFactory.Create(
-                ObjectKind.Player, 
-                () => playerAddress, 
-                isWatched: false).ConfigureAwait(false);
-            
-            if (handler.Address == nint.Zero)
-            {
-                _logger.LogDebug("[MismatchTracker] Cannot redraw {uid} - handler address is zero", pair.UserData.UID);
-                return;
-            }
-
-            // Use Penumbra Redraw API
-            await _ipcManager.Penumbra.RedrawAsync(_logger, handler, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
-            _logger.LogInformation("[MismatchTracker] Redraw triggered for {uid}", pair.UserData.UID);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[MismatchTracker] Failed to trigger redraw for {uid}", pair.UserData.UID);
         }
     }
 

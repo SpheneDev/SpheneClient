@@ -1114,6 +1114,163 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
                         : string.Equals(info.Status, "no data", StringComparison.Ordinal) ? SpheneUI.Colors.TextMuted
                         : SpheneUI.Colors.Warning;
                     SpheneUI.Text.Colored($"  [{info.Status}]", statusColor);
+
+                    var anyScdInData = info.DataMinionHasScd || info.DataPlayerHasScd;
+                    SpheneUI.Text.Muted("in data: ");
+                    ImGui.SameLine();
+                    SpheneUI.Text.Plain($"vfx={info.DataMinionVfxCount}");
+                    ImGui.SameLine();
+                    SpheneUI.Text.Muted(" scd=");
+                    ImGui.SameLine();
+                    var scdLocation = info.DataMinionHasScd && info.DataPlayerHasScd ? "minion+player"
+                        : info.DataMinionHasScd ? "minion"
+                        : info.DataPlayerHasScd ? "player"
+                        : "none";
+                    if (anyScdInData)
+                        SpheneUI.Text.Plain(scdLocation);
+                    else
+                        SpheneUI.Text.Muted(scdLocation);
+
+                    SpheneUI.Text.Muted("overrides: ");
+                    ImGui.SameLine();
+                    SpheneUI.Text.Plain($"{info.RegisteredOverrideCount} registered");
+                    ImGui.SameLine();
+                    SpheneUI.Text.Muted(" scd ");
+                    ImGui.SameLine();
+                    if (info.RegisteredHasScd)
+                    {
+                        SpheneUI.Text.Colored("yes", SpheneUI.Colors.Success);
+                    }
+                    else if (anyScdInData)
+                    {
+                        SpheneUI.Text.Colored("NO - dropped at registration", SpheneUI.Colors.Danger);
+                    }
+                    else
+                    {
+                        SpheneUI.Text.Muted("no");
+                    }
+
+                    SpheneUI.Text.Muted("last write: ");
+                    ImGui.SameLine();
+                    if (info.LastWriteUtc != null)
+                    {
+                        var writeAge = DateTime.UtcNow - info.LastWriteUtc.Value;
+                        SpheneUI.Text.Plain($"{info.LastWriteEntries} entries");
+                        ImGui.SameLine();
+                        SpheneUI.Text.Muted(" scd ");
+                        ImGui.SameLine();
+                        if (info.LastWriteHadScd)
+                        {
+                            SpheneUI.Text.Colored("yes", SpheneUI.Colors.Success);
+                        }
+                        else if (info.RegisteredHasScd || anyScdInData)
+                        {
+                            SpheneUI.Text.Colored("NO - not written to collection", SpheneUI.Colors.Danger);
+                        }
+                        else
+                        {
+                            SpheneUI.Text.Muted("no");
+                        }
+                        ImGui.SameLine();
+                        SpheneUI.Text.Muted($"  {writeAge.TotalSeconds:F0}s ago");
+                    }
+                    else
+                    {
+                        SpheneUI.Text.Muted("(never written)");
+                    }
+
+                    SpheneUI.Text.Muted("pipeline: ");
+                    ImGui.SameLine();
+                    if (info.LastModFilesPassUtc != null)
+                    {
+                        var passAge = DateTime.UtcNow - info.LastModFilesPassUtc.Value;
+                        SpheneUI.Text.Plain($"modfiles pass {passAge.TotalSeconds:F0}s ago");
+                        ImGui.SameLine();
+                        SpheneUI.Text.Muted(info.LastModFilesPassHadData ? " (with data)" : " (no file data!)");
+                    }
+                    else
+                    {
+                        SpheneUI.Text.Colored("no modfiles pass ever", SpheneUI.Colors.Warning);
+                    }
+                    if (!string.IsNullOrEmpty(info.LastWriteBlockReason))
+                    {
+                        ImGui.SameLine();
+                        SpheneUI.Text.Muted("  blocked: ");
+                        ImGui.SameLine();
+                        SpheneUI.Text.Colored(info.LastWriteBlockReason, SpheneUI.Colors.Danger);
+                        if (info.LastWriteBlockUtc != null)
+                        {
+                            var blockAge = DateTime.UtcNow - info.LastWriteBlockUtc.Value;
+                            ImGui.SameLine();
+                            SpheneUI.Text.Muted($" {blockAge.TotalSeconds:F0}s ago");
+                        }
+                    }
+
+                    SpheneUI.Text.Muted("scd load: ");
+                    ImGui.SameLine();
+                    if (info.LastScdLoadUtc != null)
+                    {
+                        var loadAge = DateTime.UtcNow - info.LastScdLoadUtc.Value;
+                        if (info.LastScdLoadResolvedToMod)
+                        {
+                            SpheneUI.Text.Colored("MODDED", SpheneUI.Colors.Success);
+                        }
+                        else
+                        {
+                            SpheneUI.Text.Colored("VANILLA - redirect missed", SpheneUI.Colors.Danger);
+                        }
+                        ImGui.SameLine();
+                        SpheneUI.Text.Muted($" {loadAge.TotalSeconds:F0}s ago");
+                        ImGui.SameLine();
+                        SpheneUI.Text.Muted(info.LastScdLoadWasPlayerAttributed ? " (player-attributed)" : " (minion/none-attributed)");
+                        if (!string.IsNullOrEmpty(info.LastScdLoadGamePath))
+                        {
+                            ImGui.SameLine();
+                            var fileName = info.LastScdLoadGamePath.Split('/')[^1];
+                            SpheneUI.Text.Muted($" [{fileName}]");
+                            if (ImGui.IsItemHovered())
+                            {
+                                ImGui.SetTooltip(info.LastScdLoadGamePath);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        SpheneUI.Text.Colored("never loaded - sound never re-requested", SpheneUI.Colors.Warning);
+                    }
+
+                    if (info.RecentScdLoads != null && info.RecentScdLoads.Count > 1)
+                    {
+                        // parallel sound evidence: the headline row only carries the newest load, so
+                        // coexisting sounds - looping minion music vs a pair emote sound - would
+                        // overwrite each other. the trailing entries keep the other paths visible.
+                        for (var loadIndex = 1; loadIndex < info.RecentScdLoads.Count; loadIndex++)
+                        {
+                            var observation = info.RecentScdLoads[loadIndex];
+                            var observationAge = DateTime.UtcNow - observation.LoadUtc;
+                            SpheneUI.Text.Muted("  + ");
+                            ImGui.SameLine();
+                            if (observation.ResolvedToMod)
+                            {
+                                SpheneUI.Text.Colored("MODDED", SpheneUI.Colors.Success);
+                            }
+                            else
+                            {
+                                SpheneUI.Text.Colored("VANILLA", SpheneUI.Colors.Danger);
+                            }
+                            ImGui.SameLine();
+                            SpheneUI.Text.Muted($" {observationAge.TotalSeconds:F0}s ago");
+                            ImGui.SameLine();
+                            SpheneUI.Text.Muted(observation.WasPlayerAttributed ? " (player)" : " (minion/none)");
+                            ImGui.SameLine();
+                            var observationFileName = observation.GamePath.Split('/')[^1];
+                            SpheneUI.Text.Muted($" [{observationFileName}]");
+                            if (ImGui.IsItemHovered())
+                            {
+                                ImGui.SetTooltip(observation.GamePath);
+                            }
+                        }
+                    }
                 }
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
             }

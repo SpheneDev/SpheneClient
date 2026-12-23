@@ -76,6 +76,7 @@ public sealed class IpcCallerPetNames : IIpcCaller
 
     private void OnPetNicknamesDispose()
     {
+        APIAvailable = false;
         _mediator.Publish(new PetNamesMessage(string.Empty));
     }
 
@@ -126,6 +127,10 @@ public sealed class IpcCallerPetNames : IIpcCaller
                 }
             }).ConfigureAwait(false);
         }
+        catch (Dalamud.Plugin.Ipc.Exceptions.IpcNotReadyError)
+        {
+            _logger.LogDebug("PetRenamer IPC not ready while applying data; skipping");
+        }
         catch (InvalidOperationException e)
         {
             _logger.LogWarning(e, "Invalid operation applying Pet Nicknames data");
@@ -152,6 +157,12 @@ public sealed class IpcCallerPetNames : IIpcCaller
                     _clearPlayerData.InvokeAction(pc.ObjectIndex);
                 }
             }).ConfigureAwait(false);
+        }
+        catch (Dalamud.Plugin.Ipc.Exceptions.IpcNotReadyError)
+        {
+            // pet renamer is mid-reload and has not re-registered its gates yet - benign race,
+            // the next data push converges state anyway
+            _logger.LogDebug("PetRenamer IPC not ready while clearing data; skipping");
         }
         catch (InvalidOperationException e)
         {

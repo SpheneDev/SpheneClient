@@ -12,6 +12,7 @@ public class TransientConfig : ISpheneConfiguration
         public List<string> GlobalPersistentCache { get; set; } = [];
         public Dictionary<uint, List<string>> JobSpecificCache { get; set; } = [];
         public Dictionary<uint, List<string>> JobSpecificPetCache { get; set; } = [];
+        public List<string> PersistentMinionMountCache { get; set; } = [];
 
         public TransientPlayerConfig()
         {
@@ -54,6 +55,10 @@ public class TransientConfig : ISpheneConfiguration
                 {
                     if (kvp.Value.Remove(gamePath)) removedEntries++;
                 }
+            }
+            if (objectKind == ObjectKind.MinionOrMount && PersistentMinionMountCache.Remove(gamePath))
+            {
+                removedEntries++;
             }
             return removedEntries;
         }

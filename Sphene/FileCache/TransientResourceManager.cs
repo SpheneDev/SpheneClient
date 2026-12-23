@@ -77,6 +77,7 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
                 _semiTransientResources[ObjectKind.Player] = PlayerConfig.GlobalPersistentCache.Concat(jobSpecificData ?? []).ToHashSet(StringComparer.Ordinal);
                 PlayerConfig.JobSpecificPetCache.TryGetValue(_dalamudUtil.ClassJobId, out var petSpecificData);
                 _semiTransientResources[ObjectKind.Pet] = [.. petSpecificData ?? []];
+                _semiTransientResources[ObjectKind.MinionOrMount] = PlayerConfig.PersistentMinionMountCache.ToHashSet(StringComparer.Ordinal);
             }
 
             return _semiTransientResources;
@@ -167,6 +168,17 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
                 petPerma.Add(item);
             }
         }
+        else if (objectKind == ObjectKind.MinionOrMount && newlyAddedGamePaths.Count != 0)
+        {
+            foreach (var item in newlyAddedGamePaths.Where(f => !string.IsNullOrEmpty(f)))
+            {
+                if (!PlayerConfig.PersistentMinionMountCache.Contains(item, StringComparer.Ordinal))
+                {
+                    PlayerConfig.PersistentMinionMountCache.Add(item);
+                    saveConfig = true;
+                }
+            }
+        }
 
         if (saveConfig)
         {
@@ -182,7 +194,7 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         if (SemiTransientResources.TryGetValue(objectKind, out var resources))
         {
             resources.RemoveWhere(f => string.Equals(path, f, StringComparison.Ordinal));
-            if (objectKind == ObjectKind.Player)
+            if (objectKind == ObjectKind.Player || objectKind == ObjectKind.MinionOrMount)
             {
                 PlayerConfig.RemovePath(path, objectKind);
                 Logger.LogTrace("Saving transient.json from {method}", nameof(RemoveTransientResource));
@@ -205,6 +217,27 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         return transientResource.Add(item.ToLowerInvariant());
     }
 
+    // Static resolution only sees lazy resources while the game keeps them loaded. Capturing
+    // them here makes a single observation permanent: once persisted as semi-transient, the
+    // build resolves them through penumbra regardless of current load state, so unloaded
+    // sounds/vfx keep flowing to the receivers.
+    internal int CaptureLazyPathsAsTransient(ObjectKind objectKind, IEnumerable<string> gamePaths)
+    {
+        int captured = 0;
+        foreach (var path in gamePaths)
+        {
+            if (!_handledFileTypes.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            if (AddTransientResource(objectKind, path))
+                captured++;
+        }
+        if (captured > 0)
+        {
+            Logger.LogDebug("Captured {captured} lazy static paths as transient for {kind}", captured, objectKind);
+        }
+        return captured;
+    }
+
     internal void ClearTransientPaths(ObjectKind objectKind, List<string> list)
     {
         // ignore all recording only datatypes
@@ -212,6 +245,17 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         if (recordingOnlyRemoved > 0)
         {
             Logger.LogTrace("Ignored {0} game paths when clearing transients", recordingOnlyRemoved);
+        }
+
+        // lazy datatypes (scd/avfx/atex/tmb/pap/...) must never be purged on static coverage:
+        // their static resolution only exists while the game keeps the resource loaded, so
+        // dropping them here loses them permanently once it unloads again. stale entries of
+        // disabled mods still self-clean in CleanUpSemiTransientResources through resolution
+        // failure, so this does not leak removed mods.
+        int lazyRemoved = list.RemoveAll(entry => _handledFileTypes.Any(ext => entry.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
+        if (lazyRemoved > 0)
+        {
+            Logger.LogTrace("Protected {0} lazy game paths from static-coverage purge", lazyRemoved);
         }
 
         if (TransientResources.TryGetValue(objectKind, out var set))
@@ -286,7 +330,19 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
 
         foreach (var kind in Enum.GetValues(typeof(ObjectKind)))
         {
-            if (!_cachedFrameAddresses.Any(k => k.Value == (ObjectKind)kind) && TransientResources.Remove((ObjectKind)kind, out _))
+            if (_cachedFrameAddresses.Any(k => k.Value == (ObjectKind)kind))
+                continue;
+
+            // promote before wiping: lazily loaded files (vfx/sound) are rarely re-detected because
+            // the game caches loaded resources, so losing the detection here means losing them for
+            // the rest of the session even though nothing about the mod actually changed.
+            if (TransientResources.TryGetValue((ObjectKind)kind, out var pending) && pending.Count > 0)
+            {
+                Logger.LogDebug("Persisting {count} transient resources for {kind} before absence wipe", pending.Count, kind.ToString());
+                PersistTransientResources((ObjectKind)kind);
+            }
+
+            if (TransientResources.Remove((ObjectKind)kind, out _))
             {
                 Logger.LogDebug("Object not present anymore: {kind}", kind.ToString());
             }
@@ -344,9 +400,9 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             return;
         }
 
-        // ignore files to not handle
-        var handledTypes = IsTransientRecording ? _handledRecordingFileTypes.Concat(_handledFileTypes) : _handledFileTypes;
-        if (!handledTypes.Any(type => gamePath.EndsWith(type, StringComparison.OrdinalIgnoreCase)))
+        // ignore files not belonging to anything player related - resolved before the type
+        // filter because the handled type set depends on the owning object kind.
+        if (!_cachedFrameAddresses.TryGetValue(gameObjectAddress, out var objectKind))
         {
             _cacheAdditionLock.Enter();
             try
@@ -360,8 +416,15 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             return;
         }
 
-        // ignore files not belonging to anything player related
-        if (!_cachedFrameAddresses.TryGetValue(gameObjectAddress, out var objectKind))
+        // recording types (tex/mdl/mtrl) are captured outside recordings only for companion
+        // objects: their models stream in late and unload aggressively, so static enumeration
+        // alone misses them in the exact window where a fresh summon needs them in the data,
+        // and once captured they persist semi-transiently and future summons carry them from
+        // the start. player equipment stays recording-only - static enumeration covers it
+        // continuously and capturing it here would leak every worn item into the persistent cache.
+        var captureRecordingTypes = IsTransientRecording || objectKind != ObjectKind.Player;
+        var handledTypes = captureRecordingTypes ? _handledRecordingFileTypes.Concat(_handledFileTypes) : _handledFileTypes;
+        if (!handledTypes.Any(type => gamePath.EndsWith(type, StringComparison.OrdinalIgnoreCase)))
         {
             _cacheAdditionLock.Enter();
             try

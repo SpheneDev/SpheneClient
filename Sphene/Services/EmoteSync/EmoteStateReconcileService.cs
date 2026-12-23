@@ -567,6 +567,13 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
     private void OnCharacterDataApplied(PairCharacterDataAppliedMessage msg)
     {
         if (!msg.IsModDataChange) return;
+        // the restart exists exactly for one thing: playback-time resources (emote sound/animation/vfx)
+        // that arrived after the running playback instance already started - only re-triggering the
+        // playback re-requests them through the new redirects. applications whose write diff carries
+        // no such leaf changes (minion model swaps, equipment changes, pure load-state churn) cannot
+        // change what the playback resolves, so restarting it would be pure cost: the animation visibly
+        // restarts and a looping emote sound jumps back to its beginning for nothing.
+        if (!msg.LazyPlaybackContentChanged) return;
         if (string.IsNullOrEmpty(msg.Uid)) return;
         if (!_states.TryGetValue(msg.Uid, out var state)) return;
         if (state.Desired == null || state.Desired.Value.IsIdle) return;

@@ -190,16 +190,26 @@ public class PlayerDataFactory
 
         _logger.LogDebug("Handling transient update for {obj}", playerRelatedObject);
 
+        // capture lazy paths (scd/avfx/atex/...) visible in static resolution into the
+        // transient cache before anything else: static coverage of those types vanishes
+        // when the game unloads the resource, but the persisted cache keeps them flowing
+        var staticGamePaths = fragment.FileReplacements.SelectMany(c => c.GamePaths).ToList();
+        _transientResourceManager.CaptureLazyPathsAsTransient(objectKind, staticGamePaths);
+
         // remove all potentially gathered paths from the transient resource manager that are resolved through static resolving
-        _transientResourceManager.ClearTransientPaths(objectKind, fragment.FileReplacements.SelectMany(c => c.GamePaths).ToList());
+        _transientResourceManager.ClearTransientPaths(objectKind, staticGamePaths);
 
         // get all remaining paths and resolve them
         var transientPaths = ManageSemiTransientData(objectKind);
         var resolvedTransientPaths = await GetFileReplacementsFromPaths(transientPaths, new HashSet<string>(StringComparer.Ordinal)).ConfigureAwait(false);
 
+        var staticGamePathSet = new HashSet<string>(staticGamePaths, StringComparer.OrdinalIgnoreCase);
         _logger.LogDebug("== Transient Replacements ==");
         foreach (var replacement in resolvedTransientPaths.Select(c => new FileReplacement([.. c.Value], c.Key, isActive: false)).OrderBy(f => f.ResolvedPath, StringComparer.Ordinal))
         {
+            // static resolution already carries these game paths as active entries - the
+            // semi-transient copy exists only for the times the resource is not loaded
+            if (replacement.GamePaths.Any(staticGamePathSet.Contains)) continue;
             _logger.LogDebug("=> {repl}", replacement);
             fragment.FileReplacements.Add(replacement);
         }

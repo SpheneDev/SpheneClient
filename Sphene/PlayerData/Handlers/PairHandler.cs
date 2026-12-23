@@ -46,6 +46,20 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private Task? _applyPipelineTask;
     private CharacterData? _cachedData = null;
     private CharacterData? _lastKnownMinionData = null;
+    private int _lastTempModWriteEntries;
+    private bool _lastTempModWriteHadScd;
+    private DateTime? _lastTempModWriteUtc;
+    private string? _lastMinionWriteBlockReason;
+    private DateTime? _lastMinionWriteBlockUtc;
+    private DateTime? _lastMinionModFilesPassUtc;
+    private bool _lastMinionModFilesPassHadData;
+    private DateTime? _lastScdLoadUtc;
+    private string? _lastScdLoadGamePath;
+    private bool _lastScdLoadResolvedToMod;
+    private bool _lastScdLoadWasPlayerAttributed;
+    private readonly List<global::Sphene.Services.MinionSync.MinionScdLoadObservation> _recentScdLoads = new();
+    private const int MaxTrackedScdLoadEntries = 5;
+    private readonly System.Threading.Lock _recentScdLoadsLock = new();
     private readonly Dictionary<string, CharacterData> _minionDataByObservedName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CharacterData> _minionDataByTypeKey = new(StringComparer.Ordinal);
     private string? _lastObservedMinionTypeKey;
@@ -109,6 +123,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private nint _lastMinionTempModsAddress = nint.Zero;
     private int _lastMinionTempModsHash;
     private Guid _lastMinionTempModsCollection = Guid.Empty;
+    private int _minionValidationRedrawCount;
     private readonly SemaphoreSlim _minionTempModsApplyLock = new(1, 1);
     private readonly ConcurrentDictionary<string, long> _minionLogThrottle = new(StringComparer.Ordinal);
     private const int MinionReapplyRetryDelayMs = 500;
@@ -1115,6 +1130,17 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             if (handler.Address == nint.Zero)
             {
+                if (changes.Key == ObjectKind.MinionOrMount)
+                {
+                    _lastMinionWriteBlockReason = "minion object not resolvable";
+                    _lastMinionWriteBlockUtc = DateTime.UtcNow;
+                    if (ShouldLogMinionReapplyDebug("minion-pipeline:no-object"))
+                    {
+                        Logger.LogDebug("{tag} Minion application skipped for {user}: object not resolvable yet (changes={changes})",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, string.Join(",", changes.Value));
+                        PublishMinionDebug("Minion application skipped (object not resolvable)", $"changes={string.Join(",", changes.Value)}");
+                    }
+                }
                 return;
             }
 
@@ -1168,6 +1194,18 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             // keeps the initial incomplete file set until it is manually re-summoned.
             var skipForcedRedraw = false;
             var filesApplied = false;
+            if (changes.Key == ObjectKind.MinionOrMount
+                && (changes.Value.Contains(PlayerChanges.ModFiles) || changes.Value.Contains(PlayerChanges.ForcedRedraw)))
+            {
+                _lastMinionModFilesPassUtc = DateTime.UtcNow;
+                _lastMinionModFilesPassHadData = charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var passMinionCheck)
+                    && passMinionCheck.Count > 0;
+                if (!_lastMinionModFilesPassHadData)
+                {
+                    _lastMinionWriteBlockReason = "modfiles pass without minion file data";
+                    _lastMinionWriteBlockUtc = DateTime.UtcNow;
+                }
+            }
             if (changes.Key == ObjectKind.MinionOrMount
                 && (changes.Value.Contains(PlayerChanges.ModFiles) || changes.Value.Contains(PlayerChanges.ForcedRedraw))
                 && charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var pipelineMinionReplacements)
@@ -1424,15 +1462,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        foreach (var entry in moddedPaths)
-        {
-            var normalizedGamePath = entry.Key.GamePath.Replace('\\', '/').ToLowerInvariant();
-            _lastKnownMinionFileOverrides[normalizedGamePath] = entry.Value;
-            if (normalizedGamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase))
-            {
-                _lastKnownMinionScdOverrides[normalizedGamePath] = entry.Value;
-            }
-        }
+        RegisterMinionFileOverrideEntries(data, moddedPaths);
 
         if (_ipcManager.Penumbra.APIAvailable && !_dalamudUtil.IsInCutscene && !_dalamudUtil.IsInGpose)
         {
@@ -1448,6 +1478,34 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     Logger.LogDebug(ex, "Minion temp mods preapply failed for {this}", this);
                 }
             });
+        }
+    }
+
+    // sound loads are not reliably attributed to the minion object on the sender side -
+    // depending on load context the same scd can arrive inside the player file replacements.
+    // on the receiver the game resolves those loads in the pair minion's context though,
+    // so the redirect is needed in the minion collection regardless of which object kind carried it.
+    private static bool ShouldIncludeInMinionOverrides(string normalizedGamePath, HashSet<string> minionGamePaths, HashSet<string> playerGamePaths)
+    {
+        if (minionGamePaths.Contains(normalizedGamePath)) return true;
+        return normalizedGamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase)
+            && playerGamePaths.Contains(normalizedGamePath);
+    }
+
+    private void RegisterMinionFileOverrideEntries(CharacterData data, Dictionary<(string GamePath, string? Hash), string> moddedPaths)
+    {
+        var minionGamePaths = GetNormalizedGamePathsForObjectKind(data, ObjectKind.MinionOrMount);
+        var playerGamePaths = GetNormalizedGamePathsForObjectKind(data, ObjectKind.Player);
+        foreach (var entry in moddedPaths)
+        {
+            var normalizedGamePath = entry.Key.GamePath.Replace('\\', '/').ToLowerInvariant();
+            if (!ShouldIncludeInMinionOverrides(normalizedGamePath, minionGamePaths, playerGamePaths))
+                continue;
+            _lastKnownMinionFileOverrides[normalizedGamePath] = entry.Value;
+            if (normalizedGamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase))
+            {
+                _lastKnownMinionScdOverrides[normalizedGamePath] = entry.Value;
+            }
         }
     }
 
@@ -1916,6 +1974,35 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             mismatch = false;
         }
 
+        var dataMinionVfxCount = 0;
+        var dataMinionHasScd = false;
+        if (_cachedData != null && _cachedData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var minionFileData))
+        {
+            foreach (var entry in minionFileData)
+            {
+                if (entry.GamePaths == null) continue;
+                foreach (var gamePath in entry.GamePaths)
+                {
+                    if (gamePath.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase)
+                        || gamePath.EndsWith(".atex", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dataMinionVfxCount++;
+                        break;
+                    }
+                    if (gamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dataMinionHasScd = true;
+                        break;
+                    }
+                }
+            }
+        }
+        var dataPlayerHasScd = false;
+        if (_cachedData != null && _cachedData.FileReplacements.TryGetValue(ObjectKind.Player, out var playerFileData))
+        {
+            dataPlayerHasScd = playerFileData.Any(entry
+                => entry.GamePaths != null && entry.GamePaths.Any(p => p.EndsWith(".scd", StringComparison.OrdinalIgnoreCase)));
+        }
         return new global::Sphene.Services.MinionSync.MinionMountPairDebugInfo(
             Pair.UserData.UID,
             objectLive,
@@ -1930,7 +2017,32 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             awaitingTypeData,
             hasAnyMinionData,
             mismatch,
-            status);
+            status,
+            dataMinionVfxCount,
+            dataMinionHasScd,
+            dataPlayerHasScd,
+            _lastKnownMinionFileOverrides.Count,
+            !_lastKnownMinionScdOverrides.IsEmpty,
+            _lastTempModWriteEntries,
+            _lastTempModWriteHadScd,
+            _lastTempModWriteUtc,
+            _lastMinionWriteBlockReason,
+            _lastMinionWriteBlockUtc,
+            _lastMinionModFilesPassUtc,
+            _lastMinionModFilesPassHadData,
+            _lastScdLoadUtc,
+            _lastScdLoadResolvedToMod,
+            _lastScdLoadWasPlayerAttributed,
+            _lastScdLoadGamePath,
+            SnapshotRecentScdLoads());
+    }
+
+    private List<global::Sphene.Services.MinionSync.MinionScdLoadObservation> SnapshotRecentScdLoads()
+    {
+        lock (_recentScdLoadsLock)
+        {
+            return new List<global::Sphene.Services.MinionSync.MinionScdLoadObservation>(_recentScdLoads);
+        }
     }
 
     private void RememberObservedMinionData(CharacterData data, string reason, string minionName, DateTime receiptUtc)
@@ -2062,6 +2174,48 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
 
         return null;
+    }
+
+    // Companion model resources stream in late on the sender - observed in live logs: vfx enter
+    // the build seconds before mdl/mtrl/tex do (visibility-dependent loading). the first
+    // application for an object can therefore run on data that still lacks the resident set, and
+    // resident resources never re-request while the object lives, so without a follow-up write
+    // pass the object keeps the vanilla model forever. the written collection state grows
+    // monotonically, so this gate closes for good once the follow-up pass landed - flapping
+    // lazy content never reopens it.
+    private bool HasUnappliedResidentMinionPaths(string minionName)
+    {
+        var data = GetMinionReapplyData(minionName);
+        if (data != null && data.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var replacements))
+        {
+            foreach (var replacement in replacements)
+            {
+                if (replacement.GamePaths == null) continue;
+                foreach (var gamePath in replacement.GamePaths)
+                {
+                    if (string.IsNullOrEmpty(gamePath) || IsLazyLoadLeafType(gamePath)) continue;
+                    if (!_lastLoadedMinionCollectionPaths.ContainsKey(NormalizeCollectionGamePath(gamePath)))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        // the override registry is the accumulated write input across receipts and types - a
+        // resident path sitting there unwritten is the same convergence gap even when the
+        // current receipt snapshot does not carry it (sender-side content can fluctuate while
+        // companion resources stream in and out).
+        foreach (var registered in _lastKnownMinionFileOverrides.Keys)
+        {
+            if (IsLazyLoadLeafType(registered)) continue;
+            if (!_lastLoadedMinionCollectionPaths.ContainsKey(registered))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private Task DownloadAndApplyCharacter(Guid applicationBase, CharacterData charaData, Dictionary<ObjectKind, HashSet<PlayerChanges>> updatedData, bool forceApplyCustomization, bool forceRedrawIfDisabled, MinionReceiptContext receiptContext)
@@ -2308,17 +2462,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             {
                 _lastKnownMinionFileOverrides.Clear();
                 _lastKnownMinionScdOverrides.Clear();
-                var currentMinionGamePaths = GetNormalizedGamePathsForObjectKind(charaData, ObjectKind.MinionOrMount);
-                foreach (var entry in moddedPaths)
-                {
-                    var normalizedGamePath = entry.Key.GamePath.Replace('\\', '/').ToLowerInvariant();
-                    if (!currentMinionGamePaths.Contains(normalizedGamePath)) continue;
-                    _lastKnownMinionFileOverrides[normalizedGamePath] = entry.Value;
-                    if (normalizedGamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase))
-                    {
-                        _lastKnownMinionScdOverrides[normalizedGamePath] = entry.Value;
-                    }
-                }
+                RegisterMinionFileOverrideEntries(charaData, moddedPaths);
                 _lastKnownMinionOverrideHash = minionHash;
             }
         }
@@ -2391,41 +2535,58 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             token.ThrowIfCancellationRequested();
 
+            var modFileChangesAffectOnlyCompanions = false;
+            var playbackRelevantLazyContentChanged = false;
+
             if (updateModdedPaths)
             {
                 // ensure collection is set
                 var objIndex = await _dalamudUtil.RunOnFrameworkThread(() => _charaHandler!.GetGameObject()!.ObjectIndex).ConfigureAwait(false);
                 await _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraCollection, objIndex).ConfigureAwait(false);
 
-                var minionGamePaths = GetNormalizedGamePathsForObjectKind(charaData, ObjectKind.MinionOrMount);
-                var nonMinionGamePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var objectKind in charaData.FileReplacements.Keys)
-                {
-                    if (objectKind == ObjectKind.MinionOrMount) continue;
-                    foreach (var path in GetNormalizedGamePathsForObjectKind(charaData, objectKind))
-                    {
-                        nonMinionGamePaths.Add(path);
-                    }
-                }
-
                 var collectionPaths = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var entry in moddedPaths)
                 {
-                    var normalizedGamePath = NormalizeCollectionGamePath(entry.Key.GamePath);
-                    if (minionGamePaths.Contains(normalizedGamePath) && !nonMinionGamePaths.Contains(normalizedGamePath))
-                    {
-                        continue;
-                    }
+                    // every modded path goes into the player collection, including minion-only ones:
+                    // penumbra never tracks minion/mount objects as bindable actors (observed: 100%
+                    // of minion collection assigns fail with 'Value is not created'), while companion
+                    // resource loads resolve against the owner player's collection - the only one
+                    // with a reliable binding. keyed by exact game path, minion redirects cannot
+                    // leak onto the player: the player object never loads minion model/vfx paths.
                     collectionPaths[entry.Key.GamePath] = entry.Value;
                 }
 
                 if (!LoadedCollectionMatches(collectionPaths))
                 {
+                    // classify which object the changed paths actually affect before storing: companion
+                    // content (minion/mount redirects) now shares the player collection because penumbra
+                    // cannot bind companion collections, but redraw decisions must stay decoupled - a
+                    // pure companion change must not redraw the player object.
+                    var changedGamePaths = ComputeChangedCollectionKeys(collectionPaths);
                     await _ipcManager.Penumbra.SetTemporaryModsAsync(Logger, _applicationId, _penumbraCollection, collectionPaths).ConfigureAwait(false);
                     StoreLoadedCollectionPaths(collectionPaths);
+                    modFileChangesAffectOnlyCompanions = changedGamePaths.Count == 0
+                        || AllChangedPathsAreCompanionExclusive(changedGamePaths, charaData);
+                    foreach (var changedPath in changedGamePaths)
+                    {
+                        if (IsPlaybackLazyType(changedPath))
+                        {
+                            playbackRelevantLazyContentChanged = true;
+                            break;
+                        }
+                    }
+                    if (modFileChangesAffectOnlyCompanions)
+                    {
+                        Logger.LogDebug("{tag} Mod file changes for {user} affect only companion/lazy-load paths or nothing redraw-worthy; player redraw will be suppressed (paths={paths})",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, changedGamePaths.Count);
+                    }
                 }
                 else
                 {
+                    // nothing reached the collection write at all - a redraw could not change what the
+                    // object resolves, so mod files alone must not trigger one. this closes the hole
+                    // where data diffs that only flip load-state flags still redrew the pair.
+                    modFileChangesAffectOnlyCompanions = true;
                     Logger.LogDebug("{tag} Player collection already current for {user}; skipping rewrite (entries={entries} collection={collection})",
                         SyncProgressTag, Pair.UserData.AliasOrUID, collectionPaths.Count, _penumbraCollection);
                 }
@@ -2455,11 +2616,19 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 && updatedData.TryGetValue(ObjectKind.Player, out var playerChanges)
                 && playerChanges.Contains(PlayerChanges.ModFiles)
                 && !playerChanges.Contains(PlayerChanges.ForcedRedraw)
+                && !modFileChangesAffectOnlyCompanions
                 && !IsDutyCombatNoRedrawModeActive())
             {
                 redrawTracking.MarkRequested();
                 await _ipcManager.Penumbra.RedrawAsync(Logger, _charaHandler, _applicationId, token, forceRedrawIfDisabled).ConfigureAwait(false);
                 redrawTracking.MarkTriggered();
+            }
+            else if (modFileChangesAffectOnlyCompanions
+                && updatedData.TryGetValue(ObjectKind.Player, out var suppressedPlayerChanges)
+                && suppressedPlayerChanges.Contains(PlayerChanges.ModFiles))
+            {
+                Logger.LogDebug("{tag} Player redraw suppressed for {user}: mod file changes affect only companion or lazy-load paths - redirects apply at load time without flickering the pair",
+                    SyncProgressTag, Pair.UserData.AliasOrUID);
             }
 
             if (_forceRedrawAfterCurrentApplication
@@ -2512,7 +2681,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 $"Applied hash={(string.IsNullOrEmpty(newHash) ? "NONE" : newHash[..Math.Min(8, newHash.Length)])}",
                 Uid: Pair.UserData.UID,
                 Details: $"{hashText} redraw({redrawText}) {flagsText} changes={changeText}"));
-            Mediator.Publish(new PairCharacterDataAppliedMessage(PlayerCharacter, Pair.UserData.UID, isDataChange, isModDataChange, changeText));
+            Mediator.Publish(new PairCharacterDataAppliedMessage(PlayerCharacter, Pair.UserData.UID, isDataChange, isModDataChange, changeText, playbackRelevantLazyContentChanged));
 
             // Publish message that character data application is completed
             Mediator.Publish(new CharacterDataApplicationCompletedMessage(PlayerName ?? string.Empty, Pair.UserData.UID, _applicationId, true, charaData.DataHash?.Value));
@@ -3009,10 +3178,17 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             _lastSuccessfullyAppliedMinionName = string.Empty;
             _lastSuccessfullyAppliedMinionContentHash = null;
             _lastBoundMinionAddress = nint.Zero;
+            // the game reuses the companion object address across type changes, so the temp
+            // mods state must reset with the identity change: otherwise the first application
+            // for the new type neither counts as a first application (same address) nor shows
+            // a write diff (the merged collection grows monotonically), and no redraw ever
+            // fires even though the retyped object reloaded everything vanilla.
+            _lastMinionTempModsAddress = nint.Zero;
+            _lastMinionTempModsHash = 0;
             _lastObservedMinionName = minionName;
         }
 
-        if (minionAddress == _lastAppliedMinionAddress)
+        if (minionAddress == _lastAppliedMinionAddress && !HasUnappliedResidentMinionPaths(minionName))
         {
             return;
         }
@@ -3188,6 +3364,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         var hasCollection = await EnsureMinionCollectionBindingsAsync(minionAddress).ConfigureAwait(false);
         if (!hasCollection)
         {
+            _lastMinionWriteBlockReason = "collection binding failed";
+            _lastMinionWriteBlockUtc = DateTime.UtcNow;
             if (ShouldLogMinionReapplyDebug("minion-files:bind-failed"))
             {
                 Logger.LogDebug("{tag} Minion file replacements not applied for {user}: collection binding failed (address={address:X} collection={collection})",
@@ -3200,6 +3378,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         if (_penumbraCollection == Guid.Empty)
         {
+            _lastMinionWriteBlockReason = "penumbra collection empty";
+            _lastMinionWriteBlockUtc = DateTime.UtcNow;
             if (ShouldLogMinionReapplyDebug("minion-files:no-collection"))
             {
                 Logger.LogDebug("{tag} Minion file replacements not applied for {user}: Penumbra collection is empty (address={address:X})",
@@ -3212,6 +3392,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         var missingFiles = TryCalculateModdedDictionary(Guid.NewGuid(), minionData, out var moddedPaths, token);
         if (missingFiles.Count > 0 || moddedPaths.Count == 0)
         {
+            _lastMinionWriteBlockReason = missingFiles.Count > 0 ? $"missing {missingFiles.Count} files in cache" : "no modded paths resolved";
+            _lastMinionWriteBlockUtc = DateTime.UtcNow;
             if (ShouldLogMinionReapplyDebug("minion-files:missing-or-empty"))
             {
                 var firstMissingHash = missingFiles.Count > 0 ? (missingFiles[0]?.Hash ?? string.Empty) : string.Empty;
@@ -3224,14 +3406,35 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
 
         var validMinionGamePaths = GetNormalizedGamePathsForObjectKind(minionData, ObjectKind.MinionOrMount);
+        var playerGamePaths = GetNormalizedGamePathsForObjectKind(minionData, ObjectKind.Player);
         var tempMods = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in moddedPaths)
         {
             var normalizedGamePath = entry.Key.GamePath.Replace('\\', '/').ToLowerInvariant();
-            if (!validMinionGamePaths.Contains(normalizedGamePath)) continue;
+            if (!ShouldIncludeInMinionOverrides(normalizedGamePath, validMinionGamePaths, playerGamePaths)) continue;
             tempMods[normalizedGamePath] = entry.Value;
         }
+        // type-exact reapplies run on minion-only snapshots where the player file replacements are
+        // stripped by design - sound redirects that arrived inside the player data are invisible to
+        // the gate above. the override registry is curated from full-data applications though, so
+        // merge it in: it is the authoritative cross-object-kind sound/vfx state for this pair.
+        foreach (var registered in _lastKnownMinionFileOverrides)
+        {
+            if (!tempMods.ContainsKey(registered.Key) && File.Exists(registered.Value))
+            {
+                tempMods[registered.Key] = registered.Value;
+            }
+        }
         var applied = await ApplyMinionTempModsAsync(minionAddress, tempMods, token, GetMinionValidationPaths(minionData), minionData.ManipulationData).ConfigureAwait(false);
+        if (applied)
+        {
+            _lastMinionWriteBlockReason = null;
+        }
+        else
+        {
+            _lastMinionWriteBlockReason = "temp mods apply returned false";
+            _lastMinionWriteBlockUtc = DateTime.UtcNow;
+        }
         if (!applied && ShouldLogMinionReapplyDebug("minion-files:tempmods-failed"))
         {
             Logger.LogDebug("{tag} Minion file replacements not applied for {user}: temp mods apply failed (address={address:X} entries={entries} collection={collection})",
@@ -3328,6 +3531,112 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         return true;
     }
 
+    private HashSet<string> ComputeChangedMinionCollectionKeys(Dictionary<string, string> collectionPaths)
+    {
+        var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in collectionPaths)
+        {
+            var normalizedGamePath = NormalizeCollectionGamePath(item.Key);
+            if (!_lastLoadedMinionCollectionPaths.TryGetValue(normalizedGamePath, out var existingPath)
+                || !string.Equals(existingPath, item.Value, StringComparison.OrdinalIgnoreCase))
+            {
+                changed.Add(normalizedGamePath);
+            }
+        }
+        foreach (var loadedKey in _lastLoadedMinionCollectionPaths.Keys)
+        {
+            if (!collectionPaths.Any(item => string.Equals(NormalizeCollectionGamePath(item.Key), loadedKey, StringComparison.OrdinalIgnoreCase)))
+            {
+                changed.Add(loadedKey);
+            }
+        }
+        return changed;
+    }
+
+    private static bool IsLazyLoadLeafType(string gamePath)
+    {
+        return gamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase)
+            || gamePath.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase)
+            || gamePath.EndsWith(".atex", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // playback lazy types are the resources an active emote playback actually requests: animation,
+    // sound and vfx leaf files. redirects for them apply at load time, so a playback restart is the
+    // only re-trigger they ever need - resident types (models/textures) are irrelevant to playback.
+    private static bool IsPlaybackLazyType(string gamePath)
+    {
+        return gamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase)
+            || gamePath.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase)
+            || gamePath.EndsWith(".atex", StringComparison.OrdinalIgnoreCase)
+            || gamePath.EndsWith(".pap", StringComparison.OrdinalIgnoreCase)
+            || gamePath.EndsWith(".tmb", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private HashSet<string> ComputeChangedCollectionKeys(Dictionary<string, string> collectionPaths)
+    {
+        var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in collectionPaths)
+        {
+            var normalizedGamePath = NormalizeCollectionGamePath(item.Key);
+            if (!_lastLoadedCollectionPaths.TryGetValue(normalizedGamePath, out var existingPath)
+                || !string.Equals(existingPath, item.Value, StringComparison.OrdinalIgnoreCase))
+            {
+                changed.Add(normalizedGamePath);
+            }
+        }
+        foreach (var loadedKey in _lastLoadedCollectionPaths.Keys)
+        {
+            var stillPresent = false;
+            foreach (var item in collectionPaths)
+            {
+                if (string.Equals(NormalizeCollectionGamePath(item.Key), loadedKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    stillPresent = true;
+                    break;
+                }
+            }
+            if (!stillPresent)
+            {
+                changed.Add(loadedKey);
+            }
+        }
+        return changed;
+    }
+
+    private static bool AllChangedPathsAreCompanionExclusive(HashSet<string> changedGamePaths, CharacterData charaData)
+    {
+        var minionGamePaths = GetNormalizedGamePathsForObjectKind(charaData, ObjectKind.MinionOrMount);
+        var nonMinionGamePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var objectKind in charaData.FileReplacements.Keys)
+        {
+            if (objectKind == ObjectKind.MinionOrMount) continue;
+            foreach (var path in GetNormalizedGamePathsForObjectKind(charaData, objectKind))
+            {
+                nonMinionGamePaths.Add(path);
+            }
+        }
+        foreach (var changedPath in changedGamePaths)
+        {
+            var normalized = changedPath.Replace('\\', '/').ToLowerInvariant();
+            // lazy leaf types never require a player redraw: redirects are consulted at load time,
+            // and already-playing sounds/emotes get reloaded through the native playback restart of
+            // the emote reconcile service instead. redrawing the object for them only flickers the
+            // pair and their companions without changing the outcome.
+            if (normalized.EndsWith(".scd", StringComparison.OrdinalIgnoreCase)
+                || normalized.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase)
+                || normalized.EndsWith(".atex", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            var isCompanionPath = minionGamePaths.Contains(normalized) && !nonMinionGamePaths.Contains(normalized);
+            if (!isCompanionPath)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private async Task<bool> ApplyMinionTempModsToCollectionAsync(Dictionary<string, string> tempMods)
     {
         if (tempMods.Count == 0)
@@ -3338,6 +3647,14 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         await EnsureMinionPenumbraCollectionAsync().ConfigureAwait(false);
         if (_penumbraMinionCollection == Guid.Empty)
         {
+            _lastMinionWriteBlockReason = "minion collection creation failed";
+            _lastMinionWriteBlockUtc = DateTime.UtcNow;
+            if (ShouldLogMinionReapplyDebug("minion-tempmods:no-minion-collection"))
+            {
+                Logger.LogDebug("{tag} Minion temp mods not written for {user}: minion collection is empty after ensure",
+                    SyncProgressTag, Pair.UserData.AliasOrUID);
+                PublishMinionDebug("Minion temp mods not written (collection creation failed)", string.Empty);
+            }
             return false;
         }
 
@@ -3381,6 +3698,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             _lastMinionTempModsAddress = nint.Zero;
             _lastMinionTempModsHash = tempModsHash;
             _lastMinionTempModsCollection = _penumbraMinionCollection;
+            _lastTempModWriteEntries = mergedTempMods.Count;
+            _lastTempModWriteHadScd = mergedTempMods.Keys.Any(k => k.EndsWith(".scd", StringComparison.OrdinalIgnoreCase));
+            _lastTempModWriteUtc = DateTime.UtcNow;
         }
         finally
         {
@@ -3401,6 +3721,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         var hasCollection = await EnsureMinionCollectionBindingsAsync(minionAddress).ConfigureAwait(false);
         if (!hasCollection || _penumbraMinionCollection == Guid.Empty)
         {
+            _lastMinionWriteBlockReason = hasCollection ? "minion collection empty" : "minion collection binding failed";
+            _lastMinionWriteBlockUtc = DateTime.UtcNow;
             return false;
         }
 
@@ -3411,11 +3733,28 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         await _minionTempModsApplyLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (!_pendingPenumbraReapply
+            var stateUnchanged = !_pendingPenumbraReapply
                 && minionAddress == _lastMinionTempModsAddress
                 && tempModsHash == _lastMinionTempModsHash
-                && _penumbraMinionCollection == _lastMinionTempModsCollection)
+                && _penumbraMinionCollection == _lastMinionTempModsCollection;
+            var validationRedrawRequired = false;
+            if (stateUnchanged)
             {
+                // budget exhausted before validating: once the written state is accepted as
+                // converged, the expensive penumbra resolution query must not run on every
+                // reapply cycle either - the answer is already decided.
+                if (_minionValidationRedrawCount >= 2)
+                {
+                    if (ShouldLogMinionReapplyDebug("minion-tempmods:validation-budget-exhausted"))
+                    {
+                        Logger.LogDebug("{tag} Minion temp mods accepted as converged for {user} without further validation (address={address:X} entries={entries} collection={collection})",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, minionAddress, tempMods.Count, _penumbraMinionCollection);
+                        PublishMinionDebug("Minion temp mods accepted without further redraws (validation budget exhausted)",
+                            $"address={minionAddress:X} collection={_penumbraMinionCollection} entries={tempMods.Count}");
+                    }
+                    return true;
+                }
+
                 if (await AreMinionValidationPathsActiveAsync(validationPaths).ConfigureAwait(false))
                 {
                     if (ShouldLogMinionReapplyDebug("minion-tempmods:skip-unchanged"))
@@ -3428,17 +3767,32 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     return true;
                 }
 
+                // validation-driven redraws are budgeted: each redraw unloads every resource of the
+                // object again, so validation straight after a redraw observes the half-loaded state
+                // and fails again - an unbounded loop that flickers the object and restarts looping
+                // sounds forever. past the budget the written state is accepted as converged; genuine
+                // object respawns arrive with a new address and reset the budget by themselves.
+                _minionValidationRedrawCount++;
+                validationRedrawRequired = true;
+
                 if (ShouldLogMinionReapplyDebug("minion-tempmods:unchanged-inactive"))
                 {
-                    Logger.LogDebug("{tag} Minion temp mods unchanged but validation paths are not active for {user}; reapplying redraw (address={address:X} entries={entries} collection={collection})",
-                        SyncProgressTag, Pair.UserData.AliasOrUID, minionAddress, tempMods.Count, _penumbraMinionCollection);
+                    Logger.LogDebug("{tag} Minion temp mods unchanged but validation paths are not active for {user}; reapplying redraw (address={address:X} entries={entries} collection={collection} attempt={attempt})",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, minionAddress, tempMods.Count, _penumbraMinionCollection, _minionValidationRedrawCount);
                     PublishMinionDebug("Minion temp mods unchanged but not active (reapplying redraw)",
-                        $"address={minionAddress:X} collection={_penumbraMinionCollection} entries={tempMods.Count}");
+                        $"address={minionAddress:X} collection={_penumbraMinionCollection} entries={tempMods.Count} attempt={_minionValidationRedrawCount}");
                 }
+            }
+            else
+            {
+                _minionValidationRedrawCount = 0;
             }
 
             var mergedTempMods = MergeWithLoadedCollectionPaths(tempMods);
             var writeRequired = !LoadedMinionCollectionMatches(mergedTempMods);
+            var changedWriteKeys = writeRequired
+                ? ComputeChangedMinionCollectionKeys(mergedTempMods)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using var minionHandler = await _gameObjectHandlerFactory.Create(ObjectKind.MinionOrMount, () => minionAddress, isWatched: false).ConfigureAwait(false);
             if (writeRequired)
             {
@@ -3460,12 +3814,45 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 PublishMinionDebug("Minion temp mods collection already current (skipping rewrite before redraw)",
                     $"entries={mergedTempMods.Count} collection={_penumbraMinionCollection}");
             }
-            await _ipcManager.Penumbra.RedrawAsync(Logger, minionHandler, Guid.NewGuid(), token).ConfigureAwait(false);
+
+            // the redraw decision is diff-driven, not write-driven: lazy leaf types (scd/avfx/atex)
+            // resolve at load time and re-request through natural playback triggers, so a write diff
+            // that only carries those - a pair emote sound entering or leaving the shared collection
+            // state is the common case - must not reset the object. resident resources (mdl/mtrl/tex
+            // and friends) never re-request while the object lives, so their changes still redraw,
+            // as do first applications for an object and validation-driven convergence redraws.
+            var isFirstApplicationForObject = minionAddress != _lastMinionTempModsAddress;
+            var diffContainsResidentChange = false;
+            foreach (var changedKey in changedWriteKeys)
+            {
+                if (!IsLazyLoadLeafType(changedKey))
+                {
+                    diffContainsResidentChange = true;
+                    break;
+                }
+            }
+            var redrawRequired = validationRedrawRequired
+                || isFirstApplicationForObject
+                || diffContainsResidentChange;
+            if (redrawRequired)
+            {
+                await _ipcManager.Penumbra.RedrawAsync(Logger, minionHandler, Guid.NewGuid(), token).ConfigureAwait(false);
+            }
+            else if (ShouldLogMinionReapplyDebug("minion-tempmods:redraw-skipped-lazy-only"))
+            {
+                Logger.LogDebug("{tag} Minion redraw suppressed for {user}: write diff contains only lazy-load paths (changed={changed} entries={entries} collection={collection})",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, changedWriteKeys.Count, mergedTempMods.Count, _penumbraMinionCollection);
+                PublishMinionDebug("Minion redraw suppressed (only lazy-load paths changed)",
+                    $"changed={changedWriteKeys.Count} entries={mergedTempMods.Count} collection={_penumbraMinionCollection}");
+            }
 
             _lastMinionTempModsApplyAttempt = DateTime.UtcNow;
             _lastMinionTempModsAddress = minionAddress;
             _lastMinionTempModsHash = tempModsHash;
             _lastMinionTempModsCollection = _penumbraMinionCollection;
+            _lastTempModWriteEntries = mergedTempMods.Count;
+            _lastTempModWriteHadScd = mergedTempMods.Keys.Any(k => k.EndsWith(".scd", StringComparison.OrdinalIgnoreCase));
+            _lastTempModWriteUtc = DateTime.UtcNow;
         }
         finally
         {
@@ -3580,6 +3967,71 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         return hash.ToHashCode();
     }
 
+    private void CaptureScdLoadDiagnostic(PenumbraResourceLoadMessage msg)
+    {
+        var normalizedGamePath = msg.GamePath.Replace('\\', '/').ToLowerInvariant();
+        var expected = false;
+        if (_cachedData != null)
+        {
+            foreach (var kind in _cachedData.FileReplacements.Keys)
+            {
+                foreach (var entry in _cachedData.FileReplacements[kind])
+                {
+                    if (entry.GamePaths == null) continue;
+                    for (var i = 0; i < entry.GamePaths.Length; i++)
+                    {
+                        if (string.Equals(entry.GamePaths[i].Replace('\\', '/').ToLowerInvariant(), normalizedGamePath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            expected = true;
+                            break;
+                        }
+                    }
+                    if (expected) break;
+                }
+                if (expected) break;
+            }
+        }
+        if (!expected)
+        {
+            return;
+        }
+        var resolvedFile = (msg.FilePath ?? string.Empty).Replace('\\', '/');
+        var resolvedToMod = false;
+        foreach (var target in _lastKnownMinionFileOverrides.Values)
+        {
+            if (string.Equals(target.Replace('\\', '/'), resolvedFile, StringComparison.OrdinalIgnoreCase))
+            {
+                resolvedToMod = true;
+                break;
+            }
+        }
+        if (!resolvedToMod && !string.IsNullOrEmpty(resolvedFile))
+        {
+            // receiver-side redirects resolve into the local sphene file cache - treat any
+            // resolution that leaves the game-path namespace as a modded resolution.
+            resolvedToMod = !string.Equals(resolvedFile, normalizedGamePath, StringComparison.OrdinalIgnoreCase)
+                && resolvedFile.Contains('/');
+        }
+        _lastScdLoadUtc = DateTime.UtcNow;
+        _lastScdLoadGamePath = normalizedGamePath;
+        _lastScdLoadResolvedToMod = resolvedToMod;
+        _lastScdLoadWasPlayerAttributed = _charaHandler != null && msg.GameObject == _charaHandler.Address;
+        lock (_recentScdLoadsLock)
+        {
+            // distinct by game path, most recent first: a repeating sound (looping minion music)
+            // refreshes its own entry instead of flooding out parallel sounds like pair emotes.
+            _recentScdLoads.RemoveAll(entry => string.Equals(entry.GamePath, normalizedGamePath, StringComparison.OrdinalIgnoreCase));
+            _recentScdLoads.Insert(0, new global::Sphene.Services.MinionSync.MinionScdLoadObservation(
+                normalizedGamePath, DateTime.UtcNow, resolvedToMod, _lastScdLoadWasPlayerAttributed));
+            while (_recentScdLoads.Count > MaxTrackedScdLoadEntries)
+            {
+                _recentScdLoads.RemoveAt(_recentScdLoads.Count - 1);
+            }
+        }
+        PublishMinionScdDebug("SCD load observed",
+            $"gamePath={normalizedGamePath} resolved={resolvedFile} modded={resolvedToMod} object={msg.GameObject:X}");
+    }
+
     private async Task OnPenumbraResourceLoadAsync(PenumbraResourceLoadMessage msg)
     {
         try
@@ -3587,6 +4039,12 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             if (msg == null)
             {
                 return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(msg.GamePath)
+                && msg.GamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase))
+            {
+                CaptureScdLoadDiagnostic(msg);
             }
 
             if (!_ipcManager.Penumbra.APIAvailable || _lastKnownMinionScdOverrides.Count == 0)

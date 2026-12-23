@@ -682,8 +682,6 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<ILogger<ActiveMismatchTrackingHandler>>(),
                 s.GetRequiredService<ActiveMismatchTrackerService>(),
                 s.GetRequiredService<PairManager>(),
-                s.GetRequiredService<IpcManager>(),
-                s.GetRequiredService<GameObjectHandlerFactory>(),
                 s.GetRequiredService<SpheneConfigService>(),
                 s.GetRequiredService<SpheneMediator>()));
             collection.AddSingleton<AreaBoundSyncshellService>();
