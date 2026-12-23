@@ -110,8 +110,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private int _lastMinionTempModsHash;
     private Guid _lastMinionTempModsCollection = Guid.Empty;
     private readonly SemaphoreSlim _minionTempModsApplyLock = new(1, 1);
-    private DateTime _lastMinionReapplyDebugLogUtc = DateTime.MinValue;
-    private string _lastMinionReapplyDebugKey = string.Empty;
     private readonly ConcurrentDictionary<string, long> _minionLogThrottle = new(StringComparer.Ordinal);
     private const int MinionReapplyRetryDelayMs = 500;
     private const int MinionCollectionBindRetryDelayMs = 1500;
@@ -124,18 +122,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         => !Pair.IsDirectlyPaired || Pair.IsOneSidedPair;
 
     private bool ShouldLogMinionReapplyDebug(string key)
-    {
-        var now = DateTime.UtcNow;
-        if (!string.Equals(_lastMinionReapplyDebugKey, key, StringComparison.Ordinal)
-            || now - _lastMinionReapplyDebugLogUtc > TimeSpan.FromSeconds(5))
-        {
-            _lastMinionReapplyDebugKey = key;
-            _lastMinionReapplyDebugLogUtc = now;
-            return true;
-        }
-
-        return false;
-    }
+        // Per-key throttling: the reapply loop alternates between keys (waiting/skip), which
+        // a single-memory throttle would re-arm on every iteration (observed: ~10 log pairs/sec).
+        => ShouldLogMinionThrottled("reapply-debug:" + key, TimeSpan.FromSeconds(5));
 
     private void PublishMinionDebug(string message, string? details = null)
     {
@@ -2958,6 +2947,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             return;
         }
+
+        // Count every attempt, not only successful queues: while the receiver waits for
+        // type-matching data the skip paths below would otherwise retry unthrottled on
+        // every framework tick (observed: ~23 loops/sec during the type-change window).
+        _lastMinionReapplyAttempt = DateTime.UtcNow;
 
         var minionData = GetMinionReapplyData(minionName);
         if (minionData == null)
