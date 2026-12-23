@@ -491,6 +491,11 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
         return await CachedPlayer.GetMinionOrMountActivePathsByGamePathAsync().ConfigureAwait(false);
     }
 
+    public global::Sphene.Services.MinionSync.MinionMountPairDebugInfo? GetMinionMountDebugSnapshot()
+    {
+        return CachedPlayer?.GetMinionMountDebugSnapshot();
+    }
+
     public async Task<IReadOnlyDictionary<string, string>> GetPetActivePathsByGamePathAsync()
     {
         if (CachedPlayer == null)

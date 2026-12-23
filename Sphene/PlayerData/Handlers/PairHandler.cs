@@ -1769,6 +1769,96 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
     }
 
+    /// <summary>
+    /// Immutable debug snapshot of the minion/mount correlation state for the diagnostics UI.
+    /// Derives the status classification once here so the UI never re-implements correlation logic.
+    /// </summary>
+    internal global::Sphene.Services.MinionSync.MinionMountPairDebugInfo GetMinionMountDebugSnapshot()
+    {
+        var objectName = _lastObservedMinionName;
+        var objectTypeKey = _lastObservedMinionTypeKey;
+        var objectLive = !string.IsNullOrEmpty(objectName);
+        var newestDataTypeKey = GetTypeKeyForData(_cachedData);
+        var hasAnyMinionData = (_cachedData != null && HasMinionData(_cachedData))
+            || (_lastKnownMinionData != null && HasMinionData(_lastKnownMinionData))
+            || _minionDataByTypeKey.Count > 0;
+
+        string? desiredHash = null;
+        if (objectTypeKey != null
+            && _minionDataByTypeKey.TryGetValue(objectTypeKey, out var typedData)
+            && HasMinionData(typedData))
+        {
+            desiredHash = ComputeMinionContentHash(typedData);
+        }
+
+        var appliedHash = _lastSuccessfullyAppliedMinionContentHash;
+        var awaitingTypeData = _minionTypeDataWait.AwaitingTypeData;
+
+        string status;
+        bool mismatch;
+        if (!objectLive)
+        {
+            status = "no object";
+            mismatch = false;
+        }
+        else if (desiredHash != null)
+        {
+            if (string.Equals(appliedHash, desiredHash, StringComparison.Ordinal))
+            {
+                status = "in sync";
+                mismatch = false;
+            }
+            else if (_minionReapplyInProgress)
+            {
+                status = "applying";
+                mismatch = true;
+            }
+            else
+            {
+                status = "MISMATCH";
+                mismatch = true;
+            }
+        }
+        else if ((objectTypeKey != null && newestDataTypeKey != null
+            && !string.Equals(objectTypeKey, newestDataTypeKey, StringComparison.Ordinal))
+            || awaitingTypeData)
+        {
+            status = "waiting for typed data";
+            mismatch = false;
+        }
+        else if (!hasAnyMinionData)
+        {
+            status = "no data";
+            mismatch = false;
+        }
+        else if (newestDataTypeKey == null)
+        {
+            status = "legacy sender";
+            mismatch = false;
+        }
+        else
+        {
+            status = "no typed data for object";
+            mismatch = false;
+        }
+
+        return new global::Sphene.Services.MinionSync.MinionMountPairDebugInfo(
+            Pair.UserData.UID,
+            objectLive,
+            objectTypeKey,
+            objectName ?? string.Empty,
+            _minionDataByTypeKey.Count > 0,
+            newestDataTypeKey,
+            desiredHash,
+            appliedHash,
+            _lastSuccessfullyAppliedMinionName ?? string.Empty,
+            _minionReapplyInProgress,
+            awaitingTypeData,
+            hasAnyMinionData,
+            mismatch,
+            status);
+    }
+
     private void RememberObservedMinionData(CharacterData data, string reason, string minionName, DateTime receiptUtc)
     {
         if (string.IsNullOrEmpty(minionName) || !HasMinionData(data))

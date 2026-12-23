@@ -73,6 +73,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
     private readonly PerformanceCollectorService _performanceCollector;
     private readonly Services.Gifs.IGifProvider _gifProvider;
     private readonly Services.EmoteSync.IEmoteSyncDebugData? _emoteSyncDebugData;
+    private readonly global::Sphene.Services.MinionSync.IMinionMountSyncDebugData? _minionMountSyncDebugData;
     private API.Data.CharacterData? _lastCreatedCharacterData;
     
     private enum DebugLogLevel
@@ -134,7 +135,8 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         Services.Gifs.IGifProvider gifProvider,
         EnhancedAcknowledgmentManager? acknowledgmentManager = null,
         SessionAcknowledgmentManager? sessionAcknowledgmentManager = null,
-        Services.EmoteSync.IEmoteSyncDebugData? emoteSyncDebugData = null)
+        Services.EmoteSync.IEmoteSyncDebugData? emoteSyncDebugData = null,
+        global::Sphene.Services.MinionSync.IMinionMountSyncDebugData? minionMountSyncDebugData = null)
         : base(logger, mediator, "Sphene Status Debug###SpheneStatusDebug", performanceCollectorService)
     {
         _logger = logger;
@@ -150,6 +152,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         _acknowledgmentManager = acknowledgmentManager;
         _sessionAcknowledgmentManager = sessionAcknowledgmentManager;
         _emoteSyncDebugData = emoteSyncDebugData;
+        _minionMountSyncDebugData = minionMountSyncDebugData;
         
         IsOpen = false;
         SizeConstraints = new()
@@ -826,6 +829,11 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             return;
         }
 
+        using (var t = ImRaii.TabItem("Minion/Mount Sync"))
+        {
+            if (t) DrawMinionMountSyncTab();
+        }
+
         using (var t = ImRaii.TabItem("Emote Sync"))
         {
             if (t) DrawEmoteSyncTab();
@@ -988,6 +996,129 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             }
         }, FontAwesomeIcon.ExchangeAlt, "Desired (sender truth) vs. actually displayed emote state per visible pair. Mismatches are highlighted.",
         id: "statusdebug-emotesync-pairs");
+    }
+
+    private static string FormatMinionTypeKey(string? typeKey)
+    {
+        if (string.IsNullOrEmpty(typeKey)) return "untyped";
+        if (typeKey.StartsWith("type:mount:", StringComparison.Ordinal)) return "mount #" + typeKey["type:mount:".Length..];
+        if (typeKey.StartsWith("type:minion:", StringComparison.Ordinal)) return "minion #" + typeKey["type:minion:".Length..];
+        return typeKey;
+    }
+
+    private static string FormatMinionHash(string? hash)
+    {
+        if (string.IsNullOrEmpty(hash)) return "-";
+        return hash.Length <= 8 ? hash : hash[..8];
+    }
+
+    private void DrawMinionMountSyncTab()
+    {
+        if (_minionMountSyncDebugData == null)
+        {
+            SpheneUI.Text.Wrapped("Minion/mount sync debug services are not available.");
+            return;
+        }
+
+        var debugInfo = _minionMountSyncDebugData.GetPairDebugInfo();
+        SpheneUI.Layout.HeadedRowGroup("Pair States (Receiver)", () =>
+        {
+            if (debugInfo.Count == 0)
+            {
+                SpheneUI.Text.Muted("No pairs with active handlers tracked yet.");
+                return;
+            }
+
+            foreach (var info in debugInfo
+                .OrderByDescending(i => i.Mismatch)
+                .ThenBy(i => i.Uid, StringComparer.Ordinal))
+            {
+                var pairName = _pairManager.GetPairByUID(info.Uid)?.UserData.AliasOrUID ?? info.Uid;
+
+                if (info.Mismatch)
+                {
+                    SpheneUI.Text.Colored($"! {pairName}", SpheneUI.Colors.Danger);
+                }
+                else
+                {
+                    SpheneUI.Text.Plain(pairName);
+                }
+
+                using (ImRaii.PushIndent(SpheneUI.Spacing.X16))
+                {
+                    SpheneUI.Text.Muted("object: ");
+                    ImGui.SameLine();
+                    if (info.ObjectLive)
+                    {
+                        SpheneUI.Text.Plain(FormatMinionTypeKey(info.ObjectTypeKey));
+                        if (!string.IsNullOrEmpty(info.ObjectName))
+                        {
+                            ImGui.SameLine();
+                            SpheneUI.Text.Muted($" \"{info.ObjectName}\"");
+                        }
+                    }
+                    else
+                    {
+                        SpheneUI.Text.Muted("(none spawned)");
+                    }
+
+                    SpheneUI.Text.Muted("desired:");
+                    ImGui.SameLine();
+                    if (info.DesiredHash != null)
+                    {
+                        SpheneUI.Text.Plain($"type-exact data {FormatMinionHash(info.DesiredHash)}");
+                    }
+                    else if (info.ObjectLive && info.ObjectTypeKey != null && info.NewestDataTypeKey != null
+                        && !string.Equals(info.ObjectTypeKey, info.NewestDataTypeKey, StringComparison.Ordinal))
+                    {
+                        SpheneUI.Text.Colored($"typed data is for {FormatMinionTypeKey(info.NewestDataTypeKey)} - wrong type", SpheneUI.Colors.Warning);
+                    }
+                    else if (!info.HasAnyMinionData)
+                    {
+                        SpheneUI.Text.Muted("no minion data received");
+                    }
+                    else if (info.NewestDataTypeKey == null)
+                    {
+                        SpheneUI.Text.Muted("untyped data (legacy sender, heuristics)");
+                    }
+                    else
+                    {
+                        SpheneUI.Text.Muted("no type-exact data for live object");
+                    }
+
+                    SpheneUI.Text.Muted("applied:");
+                    ImGui.SameLine();
+                    if (info.AppliedHash != null)
+                    {
+                        var appliedMismatch = info.Mismatch && info.DesiredHash != null;
+                        var appliedText = $"{FormatMinionHash(info.AppliedHash)}";
+                        if (appliedMismatch)
+                            SpheneUI.Text.Colored(appliedText, SpheneUI.Colors.Danger);
+                        else
+                            SpheneUI.Text.Plain(appliedText);
+                        if (!string.IsNullOrEmpty(info.AppliedObjectName))
+                        {
+                            ImGui.SameLine();
+                            SpheneUI.Text.Muted($" → \"{info.AppliedObjectName}\"");
+                        }
+                    }
+                    else
+                    {
+                        SpheneUI.Text.Muted("(nothing applied)");
+                    }
+
+                    ImGui.SameLine();
+                    var statusColor = string.Equals(info.Status, "MISMATCH", StringComparison.Ordinal) ? SpheneUI.Colors.Danger
+                        : string.Equals(info.Status, "in sync", StringComparison.Ordinal) ? SpheneUI.Colors.Success
+                        : string.Equals(info.Status, "no object", StringComparison.Ordinal) ? SpheneUI.Colors.TextMuted
+                        : string.Equals(info.Status, "no data", StringComparison.Ordinal) ? SpheneUI.Colors.TextMuted
+                        : SpheneUI.Colors.Warning;
+                    SpheneUI.Text.Colored($"  [{info.Status}]", statusColor);
+                }
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            }
+        }, FontAwesomeIcon.Paw, "Minion/mount correlation per pair: live object type vs. type-attributed data vs. actually applied content. Typed data requires both sides on a recent build; legacy senders fall back to name heuristics.",
+        id: "statusdebug-minionsync-pairs");
     }
 
     private void DrawPerformanceTab()

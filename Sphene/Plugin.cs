@@ -613,6 +613,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<Services.EmoteSync.EmoteStateSyncService>();
             collection.AddSingleton<Services.EmoteSync.EmoteStateReconcileService>();
             collection.AddSingleton<Services.EmoteSync.IEmoteSyncDebugData, Services.EmoteSync.EmoteSyncDebugData>();
+            collection.AddSingleton<Services.MinionSync.IMinionMountSyncDebugData, Services.MinionSync.MinionMountSyncDebugData>();
             collection.AddSingleton(s => new EnhancedAcknowledgmentManager(s.GetRequiredService<ILogger<EnhancedAcknowledgmentManager>>(),
                 s.GetRequiredService<Lazy<ApiController>>().Value, s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SpheneMediator>(),
                 new AcknowledgmentConfiguration(), s.GetRequiredService<SessionAcknowledgmentManager>()));
