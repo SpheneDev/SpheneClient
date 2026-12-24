@@ -408,7 +408,7 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     return;
                 ExecuteBackupScanNow(_pendingBackupScanReason);
             }
-            catch (TaskCanceledException ex) when (cts.Token.IsCancellationRequested)
+            catch (TaskCanceledException ex)
             {
                 _logger.LogTrace(ex, "Backup scan debounce task canceled");
             }
@@ -1532,7 +1532,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     if (!string.IsNullOrEmpty(fileName))
                     {
                         currentTextureNames.Add(fileName);
-                        _logger.LogDebug("Added texture filename to filter: {fileName}", fileName);
                     }
                 }
             }

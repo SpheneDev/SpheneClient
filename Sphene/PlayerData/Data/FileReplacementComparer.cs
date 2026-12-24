@@ -12,7 +12,7 @@ public class FileReplacementComparer : IEqualityComparer<FileReplacement>
     public bool Equals(FileReplacement? x, FileReplacement? y)
     {
         if (x == null || y == null) return false;
-        return x.ResolvedPath.Equals(y.ResolvedPath) && CompareLists(x.GamePaths, y.GamePaths);
+        return string.Equals(x.ResolvedPath, y.ResolvedPath, StringComparison.OrdinalIgnoreCase) && CompareLists(x.GamePaths, y.GamePaths);
     }
 
     public int GetHashCode(FileReplacement obj)
@@ -22,16 +22,7 @@ public class FileReplacementComparer : IEqualityComparer<FileReplacement>
 
     private static bool CompareLists(HashSet<string> list1, HashSet<string> list2)
     {
-        if (list1.Count != list2.Count)
-            return false;
-
-        for (int i = 0; i < list1.Count; i++)
-        {
-            if (!string.Equals(list1.ElementAt(i), list2.ElementAt(i), StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
-
-        return true;
+        return new HashSet<string>(list1, StringComparer.OrdinalIgnoreCase).SetEquals(list2);
     }
 
     private static int GetOrderIndependentHashCode<T>(IEnumerable<T> source) where T : notnull
@@ -40,7 +31,7 @@ public class FileReplacementComparer : IEqualityComparer<FileReplacement>
         foreach (T element in source)
         {
             hash = unchecked(hash +
-                EqualityComparer<T>.Default.GetHashCode(element));
+                StringComparer.OrdinalIgnoreCase.GetHashCode(element));
         }
         return hash;
     }

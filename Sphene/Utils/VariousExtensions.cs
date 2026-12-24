@@ -120,9 +120,9 @@ public static class VariousExtensions
                                 .OrderBy(g => string.IsNullOrEmpty(g.Hash) ? g.FileSwapPath : g.Hash, StringComparer.OrdinalIgnoreCase).ToList();
                             var newTail = (newFileReplacements ?? Enumerable.Empty<FileReplacementData>()).Where(g => g.GamePaths.Any(p => p.Contains("/tail/", StringComparison.OrdinalIgnoreCase)))
                                 .OrderBy(g => string.IsNullOrEmpty(g.Hash) ? g.FileSwapPath : g.Hash, StringComparer.OrdinalIgnoreCase).ToList();
-                            var existingTransients = (existingFileReplacements ?? Enumerable.Empty<FileReplacementData>()).Where(g => g.GamePaths.Any(g => !g.EndsWith("mdl", StringComparison.OrdinalIgnoreCase) && !g.EndsWith("tex", StringComparison.OrdinalIgnoreCase) && !g.EndsWith("mtrl", StringComparison.OrdinalIgnoreCase)))
+                            var existingTransients = (existingFileReplacements ?? Enumerable.Empty<FileReplacementData>()).Where(HasResidentNonModelPath)
                                 .OrderBy(g => string.IsNullOrEmpty(g.Hash) ? g.FileSwapPath : g.Hash, StringComparer.OrdinalIgnoreCase).ToList();
-                            var newTransients = (newFileReplacements ?? Enumerable.Empty<FileReplacementData>()).Where(g => g.GamePaths.Any(g => !g.EndsWith("mdl", StringComparison.OrdinalIgnoreCase) && !g.EndsWith("tex", StringComparison.OrdinalIgnoreCase) && !g.EndsWith("mtrl", StringComparison.OrdinalIgnoreCase)))
+                            var newTransients = (newFileReplacements ?? Enumerable.Empty<FileReplacementData>()).Where(HasResidentNonModelPath)
                                 .OrderBy(g => string.IsNullOrEmpty(g.Hash) ? g.FileSwapPath : g.Hash, StringComparer.OrdinalIgnoreCase).ToList();
 
                             logger.LogTrace("[BASE-{appbase}] ExistingFace: {of}, NewFace: {fc}; ExistingHair: {eh}, NewHair: {nh}; ExistingTail: {et}, NewTail: {nt}; ExistingTransient: {etr}, NewTransient: {ntr}", applicationBase,
@@ -134,9 +134,22 @@ public static class VariousExtensions
                             var differenTransients = !existingTransients.SequenceEqual(newTransients, PlayerData.Data.FileReplacementDataComparer.Instance);
                             if (differentFace || differentHair || differentTail || differenTransients)
                             {
-                                logger.LogDebug("[BASE-{appbase}] Different Subparts: Face: {face}, Hair: {hair}, Tail: {tail}, Transients: {transients} => {change}", applicationBase,
-                                    differentFace, differentHair, differentTail, differenTransients, PlayerChanges.ForcedRedraw);
+                                logger.LogDebug("[BASE-{appbase}] Different Subparts: Face: {face}, Hair: {hair}, Tail: {tail}, Transients: {transients} => {change} | {diffDetail}", applicationBase,
+                                    differentFace, differentHair, differentTail, differenTransients, PlayerChanges.ForcedRedraw,
+                                    differenTransients ? DescribeReplacementDiff(existingTransients, newTransients) : string.Empty);
                                 charaDataToUpdate[objectKind].Add(PlayerChanges.ForcedRedraw);
+                            }
+                            else if (!listsAreEqual)
+                            {
+                                // the file sets differ but only in playback-resolved leaf entries
+                                // (scd/avfx/atex) or not at all - log the noise shape once per
+                                // application so sender-side flapping stays attributable without
+                                // ever redrawing the object for it.
+                                logger.LogDebug("[BASE-{appbase}] File replacements differ without redraw-relevant subparts for {object}/{kind} | {diffDetail}", applicationBase,
+                                    cachedPlayer, objectKind,
+                                    DescribeReplacementDiff(
+                                        (existingFileReplacements ?? Enumerable.Empty<FileReplacementData>()).OrderBy(g => string.IsNullOrEmpty(g.Hash) ? g.FileSwapPath : g.Hash, StringComparer.OrdinalIgnoreCase).ToList(),
+                                        (newFileReplacements ?? Enumerable.Empty<FileReplacementData>()).OrderBy(g => string.IsNullOrEmpty(g.Hash) ? g.FileSwapPath : g.Hash, StringComparer.OrdinalIgnoreCase).ToList()));
                             }
                         }
                     }
@@ -238,5 +251,75 @@ public static class VariousExtensions
         }
 
         return ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)gameObject.Address)->ObjectIndex;
+    }
+
+    private static bool HasResidentNonModelPath(FileReplacementData replacement)
+    {
+        // runtime-resolved leaf types (scd/avfx/atex/pap/tmb) resolve when the sound, vfx or
+        // animation actually plays and re-request through natural playback triggers - their
+        // presence or absence never requires an object redraw. only structural non-model
+        // resources held by the object itself (sklb/phyt and friends) count.
+        foreach (var gamePath in replacement.GamePaths)
+        {
+            if (gamePath.EndsWith("mdl", StringComparison.OrdinalIgnoreCase)
+                || gamePath.EndsWith("tex", StringComparison.OrdinalIgnoreCase)
+                || gamePath.EndsWith("mtrl", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (gamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase)
+                || gamePath.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase)
+                || gamePath.EndsWith(".atex", StringComparison.OrdinalIgnoreCase)
+                || gamePath.EndsWith(".pap", StringComparison.OrdinalIgnoreCase)
+                || gamePath.EndsWith(".tmb", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string DescribeReplacementDiff(List<FileReplacementData> existing, List<FileReplacementData> updated)
+    {
+        var existingKeys = new Dictionary<string, FileReplacementData>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in existing)
+        {
+            var key = item.GamePaths.FirstOrDefault() ?? item.Hash;
+            if (!existingKeys.ContainsKey(key)) existingKeys[key] = item;
+        }
+
+        var updatedKeys = new Dictionary<string, FileReplacementData>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in updated)
+        {
+            var key = item.GamePaths.FirstOrDefault() ?? item.Hash;
+            if (!updatedKeys.ContainsKey(key)) updatedKeys[key] = item;
+        }
+
+        var added = new List<string>();
+        var removed = new List<string>();
+        var changed = new List<string>();
+        foreach (var item in updatedKeys)
+        {
+            if (!existingKeys.ContainsKey(item.Key) && added.Count < 4)
+            {
+                added.Add(item.Key);
+            }
+            else if (existingKeys.ContainsKey(item.Key)
+                && !PlayerData.Data.FileReplacementDataComparer.Instance.Equals(existingKeys[item.Key], item.Value)
+                && changed.Count < 4)
+            {
+                changed.Add(item.Key);
+            }
+        }
+        foreach (var item in existingKeys)
+        {
+            if (!updatedKeys.ContainsKey(item.Key) && removed.Count < 4) removed.Add(item.Key);
+        }
+
+        return $"added=[{string.Join(",", added)}] removed=[{string.Join(",", removed)}] changed=[{string.Join(",", changed)}] counts={existing.Count}->{updated.Count}";
     }
 }

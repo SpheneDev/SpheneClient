@@ -122,6 +122,7 @@ public class PlayerDataFactory
 
         ct.ThrowIfCancellationRequested();
 
+        ushort minionOrMountModelId = 0;
         if (objectKind == ObjectKind.MinionOrMount)
         {
             var ownerPointer = await _dalamudUtil.RunOnFrameworkThread(() => _dalamudUtil.GetPlayerPtr()).ConfigureAwait(false);
@@ -130,7 +131,8 @@ public class PlayerDataFactory
             {
                 fragment.MinionOrMountIsMount = typeIdentity.Value.IsMount;
                 fragment.MinionOrMountTypeId = typeIdentity.Value.TypeId;
-                _logger.LogDebug("MinionOrMount type identity: {type} {id}", typeIdentity.Value.IsMount ? "mount" : "minion", typeIdentity.Value.TypeId);
+                minionOrMountModelId = typeIdentity.Value.ModelId;
+                _logger.LogDebug("MinionOrMount type identity: {type} {id} model={model}", typeIdentity.Value.IsMount ? "mount" : "minion", typeIdentity.Value.TypeId, minionOrMountModelId);
             }
             else
             {
@@ -153,11 +155,35 @@ public class PlayerDataFactory
 
         ct.ThrowIfCancellationRequested();
 
+        var activeUnresolvedGamePaths = resolvedPaths
+            .SelectMany(kvp => kvp.Value.Where(gamePath => string.Equals(gamePath, kvp.Key, StringComparison.OrdinalIgnoreCase)))
+            .Where(gamePath => CacheMonitor.AllowedFileExtensions.Any(ext => gamePath.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
+            .Select(gamePath => gamePath.Replace('\\', '/').ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
         // Create initial FileReplacements from resolved paths
         fragment.FileReplacements =
                 new HashSet<FileReplacement>(resolvedPaths.Select(c => new FileReplacement([.. c.Value], c.Key, isActive: true)), FileReplacementComparer.Instance)
                 .Where(p => p.HasFileReplacement).ToHashSet();
         fragment.FileReplacements.RemoveWhere(c => c.GamePaths.Any(g => !CacheMonitor.AllowedFileExtensions.Any(e => g.EndsWith(e, StringComparison.OrdinalIgnoreCase))));
+        var activeStaticReplacements = fragment.FileReplacements.ToList();
+        var cacheResolvedStatic = activeStaticReplacements.RemoveAll(f => !f.IsFileSwap
+            && SenderResourceProvenance.IsCacheResolvedPath(f.ResolvedPath, _fileCacheManager.CacheFolder));
+        if (cacheResolvedStatic > 0)
+        {
+            _logger.LogDebug("Rejected {count} cache-resolved static sender replacements for {kind}", cacheResolvedStatic, objectKind);
+        }
+
+        var objectAwareReplacements = await ResolveObjectAwareReplacements(playerRelatedObject, activeUnresolvedGamePaths, ct).ConfigureAwait(false);
+        if (objectAwareReplacements.Count > 0)
+        {
+            activeStaticReplacements.AddRange(objectAwareReplacements);
+            _logger.LogDebug("Object-aware resolution upgraded {count} pass-through paths for {kind}", objectAwareReplacements.Count, objectKind);
+        }
+
+        var stableUnionContextKey = CreateStableUnionContextKey(objectKind, playerRelatedObject, fragment);
+        _transientResourceManager.SetStableUnionContext(objectKind, stableUnionContextKey, minionOrMountModelId);
 
         ct.ThrowIfCancellationRequested();
 
@@ -193,34 +219,63 @@ public class PlayerDataFactory
         // capture lazy paths (scd/avfx/atex/...) visible in static resolution into the
         // transient cache before anything else: static coverage of those types vanishes
         // when the game unloads the resource, but the persisted cache keeps them flowing
-        var staticGamePaths = fragment.FileReplacements.SelectMany(c => c.GamePaths).ToList();
+        var staticGamePaths = activeStaticReplacements.SelectMany(c => c.GamePaths).ToList();
         _transientResourceManager.CaptureLazyPathsAsTransient(objectKind, staticGamePaths);
 
         // remove all potentially gathered paths from the transient resource manager that are resolved through static resolving
         _transientResourceManager.ClearTransientPaths(objectKind, staticGamePaths);
 
+        var stableUnionMerge = _transientResourceManager.MergeStableUnion(objectKind, stableUnionContextKey, activeStaticReplacements);
+        fragment.FileReplacements = new HashSet<FileReplacement>(stableUnionMerge.Replacements, FileReplacementComparer.Instance);
+        _logger.LogDebug("Stable union for {kind}: key={key} active={active} union={union} new={newly} conflicts={conflicts}",
+            objectKind, stableUnionContextKey, stableUnionMerge.ActiveReplacementCount, stableUnionMerge.UnionEntryCount,
+            stableUnionMerge.NewlyObservedCount, stableUnionMerge.ResolutionConflictCount);
+
         // get all remaining paths and resolve them
         var transientPaths = ManageSemiTransientData(objectKind);
-        var resolvedTransientPaths = await GetFileReplacementsFromPaths(transientPaths, new HashSet<string>(StringComparer.Ordinal)).ConfigureAwait(false);
+        if (objectKind == ObjectKind.MinionOrMount && minionOrMountModelId != 0)
+        {
+            var unfilteredCount = transientPaths.Count;
+            transientPaths = transientPaths.Where(path => IsMinionPathCompatibleWithModel(path, minionOrMountModelId)).ToHashSet(StringComparer.Ordinal);
+            if (unfilteredCount != transientPaths.Count)
+            {
+                _logger.LogDebug("Filtered {count} foreign-model minion/mount semi-transient paths for model {model}", unfilteredCount - transientPaths.Count, minionOrMountModelId);
+            }
+        }
+        var resolvedTransientPaths = await GetFileReplacementsFromPathsForObject(playerRelatedObject, transientPaths).ConfigureAwait(false);
 
-        var staticGamePathSet = new HashSet<string>(staticGamePaths, StringComparer.OrdinalIgnoreCase);
+        var unionGamePathSet = new HashSet<string>(fragment.FileReplacements.SelectMany(c => c.GamePaths), StringComparer.OrdinalIgnoreCase);
+        var acceptedTransientReplacements = new List<FileReplacement>();
         _logger.LogDebug("== Transient Replacements ==");
         foreach (var replacement in resolvedTransientPaths.Select(c => new FileReplacement([.. c.Value], c.Key, isActive: false)).OrderBy(f => f.ResolvedPath, StringComparer.Ordinal))
         {
-            // static resolution already carries these game paths as active entries - the
-            // semi-transient copy exists only for the times the resource is not loaded
-            if (replacement.GamePaths.Any(staticGamePathSet.Contains)) continue;
+            if (!replacement.HasFileReplacement) continue;
+            // stable union entries already carry these game paths; the semi-transient copy exists
+            // only for paths the scan has not attributed to this object context yet.
+            if (replacement.GamePaths.Any(unionGamePathSet.Contains)) continue;
             _logger.LogDebug("=> {repl}", replacement);
             fragment.FileReplacements.Add(replacement);
+            acceptedTransientReplacements.Add(replacement);
         }
 
-        // clean up all semi transient resources that don't have any file replacement (aka null resolve)
-        _transientResourceManager.CleanUpSemiTransientResources(objectKind, [.. fragment.FileReplacements]);
+        var stableTransientObservations = _transientResourceManager.ObserveStableUnionReplacements(stableUnionContextKey, acceptedTransientReplacements);
+        if (stableTransientObservations > 0)
+        {
+            _logger.LogDebug("Added {count} semi-transient resolutions to stable union for {kind}", stableTransientObservations, objectKind);
+        }
 
         ct.ThrowIfCancellationRequested();
 
+        var cacheResolvedRemoved = fragment.FileReplacements.RemoveWhere(f => !f.IsFileSwap
+            && SenderResourceProvenance.IsCacheResolvedPath(f.ResolvedPath, _fileCacheManager.CacheFolder));
+        if (cacheResolvedRemoved > 0)
+        {
+            _logger.LogDebug("Rejected {count} cache-resolved outgoing sender replacements for {kind}", cacheResolvedRemoved, objectKind);
+        }
+
         // make sure we only return data that actually has file replacements
         fragment.FileReplacements = new HashSet<FileReplacement>(fragment.FileReplacements.Where(v => v.HasFileReplacement).OrderBy(v => v.ResolvedPath, StringComparer.Ordinal), FileReplacementComparer.Instance);
+        _logger.LogDebug("Outgoing replacement composition for {kind}: {composition}", objectKind, BuildReplacementPathComposition(fragment.FileReplacements));
 
         // gather up data from ipc
         Task<string> getHeelsOffset = _ipcManager.Heels.GetOffsetAsync();
@@ -292,6 +347,81 @@ public class PlayerDataFactory
         _logger.LogDebug("Building character data for {obj} took {time}ms", objectKind, TimeSpan.FromTicks(DateTime.UtcNow.Ticks - start.Ticks).TotalMilliseconds);
 
         return fragment;
+    }
+
+    private async Task<List<FileReplacement>> ResolveObjectAwareReplacements(GameObjectHandler playerRelatedObject, IEnumerable<string> unresolvedGamePaths, CancellationToken ct)
+    {
+        var paths = unresolvedGamePaths.ToHashSet(StringComparer.Ordinal);
+        var resolvedPaths = await GetFileReplacementsFromPathsForObject(playerRelatedObject, paths).ConfigureAwait(false);
+        var result = new List<FileReplacement>();
+        foreach (var resolved in resolvedPaths.OrderBy(kvp => kvp.Key, StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            var hasModdedGamePath = resolved.Value.Any(gamePath => !string.Equals(gamePath, resolved.Key, StringComparison.OrdinalIgnoreCase));
+            if (!hasModdedGamePath || SenderResourceProvenance.IsCacheResolvedPath(resolved.Key, _fileCacheManager.CacheFolder))
+            {
+                continue;
+            }
+
+            result.Add(new FileReplacement([.. resolved.Value], resolved.Key, isActive: true));
+        }
+
+        return result;
+    }
+
+    private async Task<IReadOnlyDictionary<string, string[]>> GetFileReplacementsFromPathsForObject(GameObjectHandler playerRelatedObject, HashSet<string> forwardResolve)
+    {
+        var forwardPaths = forwardResolve.OrderBy(p => p, StringComparer.Ordinal).ToArray();
+        if (forwardPaths.Length == 0)
+        {
+            return new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase).AsReadOnly();
+        }
+
+        var collection = await _ipcManager.Penumbra.GetCollectionForGameObjectAsync(playerRelatedObject).ConfigureAwait(false);
+        if (!collection.Valid || collection.Id == Guid.Empty)
+        {
+            _logger.LogDebug("Object-aware path resolution unavailable for {obj}; no effective collection", playerRelatedObject);
+            return new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase).AsReadOnly();
+        }
+
+        var (forward, _) = await _ipcManager.Penumbra.ResolveCollectionPathsAsync(collection.Id, forwardPaths, []).ConfigureAwait(false);
+        Dictionary<string, List<string>> resolvedPaths = new(StringComparer.Ordinal);
+        for (int i = 0; i < forwardPaths.Length; i++)
+        {
+            var filePath = forward[i].ToLowerInvariant();
+            if (resolvedPaths.TryGetValue(filePath, out var list))
+            {
+                list.Add(forwardPaths[i].ToLowerInvariant());
+            }
+            else
+            {
+                resolvedPaths[filePath] = [forwardPaths[i].ToLowerInvariant()];
+            }
+        }
+
+        return resolvedPaths.ToDictionary(k => k.Key, k => k.Value.ToArray(), StringComparer.OrdinalIgnoreCase).AsReadOnly();
+    }
+
+    private static bool IsMinionPathCompatibleWithModel(string gamePath, ushort modelId)
+    {
+        return !SenderResourceProvenance.IsForeignMonsterModelGamePath(gamePath, modelId);
+    }
+
+    private static string CreateStableUnionContextKey(ObjectKind objectKind, GameObjectHandler playerRelatedObject, CharacterDataFragment fragment)
+    {
+        if (objectKind == ObjectKind.MinionOrMount && fragment.MinionOrMountTypeId != 0)
+        {
+            return fragment.MinionOrMountIsMount
+                ? "type:mount:" + fragment.MinionOrMountTypeId
+                : "type:minion:" + fragment.MinionOrMountTypeId;
+        }
+
+        if (objectKind == ObjectKind.MinionOrMount)
+        {
+            return "minion:unknown:" + playerRelatedObject.Name + ":" + playerRelatedObject.GetVisualStateFingerprint();
+        }
+
+        return objectKind + ":visual:" + playerRelatedObject.GetVisualStateFingerprint();
     }
 
     private async Task VerifyPlayerAnimationBones(Dictionary<string, List<ushort>>? boneIndices, CharacterDataFragmentPlayer fragment, CancellationToken ct)
@@ -372,52 +502,65 @@ public class PlayerDataFactory
         }
     }
 
-    private async Task<IReadOnlyDictionary<string, string[]>> GetFileReplacementsFromPaths(HashSet<string> forwardResolve, HashSet<string> reverseResolve)
-    {
-        var forwardPaths = forwardResolve.ToArray();
-        var reversePaths = reverseResolve.ToArray();
-        Dictionary<string, List<string>> resolvedPaths = new(StringComparer.Ordinal);
-        var (forward, reverse) = await _ipcManager.Penumbra.ResolvePathsAsync(forwardPaths, reversePaths).ConfigureAwait(false);
-        for (int i = 0; i < forwardPaths.Length; i++)
-        {
-            var filePath = forward[i].ToLowerInvariant();
-            if (resolvedPaths.TryGetValue(filePath, out var list))
-            {
-                list.Add(forwardPaths[i].ToLowerInvariant());
-            }
-            else
-            {
-                resolvedPaths[filePath] = [forwardPaths[i].ToLowerInvariant()];
-            }
-        }
-
-        for (int i = 0; i < reversePaths.Length; i++)
-        {
-            var filePath = reversePaths[i].ToLowerInvariant();
-            if (resolvedPaths.TryGetValue(filePath, out var list))
-            {
-                list.AddRange(reverse[i].Select(c => c.ToLowerInvariant()));
-            }
-            else
-            {
-                resolvedPaths[filePath] = new List<string>(reverse[i].Select(c => c.ToLowerInvariant()).ToList());
-            }
-        }
-
-        return resolvedPaths.ToDictionary(k => k.Key, k => k.Value.ToArray(), StringComparer.OrdinalIgnoreCase).AsReadOnly();
-    }
-
     private HashSet<string> ManageSemiTransientData(ObjectKind objectKind)
     {
         _transientResourceManager.PersistTransientResources(objectKind);
 
         HashSet<string> pathsToResolve = new(StringComparer.Ordinal);
+        var excludedMonsterPaths = 0;
         foreach (var path in _transientResourceManager.GetSemiTransientResources(objectKind).Where(path => !string.IsNullOrEmpty(path)))
         {
+            if (objectKind == ObjectKind.Player && SenderResourceProvenance.IsMonsterModelGamePath(path))
+            {
+                excludedMonsterPaths++;
+                continue;
+            }
             pathsToResolve.Add(path);
         }
 
+        if (excludedMonsterPaths > 0)
+        {
+            _logger.LogDebug("Excluded {count} monster-model paths from player semi-transient adoption", excludedMonsterPaths);
+        }
+
         return pathsToResolve;
+    }
+
+    private static string BuildReplacementPathComposition(IReadOnlyCollection<FileReplacement> replacements)
+    {
+        var total = 0;
+        var monster = 0;
+        var groups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var monsterModels = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var replacement in replacements)
+        {
+            foreach (var gamePath in replacement.GamePaths)
+            {
+                total++;
+                var segments = gamePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                var group = segments.Length == 0
+                    ? "unknown"
+                    : segments.Length > 1 && string.Equals(segments[0], "chara", StringComparison.OrdinalIgnoreCase)
+                        ? segments[0] + "/" + segments[1]
+                        : segments[0];
+                groups[group] = groups.TryGetValue(group, out var groupCount) ? groupCount + 1 : 1;
+                if (!SenderResourceProvenance.TryGetMonsterModelId(gamePath, out var modelId)) continue;
+                monster++;
+                monsterModels[modelId] = monsterModels.TryGetValue(modelId, out var count) ? count + 1 : 1;
+            }
+        }
+
+        var modelSummary = monsterModels.Count == 0
+            ? "none"
+            : string.Join(",", monsterModels.Select(kvp => "m" + kvp.Key + ":" + kvp.Value));
+        var orderedGroups = groups.OrderByDescending(kvp => kvp.Value).ThenBy(kvp => kvp.Key, StringComparer.Ordinal).ToList();
+        var shownGroups = orderedGroups.Take(10).Select(kvp => kvp.Key + ":" + kvp.Value).ToList();
+        var hiddenPaths = orderedGroups.Skip(10).Sum(kvp => kvp.Value);
+        if (hiddenPaths > 0)
+        {
+            shownGroups.Add("other:" + hiddenPaths);
+        }
+        return $"paths={total} monster={monster}[{modelSummary}] groups={string.Join(",", shownGroups)}";
     }
 
 

@@ -50,7 +50,7 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
     private readonly IFramework _framework;
     private readonly IObjectTable _objectTable;
     private readonly ConcurrentDictionary<string, PairReconcileState> _states = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, nint> _liveAddresses = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, nint> _liveAddresses = new(StringComparer.Ordinal);
     private DateTime _lastSampleUtc = DateTime.MinValue;
     private bool _disposed;
 
@@ -65,6 +65,7 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
         public nint Address { get; set; }
         public nint DrawObject { get; set; }
         public DateTime ActualEmoteFirstSeenUtc { get; set; } = DateTime.MinValue;
+        public DateTime RestartedForFirstSeenUtc { get; set; } = DateTime.MinValue;
         // event-driven correction scheduling
         public DateTime? PendingApplyCheckUtc { get; set; }
         public DateTime? PendingRestoreCheckUtc { get; set; }
@@ -119,6 +120,30 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "EmoteStateReconcileService: data-application evaluation failed");
+            }
+        });
+
+        Mediator.Subscribe<PenumbraEndRedrawMessage>(this, (msg) =>
+        {
+            try
+            {
+                OnPairObjectRedrawn(msg.Address);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "EmoteStateReconcileService: redraw evaluation failed");
+            }
+        });
+
+        Mediator.Subscribe<PenumbraRedrawMessage>(this, (msg) =>
+        {
+            try
+            {
+                OnPairObjectRedrawn(msg.Address);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "EmoteStateReconcileService: redraw event evaluation failed");
             }
         });
     }
@@ -425,6 +450,7 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
         {
             state.ReconcilerStartedEmoteId = emoteId;
             state.RetryCount = 0;
+            state.PendingRestartUtc = null;
             state.CorrectionCount++;
             state.LastCorrectionUtc = now;
             state.LastCorrectionDescription = $"play {emoteId} ({context})";
@@ -490,6 +516,7 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
             state.CorrectionCount++;
             state.LastCorrectionUtc = now;
             state.LastCorrectionDescription = $"restart {emoteId} (mod-data)";
+            state.RestartedForFirstSeenUtc = state.ActualEmoteFirstSeenUtc;
             _logger.LogInformation("Restarted emote {emote} playback for {uid} after mod data completion", emoteId, uid);
         }
     }
@@ -557,6 +584,34 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
         return state.PoseType >= 2;
     }
 
+    private void OnPairObjectRedrawn(nint address)
+    {
+        if (address == nint.Zero) return;
+        var now = DateTime.UtcNow;
+        foreach (var pair in _pairManager.PairsWithGroups.Keys)
+        {
+            if (!pair.IsVisible) continue;
+            var uid = pair.UserData.UID;
+            if (string.IsNullOrEmpty(uid)) continue;
+            if (!_states.TryGetValue(uid, out var state)) continue;
+
+            var liveAddressMatches = !string.IsNullOrEmpty(pair.Ident)
+                && _liveAddresses.TryGetValue(pair.Ident, out var liveAddress)
+                && liveAddress == address;
+            if (state.Address != address && !liveAddressMatches) continue;
+            if (state.Desired == null || state.Desired.Value.IsIdle) continue;
+
+            var desired = state.Desired.Value;
+            state.PendingRestoreCheckUtc = now + RecreateSettleWindow;
+            if (!desired.Equals(state.Actual) || state.ActualEmoteFirstSeenUtc == DateTime.MinValue) continue;
+
+            state.PendingRestartUtc = now + PlaybackRestartPolicy.GetRestartDelay(true);
+            _logger.LogDebug(
+                "Object redraw detected for {uid} while emote {emote} is active - playback restart scheduled",
+                uid, desired.EmoteId);
+        }
+    }
+
     /// <summary>
     /// Mod data finished applying: when the desired state is an active emote whose current
     /// playback started BEFORE the data completed, the running instance plays with incomplete
@@ -566,28 +621,44 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
     /// </summary>
     private void OnCharacterDataApplied(PairCharacterDataAppliedMessage msg)
     {
-        if (!msg.IsModDataChange) return;
-        // the restart exists exactly for one thing: playback-time resources (emote sound/animation/vfx)
-        // that arrived after the running playback instance already started - only re-triggering the
-        // playback re-requests them through the new redirects. applications whose write diff carries
-        // no such leaf changes (minion model swaps, equipment changes, pure load-state churn) cannot
-        // change what the playback resolves, so restarting it would be pure cost: the animation visibly
-        // restarts and a looping emote sound jumps back to its beginning for nothing.
-        if (!msg.LazyPlaybackContentChanged) return;
+        // the restart exists for playback-time resources (emote sound/animation/vfx) whose one
+        // natural trigger has already passed. that happens when lazy mod content arrives during an
+        // active playback, and it also happens on every player redraw because the redraw destroys
+        // the running sound emitter even when the redirect set itself did not change.
+        if (!msg.PlayerObjectRedrawn && (!msg.IsModDataChange || !msg.LazyPlaybackContentChanged)) return;
         if (string.IsNullOrEmpty(msg.Uid)) return;
         if (!_states.TryGetValue(msg.Uid, out var state)) return;
         if (state.Desired == null || state.Desired.Value.IsIdle) return;
 
         var desired = state.Desired.Value;
-        if (!desired.Equals(state.Actual)) return;
-        if (state.ActualEmoteFirstSeenUtc == DateTime.MinValue) return;
+        var alreadyRestartedForInstance = state.RestartedForFirstSeenUtc == state.ActualEmoteFirstSeenUtc;
+        if (!PlaybackRestartPolicy.ShouldSchedule(
+                msg.IsModDataChange,
+                msg.LazyPlaybackContentChanged,
+                true,
+                desired.Equals(state.Actual),
+                state.ActualEmoteFirstSeenUtc != DateTime.MinValue,
+                alreadyRestartedForInstance,
+                msg.PlayerObjectRedrawn))
+        {
+            if (alreadyRestartedForInstance && !msg.PlayerObjectRedrawn)
+            {
+                _logger.LogDebug(
+                    "Playback restart for {uid} skipped: this playback instance was already restarted once (emote={emote} firstSeen={firstSeen:HH:mm:ss})",
+                    msg.Uid, desired.EmoteId, state.ActualEmoteFirstSeenUtc);
+            }
+            return;
+        }
 
-        // The current playback instance began before this data application completed -
-        // restart it once so timeline events (loop start, sound) refire with full data.
-        state.PendingRestartUtc = DateTime.UtcNow + TimeSpan.FromMilliseconds(500);
+        // at most one restart per playback instance while that instance lives. a player redraw
+        // invalidates the running playback even when the native emote id survives the redraw:
+        // the sound emitter/timeline execution does not resume by itself, so the cap must not
+        // carry across that boundary. without the in-instance cap, load-state churn in incoming
+        // data re-arms the restart every application and continually disturbs look-at healing.
+        state.PendingRestartUtc = DateTime.UtcNow + PlaybackRestartPolicy.GetRestartDelay(msg.PlayerObjectRedrawn);
         _logger.LogInformation(
-            "Mod data application for {uid} completed while emote {emote} is active - playback restart scheduled (firstSeen={firstSeen:HH:mm:ss})",
-            msg.Uid, desired.EmoteId, state.ActualEmoteFirstSeenUtc);
+            "Mod data application for {uid} completed while emote {emote} is active - playback restart scheduled (firstSeen={firstSeen:HH:mm:ss} redraw={redraw})",
+            msg.Uid, desired.EmoteId, state.ActualEmoteFirstSeenUtc, msg.PlayerObjectRedrawn);
     }
 
     protected override void Dispose(bool disposing)

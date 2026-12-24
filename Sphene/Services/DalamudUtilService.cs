@@ -282,7 +282,7 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
     /// the minion stays reported while mounted but only the mount occupies the spawn slot.
     /// Returns null when the character has neither or is not in the object table.
     /// </summary>
-    public (bool IsMount, uint TypeId)? GetMinionMountTypeIdentity(IntPtr characterAddress)
+    public (bool IsMount, uint TypeId, ushort ModelId)? GetMinionMountTypeIdentity(IntPtr characterAddress)
     {
         EnsureIsOnFramework();
         if (characterAddress == IntPtr.Zero) return null;
@@ -292,15 +292,31 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
             if (obj == null || obj.Address != characterAddress || obj is not ICharacter character)
                 continue;
             if (character.CurrentMount is { IsValid: true } mount)
-                return (true, mount.RowId);
+                return (true, mount.RowId, GetMountModelId(mount.RowId));
             if (character.CurrentMinion is { IsValid: true } minion)
-                return (false, minion.RowId);
+                return (false, minion.RowId, GetCompanionModelId(minion.RowId));
             return null;
         }
         return null;
     }
 
-    public async Task<(bool IsMount, uint TypeId)?> GetMinionMountTypeIdentityAsync(IntPtr characterAddress)
+    private ushort GetMountModelId(uint rowId)
+    {
+        var row = _gameData.GetExcelSheet<Mount>()?.GetRow(rowId) ?? default;
+        if (row.RowId == 0) return 0;
+        var model = row.ModelChara.ValueNullable;
+        return model.HasValue ? model.Value.Model : (ushort)0;
+    }
+
+    private ushort GetCompanionModelId(uint rowId)
+    {
+        var row = _gameData.GetExcelSheet<Lumina.Excel.Sheets.Companion>()?.GetRow(rowId) ?? default;
+        if (row.RowId == 0) return 0;
+        var model = row.Model.ValueNullable;
+        return model.HasValue ? model.Value.Model : (ushort)0;
+    }
+
+    public async Task<(bool IsMount, uint TypeId, ushort ModelId)?> GetMinionMountTypeIdentityAsync(IntPtr characterAddress)
     {
         return await RunOnFrameworkThread(() => GetMinionMountTypeIdentity(characterAddress)).ConfigureAwait(false);
     }

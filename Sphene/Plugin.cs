@@ -612,6 +612,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<Services.EmoteSync.NativeEmoteCallGuard>();
             collection.AddSingleton<Services.EmoteSync.EmoteStateSyncService>();
             collection.AddSingleton<Services.EmoteSync.EmoteStateReconcileService>();
+            collection.AddSingleton<Services.LookAtSync.PairLookAtRestoreService>();
             collection.AddSingleton<Services.EmoteSync.IEmoteSyncDebugData, Services.EmoteSync.EmoteSyncDebugData>();
             collection.AddSingleton<Services.MinionSync.IMinionMountSyncDebugData, Services.MinionSync.MinionMountSyncDebugData>();
             collection.AddSingleton(s => new EnhancedAcknowledgmentManager(s.GetRequiredService<ILogger<EnhancedAcknowledgmentManager>>(),
@@ -917,6 +918,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddHostedService(p => p.GetRequiredService<CrashReportDetectionService>());
             collection.AddHostedService(p => p.GetRequiredService<Services.EmoteSync.EmoteStateSyncService>());
             collection.AddHostedService(p => p.GetRequiredService<Services.EmoteSync.EmoteStateReconcileService>());
+            collection.AddHostedService(p => p.GetRequiredService<Services.LookAtSync.PairLookAtRestoreService>());
             collection.AddHostedService(p => p.GetRequiredService<CommunityFeedService>());
             collection.AddHostedService(p => p.GetRequiredService<PublicProfileService>());
             collection.AddHostedService(p => p.GetRequiredService<AnnouncementService>());

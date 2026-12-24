@@ -49,8 +49,10 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
     private readonly GetPlayerMetaManipulations _penumbraGetMetaManipulations;
     private readonly RedrawObject _penumbraRedraw;
     private readonly DeleteTemporaryCollection _penumbraRemoveTemporaryCollection;
+    private readonly RemoveTemporaryMod _penumbraRemoveTemporaryMod;
     private readonly GetModDirectory _penumbraResolveModDir;
     private readonly ResolvePlayerPathsAsync _penumbraResolvePaths;
+    private readonly ResolvePaths _penumbraResolveCollectionPaths;
     private readonly GetGameObjectResourcePaths _penumbraResourcePaths;
     private readonly GetGameObjectResourceTrees _penumbraResourceTrees;
     private readonly GetCollectionForObject _penumbraCollectionForObject;
@@ -74,12 +76,14 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         _penumbraAddTemporaryMod = new AddTemporaryMod(pi);
         _penumbraCreateNamedTemporaryCollection = new CreateTemporaryCollection(pi);
         _penumbraRemoveTemporaryCollection = new DeleteTemporaryCollection(pi);
+        _penumbraRemoveTemporaryMod = new RemoveTemporaryMod(pi);
         _penumbraAssignTemporaryCollection = new AssignTemporaryCollection(pi);
         _penumbraResolvePaths = new ResolvePlayerPathsAsync(pi);
+        _penumbraResolveCollectionPaths = new ResolvePaths(pi);
         _penumbraEnabled = new GetEnabledState(pi);
         _penumbraModSettingChanged = ModSettingChanged.Subscriber(pi, (change, arg1, arg, b) =>
         {
-            if (change == ModSettingChange.EnableState)
+            if (change is not ModSettingChange.TemporaryMod and not ModSettingChange.TemporarySetting)
                 _spheneMediator.Publish(new PenumbraModSettingChangedMessage());
         });
         _penumbraConvertTextureFile = new ConvertTextureFile(pi);
@@ -243,6 +247,25 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
             Logger.LogDebug(ex, "Failed to query Penumbra collection for object");
             return (false, false, Guid.Empty, string.Empty);
         }
+    }
+
+    public async Task<(bool Valid, bool Individual, Guid Id, string Name)> GetCollectionForGameObjectAsync(GameObjectHandler gameObjectHandler)
+    {
+        if (!APIAvailable || gameObjectHandler.Address == nint.Zero) return (false, false, Guid.Empty, string.Empty);
+
+        var objectIndex = await _dalamudUtil.RunOnFrameworkThread<int?>(() =>
+        {
+            var gameObject = _dalamudUtil.CreateGameObject(gameObjectHandler.Address);
+            if (!_dalamudUtil.IsObjectPresent(gameObject) || gameObject == null || gameObject.Address != gameObjectHandler.Address)
+            {
+                return null;
+            }
+
+            return gameObject.ObjectIndex;
+        }).ConfigureAwait(false);
+        if (!objectIndex.HasValue) return (false, false, Guid.Empty, string.Empty);
+
+        return await GetCollectionForObjectAsync(objectIndex.Value).ConfigureAwait(false);
     }
 
     public async Task<Penumbra.Api.ResourceTreeDto?> GetResourceTreeAsync(int objectIndex)
@@ -486,6 +509,34 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         }
     }
 
+    public async Task<(string[] forward, string[][] reverse)> ResolveCollectionPathsAsync(Guid collectionId, string[] forward, string[] reverse)
+    {
+        if (!APIAvailable || collectionId == Guid.Empty)
+        {
+            return (forward, reverse.Select(p => new[] { p }).ToArray());
+        }
+
+        try
+        {
+            return await _dalamudUtil.RunOnFrameworkThread(() =>
+            {
+                var result = _penumbraResolveCollectionPaths.Invoke(collectionId, forward, reverse, out var resolvedForward, out var resolvedReverse);
+                if (result != PenumbraApiEc.Success)
+                {
+                    Logger.LogDebug("Collection path resolution failed for {collection}: {result}", collectionId, result);
+                    return (forward, reverse.Select(p => new[] { p }).ToArray());
+                }
+
+                return (resolvedForward, resolvedReverse);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Collection path resolution failed for {collection}", collectionId);
+            return (forward, reverse.Select(p => new[] { p }).ToArray());
+        }
+    }
+
     public async Task<(string[] forward, string[][] reverse)> ResolvePathsAsync(string[] forward, string[] reverse)
     {
         return await _penumbraResolvePaths.Invoke(forward, reverse).ConfigureAwait(false);
@@ -511,7 +562,7 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
         }).ConfigureAwait(false);
     }
 
-    public async Task SetTemporaryModsAsync(ILogger logger, Guid applicationId, Guid collId, Dictionary<string, string> modPaths)
+    public async Task SetTemporaryModsAsync(ILogger logger, Guid applicationId, Guid collId, Dictionary<string, string> modPaths, string tag = "SpheneChara_Files")
     {
         if (!APIAvailable) return;
 
@@ -521,8 +572,20 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
             {
                 logger.LogTrace("[{applicationId}] Change: {from} => {to}", applicationId, mod.Key, mod.Value);
             }
-            var retAdd = _penumbraAddTemporaryMod.Invoke("SpheneChara_Files", collId, modPaths, string.Empty, 0);
-            logger.LogTrace("[{applicationId}] Setting temp files mod for {collId}, Success: {ret}", applicationId, collId, retAdd);
+            var retAdd = _penumbraAddTemporaryMod.Invoke(tag, collId, modPaths, string.Empty, 0);
+            logger.LogTrace("[{applicationId}] Setting temp files mod {tag} for {collId}, Success: {ret}", applicationId, tag, collId, retAdd);
+        }).ConfigureAwait(false);
+    }
+
+    public async Task<PenumbraApiEc> RemoveTemporaryModAsync(ILogger logger, Guid collectionId, string tag, int priority = 0)
+    {
+        if (!APIAvailable) return PenumbraApiEc.UnknownError;
+
+        return await _dalamudUtil.RunOnFrameworkThread(() =>
+        {
+            var result = _penumbraRemoveTemporaryMod.Invoke(tag, collectionId, priority);
+            logger.LogTrace("Removing temp mod {tag} for {collId}, Success: {ret}", tag, collectionId, result);
+            return result;
         }).ConfigureAwait(false);
     }
 

@@ -16,7 +16,11 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
     private readonly System.Threading.Lock _cacheAdditionLock = new();
     private readonly HashSet<string> _cachedHandledPaths = new(StringComparer.Ordinal);
     private readonly TransientConfigService _configurationService;
+    private readonly SpheneConfigService _spheneConfiguration;
     private readonly DalamudUtilService _dalamudUtil;
+    private readonly StableResourceUnionStore _stableResourceUnion = new();
+    private readonly ConcurrentDictionary<ObjectKind, string> _stableUnionContexts = new();
+    private readonly ConcurrentDictionary<ObjectKind, ushort> _stableUnionMonsterModelIds = new();
     private readonly string[] _handledFileTypes = ["tmb", "pap", "avfx", "atex", "sklb", "eid", "phyb", "scd", "skp", "shpk"];
     private readonly string[] _handledRecordingFileTypes = ["tex", "mdl", "mtrl"];
     private readonly HashSet<GameObjectHandler> _playerRelatedPointers = [];
@@ -32,9 +36,10 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
     public bool IsTransientRecording { get; private set; } = false;
 
     public TransientResourceManager(ILogger<TransientResourceManager> logger, TransientConfigService configurationService,
-            DalamudUtilService dalamudUtil, SpheneMediator mediator) : base(logger, mediator)
+            SpheneConfigService spheneConfiguration, DalamudUtilService dalamudUtil, SpheneMediator mediator) : base(logger, mediator)
     {
         _configurationService = configurationService;
+        _spheneConfiguration = spheneConfiguration;
         _dalamudUtil = dalamudUtil;
 
         Mediator.Subscribe<PenumbraResourceLoadMessage>(this, Manager_PenumbraResourceLoadEvent);
@@ -85,32 +90,6 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
     }
     private ConcurrentDictionary<ObjectKind, HashSet<string>> TransientResources { get; } = new();
 
-    public void CleanUpSemiTransientResources(ObjectKind objectKind, List<FileReplacement>? fileReplacement = null)
-    {
-        if (!SemiTransientResources.TryGetValue(objectKind, out HashSet<string>? value))
-            return;
-
-        if (fileReplacement == null)
-        {
-            value.Clear();
-            return;
-        }
-
-        int removedPaths = 0;
-        foreach (var replacement in fileReplacement.Where(p => !p.HasFileReplacement).SelectMany(p => p.GamePaths).ToList())
-        {
-            removedPaths += PlayerConfig.RemovePath(replacement, objectKind);
-            value.Remove(replacement);
-        }
-
-        if (removedPaths > 0)
-        {
-            Logger.LogTrace("Removed {amount} of SemiTransient paths during CleanUp, Saving from {name}", removedPaths, nameof(CleanUpSemiTransientResources));
-            // force reload semi transient resources
-            _configurationService.Save();
-        }
-    }
-
     public HashSet<string> GetSemiTransientResources(ObjectKind objectKind)
     {
         SemiTransientResources.TryGetValue(objectKind, out var result);
@@ -138,8 +117,9 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         }
 
         var transientResources = resources.ToList();
-        Logger.LogDebug("Persisting {count} transient resources", transientResources.Count);
         List<string> newlyAddedGamePaths = resources.Except(semiTransientResources, StringComparer.Ordinal).ToList();
+        Logger.LogDebug("Persisting {count} pending transient resources for {kind} (new={newCount}, alreadyPresent={presentCount}, semiTotalBefore={semiTotal})",
+            transientResources.Count, objectKind, newlyAddedGamePaths.Count, transientResources.Count - newlyAddedGamePaths.Count, semiTransientResources.Count);
         foreach (var gamePath in transientResources)
         {
             semiTransientResources.Add(gamePath);
@@ -187,6 +167,70 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         }
 
         TransientResources[objectKind].Clear();
+    }
+
+    internal void SetStableUnionContext(ObjectKind objectKind, string contextKey, ushort expectedMonsterModelId = 0)
+    {
+        if (string.IsNullOrWhiteSpace(contextKey)) return;
+        _stableUnionContexts.TryGetValue(objectKind, out var previousContextKey);
+        _stableUnionContexts[objectKind] = contextKey;
+        if (objectKind == ObjectKind.Player
+            && !string.IsNullOrWhiteSpace(previousContextKey)
+            && !string.Equals(previousContextKey, contextKey, StringComparison.Ordinal))
+        {
+            var seeded = _stableResourceUnion.CopyMatchingEntries(previousContextKey, contextKey, PlaybackResourcePaths.IsPlaybackLazyType, DateTime.UtcNow);
+            if (seeded > 0)
+            {
+                Logger.LogDebug("Seeded {count} portable playback resources into new stable union context for {kind}", seeded, objectKind);
+            }
+        }
+
+        if (objectKind == ObjectKind.MinionOrMount && expectedMonsterModelId != 0)
+        {
+            _stableUnionMonsterModelIds[objectKind] = expectedMonsterModelId;
+        }
+        else
+        {
+            _stableUnionMonsterModelIds.TryRemove(objectKind, out _);
+        }
+    }
+
+    internal StableResourceUnionMergeResult MergeStableUnion(ObjectKind objectKind, string contextKey, IEnumerable<FileReplacement> activeReplacements)
+    {
+        var cacheFolder = _spheneConfiguration.Current.CacheFolder;
+        var trustedReplacements = new List<FileReplacement>();
+        var rejected = 0;
+        foreach (var replacement in activeReplacements)
+        {
+            if (SenderResourceProvenance.IsCacheResolvedPath(replacement.ResolvedPath, cacheFolder))
+            {
+                rejected++;
+                continue;
+            }
+            trustedReplacements.Add(replacement);
+        }
+
+        if (rejected > 0)
+        {
+            Logger.LogDebug("Rejected {count} cache-resolved sender replacements for {kind}", rejected, objectKind);
+        }
+
+        return _stableResourceUnion.MergeObserved(contextKey, trustedReplacements, DateTime.UtcNow);
+    }
+
+    internal int ObserveStableUnionReplacements(string contextKey, IEnumerable<FileReplacement> replacements)
+    {
+        var cacheFolder = _spheneConfiguration.Current.CacheFolder;
+        var observed = 0;
+        foreach (var replacement in replacements)
+        {
+            if (!replacement.HasFileReplacement || SenderResourceProvenance.IsCacheResolvedPath(replacement.ResolvedPath, cacheFolder)) continue;
+            foreach (var gamePath in replacement.GamePaths)
+            {
+                if (_stableResourceUnion.Observe(contextKey, gamePath, replacement.ResolvedPath, DateTime.UtcNow)) observed++;
+            }
+        }
+        return observed;
     }
 
     public void RemoveTransientResource(ObjectKind objectKind, string path)
@@ -248,10 +292,9 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         }
 
         // lazy datatypes (scd/avfx/atex/tmb/pap/...) must never be purged on static coverage:
-        // their static resolution only exists while the game keeps the resource loaded, so
-        // dropping them here loses them permanently once it unloads again. stale entries of
-        // disabled mods still self-clean in CleanUpSemiTransientResources through resolution
-        // failure, so this does not leak removed mods.
+        // their static resolution only exists while the game keeps the resource loaded. Entries
+        // that resolve pass-through in the current object context can belong to another job,
+        // appearance or minion type, so pass-through alone is not evidence of a removed mod.
         int lazyRemoved = list.RemoveAll(entry => _handledFileTypes.Any(ext => entry.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
         if (lazyRemoved > 0)
         {
@@ -346,11 +389,14 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             {
                 Logger.LogDebug("Object not present anymore: {kind}", kind.ToString());
             }
+            _stableUnionContexts.TryRemove((ObjectKind)kind, out _);
+            _stableUnionMonsterModelIds.TryRemove((ObjectKind)kind, out _);
         }
     }
 
     private void Manager_PenumbraModSettingChanged()
     {
+        _stableResourceUnion.Clear();
         _ = Task.Run(() =>
         {
             Logger.LogDebug("Penumbra Mod Settings changed, verifying SemiTransientResources");
@@ -364,6 +410,7 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
     public void RebuildSemiTransientResources()
     {
         _semiTransientResources = null;
+        _stableResourceUnion.Clear();
     }
 
     private void Manager_PenumbraResourceLoadEvent(PenumbraResourceLoadMessage msg)
@@ -416,6 +463,29 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             return;
         }
 
+        if (objectKind == ObjectKind.Player && SenderResourceProvenance.IsMonsterModelGamePath(replacedGamePath))
+        {
+            Logger.LogDebug("Ignoring monster-model resource in player provenance: {gamePath} => {filePath}", replacedGamePath, filePath);
+            return;
+        }
+
+        if (objectKind == ObjectKind.MinionOrMount
+            && _stableUnionMonsterModelIds.TryGetValue(objectKind, out var expectedMonsterModelId)
+            && SenderResourceProvenance.IsForeignMonsterModelGamePath(replacedGamePath, expectedMonsterModelId))
+        {
+            Logger.LogDebug("Ignoring foreign-model companion resource for model {expectedModel}: {gamePath} => {filePath}",
+                expectedMonsterModelId, replacedGamePath, filePath);
+            return;
+        }
+
+        if (CacheMonitor.AllowedFileExtensions.Any(ext => gamePath.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+            && _stableUnionContexts.TryGetValue(objectKind, out var stableUnionContext)
+            && !SenderResourceProvenance.IsCacheResolvedPath(filePath, _spheneConfiguration.Current.CacheFolder)
+            && _stableResourceUnion.Observe(stableUnionContext, replacedGamePath, filePath, DateTime.UtcNow))
+        {
+            Logger.LogDebug("Stable union observed {gamePath} for {kind} => {filePath}", replacedGamePath, objectKind, filePath);
+        }
+
         // recording types (tex/mdl/mtrl) are captured outside recordings only for companion
         // objects: their models stream in late and unload aggressively, so static enumeration
         // alone misses them in the exact window where a fresh summon needs them in the data,
@@ -453,9 +523,6 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         bool semiTransientContains = SemiTransientResources.SelectMany(k => k.Value).Any(f => string.Equals(f, gamePath, StringComparison.OrdinalIgnoreCase));
         if (transientContains || semiTransientContains)
         {
-            if (!IsTransientRecording)
-                Logger.LogTrace("Not adding {replacedPath} => {filePath}, Reason: Transient: {contains}, SemiTransient: {contains2}", replacedGamePath, filePath,
-                    transientContains, semiTransientContains);
             alreadyTransient = true;
         }
         else

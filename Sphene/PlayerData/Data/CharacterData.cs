@@ -59,32 +59,17 @@ public class CharacterData
 
     public API.Data.CharacterData ToAPI()
     {
-        Dictionary<ObjectKind, List<FileReplacementData>> fileReplacements =
-            FileReplacements.ToDictionary(k => k.Key, k => k.Value.Where(f => f.HasFileReplacement && !f.IsFileSwap)
-            .GroupBy(f => f.Hash, StringComparer.OrdinalIgnoreCase)
-            .Select(g =>
-        {
-            return new FileReplacementData()
-            {
-                GamePaths = g.SelectMany(f => f.GamePaths).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-                Hash = g.First().Hash,
-                IsActive = g.Any(f => f.IsActive),
-            };
-        }).ToList());
-
-        foreach (var item in FileReplacements)
-        {
-            var fileSwapsToAdd = item.Value.Where(f => f.IsFileSwap).Select(f => f.ToFileReplacementDto());
-            fileReplacements[item.Key].AddRange(fileSwapsToAdd);
-        }
+        Dictionary<ObjectKind, List<FileReplacementData>> fileReplacements = FileReplacements
+            .OrderBy(k => k.Key)
+            .ToDictionary(k => k.Key, k => CreateCanonicalFileReplacementList(k.Value));
 
         return new API.Data.CharacterData()
         {
             FileReplacements = fileReplacements,
-            GlamourerData = GlamourerString.ToDictionary(d => d.Key, d => d.Value),
+            GlamourerData = GlamourerString.OrderBy(d => d.Key).ToDictionary(d => d.Key, d => d.Value),
             ManipulationData = ManipulationString,
             HeelsData = HeelsData,
-            CustomizePlusData = CustomizePlusScale.ToDictionary(d => d.Key, d => d.Value),
+            CustomizePlusData = CustomizePlusScale.OrderBy(d => d.Key).ToDictionary(d => d.Key, d => d.Value),
             HonorificData = HonorificData,
             MoodlesData = MoodlesData,
             PetNamesData = PetNamesData,
@@ -93,4 +78,23 @@ public class CharacterData
             MinionOrMountIsMount = MinionOrMountIsMount
         };
     }
+
+    private static List<FileReplacementData> CreateCanonicalFileReplacementList(HashSet<FileReplacement> replacements)
+    {
+        return replacements
+            .Where(f => f.HasFileReplacement && !f.IsFileSwap)
+            .GroupBy(f => f.Hash, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new FileReplacementData()
+            {
+                GamePaths = g.SelectMany(f => f.GamePaths).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p, StringComparer.Ordinal).ToArray(),
+                Hash = g.First().Hash,
+                IsActive = g.Any(f => f.IsActive),
+            })
+            .Concat(replacements.Where(f => f.IsFileSwap).Select(f => f.ToFileReplacementDto()))
+            .OrderBy(f => f.Hash, StringComparer.Ordinal)
+            .ThenBy(f => f.FileSwapPath, StringComparer.Ordinal)
+            .ThenBy(f => string.Join('\u001f', f.GamePaths.OrderBy(p => p, StringComparer.Ordinal)), StringComparer.Ordinal)
+            .ToList();
+    }
+
 }

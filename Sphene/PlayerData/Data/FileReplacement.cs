@@ -15,7 +15,7 @@ public partial class FileReplacement
 
     public HashSet<string> GamePaths { get; init; }
 
-    public bool HasFileReplacement => GamePaths.Count >= 1 && GamePaths.Any(p => !string.Equals(p, ResolvedPath, StringComparison.Ordinal));
+    public bool HasFileReplacement => GamePaths.Count >= 1 && GamePaths.Any(p => !string.Equals(p, ResolvedPath, StringComparison.OrdinalIgnoreCase));
 
     public string Hash { get; set; } = string.Empty;
     public bool IsActive { get; set; }
@@ -26,7 +26,7 @@ public partial class FileReplacement
     {
         return new FileReplacementData
         {
-            GamePaths = [.. GamePaths],
+            GamePaths = [.. GamePaths.OrderBy(p => p, StringComparer.Ordinal)],
             Hash = Hash,
             IsActive = IsActive,
             FileSwapPath = IsFileSwap ? ResolvedPath : string.Empty,

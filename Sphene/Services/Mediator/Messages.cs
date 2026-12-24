@@ -62,7 +62,7 @@ public record BypassEmoteMessage(string BypassEmoteData) : MessageBase;
 /// 1 = EmoteSwap); the prompt window explains the tradeoffs once per
 /// session.</summary>
 public record BypassEmoteModePromptMessage(int ActualMode) : MessageBase;
-public record PairCharacterDataAppliedMessage(nint CharacterAddress, string? Uid = null, bool IsDataChange = true, bool IsModDataChange = false, string? ChangeSummary = null, bool LazyPlaybackContentChanged = false) : MessageBase;
+public record PairCharacterDataAppliedMessage(nint CharacterAddress, string? Uid = null, bool IsDataChange = true, bool IsModDataChange = false, string? ChangeSummary = null, bool LazyPlaybackContentChanged = false, bool PlayerObjectRedrawn = false) : MessageBase;
 public record BypassEmoteUpdateMessage(string BypassEmoteData, string DataHash) : MessageBase;
 public record PairEmoteStateReceivedMessage(Sphene.API.Data.UserData Sender, Sphene.API.Dto.User.EmoteStateUpdateDto State) : MessageBase;
 public record PairBypassEmoteReceivedMessage(UserData Sender, string BypassEmoteData) : MessageBase;

@@ -139,6 +139,31 @@ public sealed class GameObjectHandler : DisposableMediatorSubscriberBase, IHighP
         return _dalamudUtil.CreateGameObject(Address);
     }
 
+    public string GetVisualStateFingerprint()
+    {
+        var nameBytes = System.Text.Encoding.UTF8.GetBytes(Name ?? string.Empty);
+        var data = new byte[8 + nameBytes.Length + CustomizeData.Length + EquipSlotData.Length + (MainHandData.Length * sizeof(ushort)) + (OffHandData.Length * sizeof(ushort))];
+        var offset = 0;
+        data[offset++] = _classJob;
+        data[offset++] = Gender;
+        data[offset++] = RaceId;
+        data[offset++] = TribeId;
+        data[offset++] = (byte)(nameBytes.Length & 0xFF);
+        data[offset++] = (byte)((nameBytes.Length >> 8) & 0xFF);
+        data[offset++] = (byte)((nameBytes.Length >> 16) & 0xFF);
+        data[offset++] = (byte)((nameBytes.Length >> 24) & 0xFF);
+        Buffer.BlockCopy(nameBytes, 0, data, offset, nameBytes.Length);
+        offset += nameBytes.Length;
+        Buffer.BlockCopy(CustomizeData, 0, data, offset, CustomizeData.Length);
+        offset += CustomizeData.Length;
+        Buffer.BlockCopy(EquipSlotData, 0, data, offset, EquipSlotData.Length);
+        offset += EquipSlotData.Length;
+        Buffer.BlockCopy(MainHandData, 0, data, offset, MainHandData.Length * sizeof(ushort));
+        offset += MainHandData.Length * sizeof(ushort);
+        Buffer.BlockCopy(OffHandData, 0, data, offset, OffHandData.Length * sizeof(ushort));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+    }
+
     public void Invalidate()
     {
         Address = IntPtr.Zero;
