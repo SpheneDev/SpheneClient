@@ -74,6 +74,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private readonly ConcurrentDictionary<string, string> _lastLoadedMinionCollectionPaths = new(StringComparer.OrdinalIgnoreCase);
     private Guid _lastLoadedMinionCollectionPathsCollection = Guid.Empty;
     private string? _lastKnownMinionOverrideHash;
+    private readonly PlayerObjectResourceTracker _playerObjectResourceTracker = new();
+    private bool _deferMinionRedrawForGlamourer;
+    private nint _pendingDeferredMinionRedrawAddress;
     private GameObjectHandler? _charaHandler;
     private readonly Dictionary<ObjectKind, Guid?> _customizeIds = [];
     private CombatData? _dataReceivedInDowntime;
@@ -1242,6 +1245,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 && charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var pipelineMinionReplacements)
                 && pipelineMinionReplacements.Count > 0)
             {
+                // glamourer runs later in the same change loop. when it recreates the object, an
+                // explicit activation redraw in this pre-pass would be a second recreation for the
+                // same outcome - defer it and decide from the draw-object delta after the apply.
+                _deferMinionRedrawForGlamourer = changes.Value.Contains(PlayerChanges.Glamourer);
+                _pendingDeferredMinionRedrawAddress = nint.Zero;
                 filesApplied = await TryApplyMinionFileReplacementsAsync(handler.Address, charaData, token).ConfigureAwait(false);
                 // The temp mod application already redraws exactly when the written content
                 // changed or validation fails - a second forced redraw in the same pass
@@ -1301,10 +1309,17 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                                 applicationId, Pair.UserData.AliasOrUID, changes.Key, glamourerData?.Length ?? 0, glamHash);
                             Mediator.Publish(new DebugLogEventMessage(LogLevel.Debug, "GLAM", $"Applying glamourer: {changes.Key}",
                                 Uid: Pair.UserData.UID, Details: $"len={glamourerData?.Length ?? 0} hash={glamHash}"));
+                            var minionDrawObjectBefore = changes.Key == ObjectKind.MinionOrMount
+                                ? await GetDrawObjectAddressAsync(handler.Address).ConfigureAwait(false)
+                                : nint.Zero;
                             await _ipcManager.Glamourer.ApplyAllAsync(Logger, handler, glamourerData, applicationId, token).ConfigureAwait(false);
                             if (changes.Key == ObjectKind.Player)
                             {
                                 redrawTracking.MarkGlamourerApplicationCoversPlayerRedraw();
+                            }
+                            if (changes.Key == ObjectKind.MinionOrMount)
+                            {
+                                await ResolveDeferredMinionRedrawAsync(handler, applicationId, minionDrawObjectBefore, token).ConfigureAwait(false);
                             }
                         }
                         else
@@ -1313,6 +1328,10 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                                 applicationId, Pair.UserData.AliasOrUID, changes.Key);
                             Mediator.Publish(new DebugLogEventMessage(LogLevel.Debug, "GLAM", $"Glamourer change but no data: {changes.Key}",
                                 Uid: Pair.UserData.UID));
+                            if (changes.Key == ObjectKind.MinionOrMount && _pendingDeferredMinionRedrawAddress != nint.Zero)
+                            {
+                                await ResolveDeferredMinionRedrawAsync(handler, applicationId, nint.Zero, token).ConfigureAwait(false);
+                            }
                         }
                         break;
 
@@ -2629,6 +2648,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
                 var changedGamePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var changedCompanionGamePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var addedPlayerGamePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var contentChangedPlayerGamePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var removedPlayerGamePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var playerCollectionWritePerformed = false;
                 var playerCollectionAlreadyCurrent = false;
                 await _playerCollectionWriteLock.WaitAsync(token).ConfigureAwait(false);
@@ -2662,7 +2684,10 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     if (!LoadedCollectionMatches(playerCollectionPaths))
                     {
                         playerCollectionWritePerformed = true;
-                        changedGamePaths = ComputeChangedCollectionKeys(playerCollectionPaths);
+                        ComputePlayerCollectionDiff(playerCollectionPaths, out addedPlayerGamePaths, out contentChangedPlayerGamePaths, out removedPlayerGamePaths);
+                        changedGamePaths = new HashSet<string>(addedPlayerGamePaths, StringComparer.OrdinalIgnoreCase);
+                        changedGamePaths.UnionWith(contentChangedPlayerGamePaths);
+                        changedGamePaths.UnionWith(removedPlayerGamePaths);
                         var playerScdEntries = 0;
                         foreach (var key in playerCollectionPaths.Keys)
                         {
@@ -2693,10 +2718,25 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     // partition; unchanged companion redirects are no longer touched as collateral.
                     modFileChangesAffectOnlyCompanions = changedGamePaths.Count == 0
                         || AllChangedPathsAreCompanionExclusive(changedGamePaths, charaData);
+                    var impactDiagnostic = string.Empty;
                     if (modFileChangesAffectOnlyCompanions)
                     {
                         Logger.LogDebug("{tag} Mod file changes for {user} affect only companion/lazy-load paths or nothing redraw-worthy; player redraw will be suppressed (paths={paths})",
                             SyncProgressTag, Pair.UserData.AliasOrUID, changedGamePaths.Count);
+                    }
+                    else if (PlayerPartitionChangesLackObjectImpact(addedPlayerGamePaths, contentChangedPlayerGamePaths, removedPlayerGamePaths, out impactDiagnostic))
+                    {
+                        // none of the changed player-partition paths was ever requested by the live
+                        // object (or only in already-modded form): the write cannot alter what the
+                        // object displays, so the redraw would be pure flicker.
+                        modFileChangesAffectOnlyCompanions = true;
+                        Logger.LogDebug("{tag} Player redraw suppressed for {user}: changed paths have no live object impact ({detail})",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, impactDiagnostic);
+                    }
+                    else
+                    {
+                        Logger.LogDebug("{tag} Player redraw relevance for {user}: live object impact confirmed ({detail})",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, impactDiagnostic);
                     }
                 }
                 else if (playerCollectionAlreadyCurrent)
@@ -3408,6 +3448,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             {
                 try
                 {
+                    _deferMinionRedrawForGlamourer = false;
+                    _pendingDeferredMinionRedrawAddress = nint.Zero;
                     var bound = await TryApplyMinionFileReplacementsAsync(minionAddress, minionData, CancellationToken.None).ConfigureAwait(false);
                     if (bound)
                     {
@@ -3444,6 +3486,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 var appliedFiles = false;
                 if (hasFileReplacements)
                 {
+                    _deferMinionRedrawForGlamourer = false;
+                    _pendingDeferredMinionRedrawAddress = nint.Zero;
                     appliedFiles = await TryApplyMinionFileReplacementsAsync(minionAddress, minionData, CancellationToken.None).ConfigureAwait(false);
                     if (appliedFiles)
                     {
@@ -3775,6 +3819,98 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         return path.Replace('\\', '/').ToLowerInvariant();
     }
 
+    private void ComputePlayerCollectionDiff(Dictionary<string, string> collectionPaths,
+        out HashSet<string> added, out HashSet<string> contentChanged, out HashSet<string> removed)
+    {
+        added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        contentChanged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        removed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in collectionPaths)
+        {
+            var normalizedGamePath = NormalizeCollectionGamePath(item.Key);
+            if (!_lastLoadedCollectionPaths.TryGetValue(normalizedGamePath, out var existingPath))
+            {
+                added.Add(normalizedGamePath);
+            }
+            else if (!string.Equals(existingPath, item.Value, StringComparison.OrdinalIgnoreCase))
+            {
+                contentChanged.Add(normalizedGamePath);
+            }
+        }
+        foreach (var loadedKey in _lastLoadedCollectionPaths.Keys)
+        {
+            var stillPresent = false;
+            foreach (var item in collectionPaths)
+            {
+                if (string.Equals(NormalizeCollectionGamePath(item.Key), loadedKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    stillPresent = true;
+                    break;
+                }
+            }
+            if (!stillPresent)
+            {
+                removed.Add(loadedKey);
+            }
+        }
+    }
+
+    private bool PlayerPartitionChangesLackObjectImpact(
+        HashSet<string> added, HashSet<string> contentChanged, HashSet<string> removed, out string diagnostic)
+    {
+        var playerAddress = _charaHandler?.Address ?? nint.Zero;
+        var coverage = _playerObjectResourceTracker.GetTrackedPathCount(playerAddress);
+        var trackingHasCoverage = coverage > 0;
+        var requiredCount = 0;
+        var suppressedCount = 0;
+        var requestedCount = 0;
+        var requiredExamples = new List<string>();
+        var suppressedExamples = new List<string>();
+
+        foreach (var path in added)
+        {
+            EvaluatePath(RequestAwareRedrawPolicy.PathChangeKind.Added, path);
+        }
+        foreach (var path in contentChanged)
+        {
+            EvaluatePath(RequestAwareRedrawPolicy.PathChangeKind.ContentChanged, path);
+        }
+        foreach (var path in removed)
+        {
+            EvaluatePath(RequestAwareRedrawPolicy.PathChangeKind.Removed, path);
+        }
+
+        diagnostic = string.Format(
+            "coverage={0} added={1} changed={2} removed={3} requested={4} required={5} suppressed={6} requiredExamples=[{7}] suppressedExamples=[{8}]",
+            coverage, added.Count, contentChanged.Count, removed.Count, requestedCount, requiredCount, suppressedCount,
+            string.Join(',', requiredExamples), string.Join(',', suppressedExamples));
+        return requiredCount == 0 && trackingHasCoverage;
+
+        void EvaluatePath(RequestAwareRedrawPolicy.PathChangeKind kind, string path)
+        {
+            var wasRequested = _playerObjectResourceTracker.TryGetRequest(playerAddress, path, out var record);
+            if (wasRequested) requestedCount++;
+            var requires = RequestAwareRedrawPolicy.PathRequiresRedraw(
+                kind, wasRequested, wasRequested && record.LastResolutionPassThrough, trackingHasCoverage);
+            if (requires)
+            {
+                requiredCount++;
+                if (requiredExamples.Count < 3)
+                {
+                    requiredExamples.Add(path + (wasRequested ? (record.LastResolutionPassThrough ? "(req:vanilla)" : "(req)") : "(no-coverage)"));
+                }
+            }
+            else
+            {
+                suppressedCount++;
+                if (suppressedExamples.Count < 3)
+                {
+                    suppressedExamples.Add(path);
+                }
+            }
+        }
+    }
+
     private void InvalidateLoadedCollectionPathStates()
     {
         _lastLoadedCollectionPaths.Clear();
@@ -3934,37 +4070,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private static bool IsPlaybackLazyType(string gamePath)
         => PlaybackResourcePaths.IsPlaybackLazyType(gamePath);
-
-    private HashSet<string> ComputeChangedCollectionKeys(Dictionary<string, string> collectionPaths)
-    {
-        var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in collectionPaths)
-        {
-            var normalizedGamePath = NormalizeCollectionGamePath(item.Key);
-            if (!_lastLoadedCollectionPaths.TryGetValue(normalizedGamePath, out var existingPath)
-                || !string.Equals(existingPath, item.Value, StringComparison.OrdinalIgnoreCase))
-            {
-                changed.Add(normalizedGamePath);
-            }
-        }
-        foreach (var loadedKey in _lastLoadedCollectionPaths.Keys)
-        {
-            var stillPresent = false;
-            foreach (var item in collectionPaths)
-            {
-                if (string.Equals(NormalizeCollectionGamePath(item.Key), loadedKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    stillPresent = true;
-                    break;
-                }
-            }
-            if (!stillPresent)
-            {
-                changed.Add(loadedKey);
-            }
-        }
-        return changed;
-    }
 
     private static bool AllChangedPathsAreCompanionExclusive(HashSet<string> changedGamePaths, CharacterData charaData)
     {
@@ -4222,7 +4327,15 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 objectPresentBeforeContentWrite,
                 diffContainsResidentChange,
                 playbackActivationDrivers.Count);
-            if (redrawRequired)
+            if (redrawRequired && _deferMinionRedrawForGlamourer)
+            {
+                _pendingDeferredMinionRedrawAddress = minionAddress;
+                Logger.LogDebug("{tag} Minion redraw deferred for {user}: glamourer application follows in the same cycle and decides from draw-object delta (first={first} resident={resident} playbackDrivers={drivers})",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, isFirstApplicationForObject, diffContainsResidentChange, playbackActivationDrivers.Count);
+                PublishMinionDebug("Minion redraw deferred for glamourer dedupe",
+                    $"first={isFirstApplicationForObject} resident={diffContainsResidentChange} playbackDrivers={playbackActivationDrivers.Count}");
+            }
+            else if (redrawRequired)
             {
                 if (diffContainsResidentChange)
                 {
@@ -4259,6 +4372,79 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
 
         return true;
+    }
+
+    private async Task<nint> GetDrawObjectAddressAsync(nint objectAddress)
+    {
+        if (objectAddress == nint.Zero)
+        {
+            return nint.Zero;
+        }
+
+        return await _dalamudUtil.RunOnFrameworkThread(() =>
+        {
+            unsafe
+            {
+                var gameObject = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)objectAddress;
+                return (nint)gameObject->DrawObject;
+            }
+        }).ConfigureAwait(false);
+    }
+
+    private async Task ResolveDeferredMinionRedrawAsync(GameObjectHandler handler, Guid applicationId, nint drawObjectBeforeApply, CancellationToken token)
+    {
+        try
+        {
+            var pendingAddress = _pendingDeferredMinionRedrawAddress;
+            _pendingDeferredMinionRedrawAddress = nint.Zero;
+            _deferMinionRedrawForGlamourer = false;
+            var deferredRedrawPending = pendingAddress != nint.Zero;
+            if (!deferredRedrawPending)
+            {
+                return;
+            }
+
+            // give the glamourer-internal recreation a few frames to materialize, then decide
+            // from the draw object identity: a changed draw object proves the object was already
+            // recreated with the written redirects in place, so the deferred explicit redraw
+            // would recreate the same state a second time.
+            var recreated = false;
+            nint drawObjectAfter = nint.Zero;
+            for (var attempt = 0; attempt < 10; attempt++)
+            {
+                drawObjectAfter = await GetDrawObjectAddressAsync(handler.Address).ConfigureAwait(false);
+                if (drawObjectBeforeApply != nint.Zero && drawObjectAfter != nint.Zero && drawObjectAfter != drawObjectBeforeApply)
+                {
+                    recreated = true;
+                    break;
+                }
+
+                await Task.Delay(50, token).ConfigureAwait(false);
+            }
+
+            if (recreated)
+            {
+                Logger.LogDebug("{tag} Minion glamourer application recreated the object for {user}: deferred redraw suppressed as duplicate (drawObject {before:X} -> {after:X})",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, drawObjectBeforeApply, drawObjectAfter);
+                PublishMinionDebug("Minion glamourer recreated object - deferred redraw suppressed",
+                    $"drawObject {drawObjectBeforeApply:X} -> {drawObjectAfter:X}");
+                return;
+            }
+
+            Logger.LogDebug("{tag} Minion glamourer application did not recreate the object for {user}: executing deferred activation redraw (drawObject stable at {drawObject:X})",
+                SyncProgressTag, Pair.UserData.AliasOrUID, drawObjectAfter);
+            PublishMinionDebug("Minion glamourer did not recreate object - executing deferred redraw",
+                $"drawObject stable at {drawObjectAfter:X}");
+            await _ipcManager.Penumbra.RedrawAsync(Logger, handler, applicationId, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Deferred minion redraw resolution failed");
+        }
     }
 
     private async Task<bool> AreMinionValidationPathsActiveAsync(IReadOnlyCollection<string>? validationPaths)
@@ -4439,6 +4625,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             {
                 return;
             }
+
+            _playerObjectResourceTracker.RecordRequest(msg.GameObject, _charaHandler?.Address ?? nint.Zero, msg.GamePath, msg.FilePath, DateTime.UtcNow);
 
             if (!string.IsNullOrWhiteSpace(msg.GamePath)
                 && msg.GamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase))
