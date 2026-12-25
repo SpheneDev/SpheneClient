@@ -59,7 +59,10 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private bool _lastScdLoadResolvedToMod;
     private bool _lastScdLoadWasPlayerAttributed;
     private readonly List<global::Sphene.Services.MinionSync.MinionScdLoadObservation> _recentScdLoads = new();
-    private const int MaxTrackedScdLoadEntries = 5;
+    // entries are distinct per (game path, object) since object identity decides whether a row is
+    // valid convergence evidence - the shared vfx sound bank alone can occupy several rows when
+    // multiple objects play effects, so the cap must leave room for the minion-attributed rows.
+    private const int MaxTrackedScdLoadEntries = 12;
     private readonly System.Threading.Lock _recentScdLoadsLock = new();
     private readonly Dictionary<string, CharacterData> _minionDataByObservedName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CharacterData> _minionDataByTypeKey = new(StringComparer.Ordinal);
@@ -145,6 +148,10 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private DateTime _lastMinionFastBindAttemptUtc = DateTime.MinValue;
     private readonly ConcurrentDictionary<Guid, byte> _soundRepairCollections = new();
     private readonly ConcurrentDictionary<string, string> _soundRepairOverrides = new(StringComparer.OrdinalIgnoreCase);
+    private int _soundRepairConsecutiveFailures;
+    private DateTime _soundRepairLastFailureUtc = DateTime.MinValue;
+    private const int SoundRepairFailureBackoffCount = 3;
+    private static readonly TimeSpan SoundRepairFailureBackoffSpan = TimeSpan.FromMinutes(5);
     private Guid _lastStagedSoundRepairCollection = Guid.Empty;
     private int _lastStagedSoundRepairHash;
     private volatile bool _minionOverrideRemovalPendingRedraw;
@@ -152,7 +159,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private volatile bool _minionConvergenceWriteInProgress;
     private DateTime _lastMinionConvergenceCheckUtc = DateTime.MinValue;
     private int _minionConvergenceRedrawCount;
-    private string? _minionConvergenceEpochHash;
+    private readonly System.Collections.Generic.Queue<DateTime> _minionConvergenceRedrawWindow = new();
+    private const int MinionConvergenceRedrawWindowMaxCount = 2;
+    private static readonly TimeSpan MinionConvergenceRedrawWindowSpan = TimeSpan.FromMinutes(10);
     private nint _boneDeformerWatchObjectAddress;
     private DateTime _boneDeformerWatchSinceUtc = DateTime.MinValue;
     private DateTime _boneDeformerPositiveLoadUtc = DateTime.MinValue;
@@ -1330,10 +1339,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                                 ? await GetDrawObjectAddressAsync(handler.Address).ConfigureAwait(false)
                                 : nint.Zero;
                             await _ipcManager.Glamourer.ApplyAllAsync(Logger, handler, glamourerData, applicationId, token).ConfigureAwait(false);
-                            if (changes.Key == ObjectKind.Player)
-                            {
-                                redrawTracking.MarkGlamourerApplicationCoversPlayerRedraw();
-                            }
                             if (changes.Key == ObjectKind.MinionOrMount)
                             {
                                 await ResolveDeferredMinionRedrawAsync(handler, applicationId, minionDrawObjectBefore, token).ConfigureAwait(false);
@@ -1367,13 +1372,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                         break;
 
                     case PlayerChanges.ForcedRedraw:
-                        if (changes.Key == ObjectKind.Player
-                            && PlayerModRedrawPolicy.ShouldSuppressDuplicateForcedRedraw(redrawTracking.GlamourerApplicationCoversPlayerRedraw))
-                        {
-                            Logger.LogDebug("{tag} Forced player redraw suppressed for {user}: Glamourer application already redraws the same object in this apply cycle",
-                                SyncProgressTag, Pair.UserData.AliasOrUID);
-                            break;
-                        }
                         if (changes.Key is ObjectKind.MinionOrMount or ObjectKind.Pet or ObjectKind.Companion
                             && ShouldLogMinionReapplyDebug($"forced-redraw:{changes.Key}"))
                         {
@@ -2683,11 +2681,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         public bool Triggered { get; private set; }
         public bool Suppressed { get; private set; }
         public bool PlayerObjectRedrawn { get; private set; }
-        public bool GlamourerApplicationCoversPlayerRedraw { get; private set; }
 
         public void MarkPlayerObjectRedrawn() => PlayerObjectRedrawn = true;
-
-        public void MarkGlamourerApplicationCoversPlayerRedraw() => GlamourerApplicationCoversPlayerRedraw = true;
 
         public void MarkRequested() => Requested = true;
         public void MarkTriggered()
@@ -2886,7 +2881,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             }
 
             var shouldRedrawPlayerForModFiles = false;
-            var playerModRedrawCoveredByGlamourer = false;
             var hasPlayerModFileChanges = false;
             if (_charaHandler != null && updatedData.TryGetValue(ObjectKind.Player, out var playerChanges))
             {
@@ -2895,13 +2889,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     hasPlayerModFileChanges,
                     playerChanges.Contains(PlayerChanges.ForcedRedraw),
                     modFileChangesAffectOnlyCompanions,
-                    redrawTracking.GlamourerApplicationCoversPlayerRedraw,
                     IsDutyCombatNoRedrawModeActive());
-                playerModRedrawCoveredByGlamourer = hasPlayerModFileChanges
-                    && !playerChanges.Contains(PlayerChanges.ForcedRedraw)
-                    && !modFileChangesAffectOnlyCompanions
-                    && redrawTracking.GlamourerApplicationCoversPlayerRedraw
-                    && !IsDutyCombatNoRedrawModeActive();
             }
 
             if (shouldRedrawPlayerForModFiles && _charaHandler != null)
@@ -2914,11 +2902,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             else if (modFileChangesAffectOnlyCompanions && hasPlayerModFileChanges)
             {
                 Logger.LogDebug("{tag} Player redraw suppressed for {user}: mod file changes affect only companion or lazy-load paths - redirects apply at load time without flickering the pair",
-                    SyncProgressTag, Pair.UserData.AliasOrUID);
-            }
-            else if (playerModRedrawCoveredByGlamourer)
-            {
-                Logger.LogDebug("{tag} Player redraw suppressed for {user}: Glamourer application already redraws the same object in this apply cycle",
                     SyncProgressTag, Pair.UserData.AliasOrUID);
             }
 
@@ -3780,7 +3763,15 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
+        // only loads attributed to the live minion object itself are convergence evidence.
+        // the shared vfx sound bank loads through every object that plays effects - pair players,
+        // foreign players, npcs - and all of those correctly resolve vanilla because the redirect
+        // is staged in the companion collection only. counting them produced a permanent false-positive
+        // redraw loop (proven in live logs: the pair player object itself was the dominant "failure"
+        // source). when the sound genuinely routes through a non-minion object, a minion redraw
+        // cannot fix the resolution either, so there is no useful evidence outside the minion object.
         var vanillaPath = string.Empty;
+        var foreignEvidenceIgnored = 0;
         lock (_recentScdLoadsLock)
         {
             foreach (var entry in _recentScdLoads)
@@ -3791,6 +3782,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 {
                     continue;
                 }
+                if (entry.ObjectAddress != minionAddress)
+                {
+                    foreignEvidenceIgnored++;
+                    continue;
+                }
                 vanillaPath = entry.GamePath;
                 break;
             }
@@ -3798,30 +3794,41 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         if (vanillaPath.Length == 0)
         {
+            if (foreignEvidenceIgnored > 0 && ShouldLogMinionReapplyDebug("minion-convergence:foreign-evidence-ignored"))
+            {
+                Logger.LogDebug("{tag} Minion convergence for {user}: ignoring {count} vanilla sound load(s) attributed to objects other than the live minion - not convergence evidence",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, foreignEvidenceIgnored);
+            }
             return;
         }
 
-        if (!string.Equals(_minionConvergenceEpochHash, _lastKnownMinionOverrideHash, StringComparison.Ordinal))
+        // sliding-window budget: the previous per-override-hash epoch re-armed on every data hash
+        // flap and turned the cap into an endless redraw loop. two redraws per ten minutes bound
+        // the damage regardless of hash churn while still covering the genuine case (object created
+        // before staging) because a re-summon reconstructs the object without any redraw anyway.
+        var nowUtc = DateTime.UtcNow;
+        while (_minionConvergenceRedrawWindow.Count > 0
+            && nowUtc - _minionConvergenceRedrawWindow.Peek() > MinionConvergenceRedrawWindowSpan)
         {
-            _minionConvergenceEpochHash = _lastKnownMinionOverrideHash;
-            _minionConvergenceRedrawCount = 0;
+            _minionConvergenceRedrawWindow.Dequeue();
         }
 
-        if (_minionConvergenceRedrawCount >= 2)
+        if (_minionConvergenceRedrawWindow.Count >= MinionConvergenceRedrawWindowMaxCount)
         {
             if (ShouldLogMinionReapplyDebug("minion-convergence:vanilla-budget-exhausted"))
             {
-                Logger.LogDebug("{tag} Minion convergence for {user}: sound load still resolves vanilla for {path} but corrective redraw budget is exhausted - redirects are staged, likely a resolution attribution outside the covered collections",
-                    SyncProgressTag, Pair.UserData.AliasOrUID, vanillaPath);
+                Logger.LogDebug("{tag} Minion convergence for {user}: minion-attributed sound load still resolves vanilla for {path} but corrective redraw budget is exhausted ({count} redraws in the last {minutes}min) - redirects are staged, likely a resolution attribution outside the covered collections",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, vanillaPath, _minionConvergenceRedrawWindow.Count, (int)MinionConvergenceRedrawWindowSpan.TotalMinutes);
                 PublishMinionDebug("Minion convergence: vanilla resolution persists (redraw budget exhausted)",
                     $"gamePath={vanillaPath}");
             }
             return;
         }
 
+        _minionConvergenceRedrawWindow.Enqueue(nowUtc);
         _minionConvergenceRedrawCount++;
-        Logger.LogDebug("{tag} Minion convergence corrective redraw for {user}: sound load resolves vanilla despite staged redirects (path={path} attempt={attempt})",
-            SyncProgressTag, Pair.UserData.AliasOrUID, vanillaPath, _minionConvergenceRedrawCount);
+        Logger.LogDebug("{tag} Minion convergence corrective redraw for {user}: minion-attributed sound load resolves vanilla despite staged redirects (path={path} attempt={attempt} windowCount={windowCount})",
+            SyncProgressTag, Pair.UserData.AliasOrUID, vanillaPath, _minionConvergenceRedrawCount, _minionConvergenceRedrawWindow.Count);
         PublishMinionDebug("Minion convergence: corrective redraw for vanilla sound resolution",
             $"gamePath={vanillaPath} attempt={_minionConvergenceRedrawCount}");
         RedrawMinionForConvergence(minionAddress, "vanilla-resolution");
@@ -5273,11 +5280,15 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _lastScdLoadWasPlayerAttributed = _charaHandler != null && msg.GameObject == _charaHandler.Address;
         lock (_recentScdLoadsLock)
         {
-            // distinct by game path, most recent first: a repeating sound (looping minion music)
-            // refreshes its own entry instead of flooding out parallel sounds like pair emotes.
-            _recentScdLoads.RemoveAll(entry => string.Equals(entry.GamePath, normalizedGamePath, StringComparison.OrdinalIgnoreCase));
+            // distinct by game path and object, most recent first: a repeating sound (looping minion
+            // music) refreshes its own entry instead of flooding out parallel sounds like pair emotes.
+            // object identity matters because the same shared sound bank loads through many objects
+            // (pair player, minion, foreign objects) and only the minion-attributed rows are valid
+            // convergence evidence - a player-attributed row must never overwrite them.
+            _recentScdLoads.RemoveAll(entry => string.Equals(entry.GamePath, normalizedGamePath, StringComparison.OrdinalIgnoreCase)
+                && entry.ObjectAddress == msg.GameObject);
             _recentScdLoads.Insert(0, new global::Sphene.Services.MinionSync.MinionScdLoadObservation(
-                normalizedGamePath, DateTime.UtcNow, resolvedToMod, _lastScdLoadWasPlayerAttributed));
+                normalizedGamePath, DateTime.UtcNow, resolvedToMod, _lastScdLoadWasPlayerAttributed, msg.GameObject));
             while (_recentScdLoads.Count > MaxTrackedScdLoadEntries)
             {
                 _recentScdLoads.RemoveAt(_recentScdLoads.Count - 1);
@@ -5389,8 +5400,42 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             // into the sender scan. Repair only the sound redirects inside the collection that
             // already governs the loading object.
 
+            // attribution gate: the shared vfx sound bank loads through every object that plays
+            // effects - foreign players, npcs, sound-system objects. their vanilla resolution is
+            // correct (the redirect is scoped to this pair's collections) and must not trigger the
+            // repair machinery. live logs showed the repair firing endlessly for objects that have
+            // nothing to do with this pair - including failing lookups while object references were
+            // mid-recreation. only the pair's own player and minion objects are legitimate repair
+            // targets; everything else is ignored.
+            var isPairPlayerAttributed = playerAddress != nint.Zero && resourceAddress == playerAddress;
+            var isPairMinionAttributed = minionAddress != nint.Zero && resourceAddress == minionAddress;
+            if (!isPairPlayerAttributed && !isPairMinionAttributed)
+            {
+                if (ShouldLogMinionThrottled("minion-scd-foreign-skip:" + gamePath, TimeSpan.FromSeconds(30)))
+                {
+                    Logger.LogDebug("Skipping scoped sound repair for {path}: resource object {res:X} is neither the pair player ({plr:X}) nor the pair minion ({min:X}) - foreign objects resolve vanilla correctly",
+                        gamePath, resourceAddress, playerAddress, minionAddress);
+                }
+                return;
+            }
+
             if (_lastKnownMinionFileOverrides.Count == 0)
             {
+                return;
+            }
+
+            // failure backoff: when the repair target cannot be resolved (no effective collection,
+            // object mid-recreation) every retry fails the same way - the live logs showed identical
+            // failures every few seconds for hours. after repeated failures pause the machinery
+            // instead of churning; a success or the backoff expiry re-enables it.
+            if (_soundRepairConsecutiveFailures >= SoundRepairFailureBackoffCount
+                && DateTime.UtcNow - _soundRepairLastFailureUtc < SoundRepairFailureBackoffSpan)
+            {
+                if (ShouldLogMinionThrottled("minion-scd-backoff:" + gamePath, TimeSpan.FromSeconds(60)))
+                {
+                    Logger.LogDebug("Scoped sound repair for {path} in failure backoff ({failures} consecutive failures) - skipping",
+                        gamePath, _soundRepairConsecutiveFailures);
+                }
                 return;
             }
 
@@ -5407,7 +5452,16 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 try
                 {
                     Logger.LogDebug("Attempting scoped sound repair for {addr:X} and applying minion temp mods", resourceAddress);
-                    await TryApplySoundRepairToGameObjectCollectionAsync(resourceAddress, gamePath).ConfigureAwait(false);
+                    var repairApplied = await TryApplySoundRepairToGameObjectCollectionAsync(resourceAddress, gamePath).ConfigureAwait(false);
+                    if (repairApplied)
+                    {
+                        _soundRepairConsecutiveFailures = 0;
+                    }
+                    else
+                    {
+                        _soundRepairConsecutiveFailures++;
+                        _soundRepairLastFailureUtc = DateTime.UtcNow;
+                    }
                     if (ShouldLogMinionThrottled("minion-scd:" + gamePath, TimeSpan.FromSeconds(10)))
                     {
                         PublishMinionScdDebug("SCD override apply",

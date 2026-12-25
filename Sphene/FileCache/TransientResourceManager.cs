@@ -228,6 +228,16 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         return _stableResourceUnion.ReconcileResolutions(contextKey, resolutionUpdates, passThroughGamePaths, DateTime.UtcNow);
     }
 
+    internal void ConfirmStableUnionModdedResolutions(string contextKey, IReadOnlyCollection<string> moddedGamePaths)
+    {
+        _stableResourceUnion.ConfirmModdedResolutions(contextKey, moddedGamePaths);
+    }
+
+    internal IReadOnlyList<(string GamePath, int Streak, int FlapResets)> GetStableUnionPassThroughDiagnostics(string contextKey)
+    {
+        return _stableResourceUnion.GetPassThroughDiagnostics(contextKey);
+    }
+
     internal int ObserveStableUnionReplacements(string contextKey, IEnumerable<FileReplacement> replacements)
     {
         var cacheFolder = _spheneConfiguration.Current.CacheFolder;
@@ -404,8 +414,11 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         }
     }
 
+    internal DateTime LastPenumbraModSettingChangeUtc { get; private set; } = DateTime.MinValue;
+
     private void Manager_PenumbraModSettingChanged()
     {
+        LastPenumbraModSettingChangeUtc = DateTime.UtcNow;
         _ = Task.Run(() =>
         {
             Logger.LogDebug("Penumbra Mod Settings changed, verifying SemiTransientResources");

@@ -401,7 +401,10 @@ public class PlayerDataFactory
         }
 
         ct.ThrowIfCancellationRequested();
-        var liveResolutions = await GetFileReplacementsFromPathsForObject(playerRelatedObject, memoryOnlyGamePaths).ConfigureAwait(false);
+        var resolutionCollectionId = Guid.Empty;
+        var resolutionCollectionName = string.Empty;
+        var liveResolutions = await GetFileReplacementsFromPathsForObject(playerRelatedObject, memoryOnlyGamePaths,
+            (id, name) => { resolutionCollectionId = id; resolutionCollectionName = name; }).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
 
         var resolutionByGamePath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -416,6 +419,8 @@ public class PlayerDataFactory
         var cacheFolder = _fileCacheManager.CacheFolder;
         var resolutionUpdates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var passThroughGamePaths = new List<string>();
+        var passThroughRemembered = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var moddedConfirmedGamePaths = new List<string>();
         var missingResolution = 0;
         foreach (var entry in unionEntries)
         {
@@ -430,9 +435,11 @@ public class PlayerDataFactory
             if (string.Equals(normalizedLive, entry.GamePath, StringComparison.OrdinalIgnoreCase))
             {
                 passThroughGamePaths.Add(entry.GamePath);
+                passThroughRemembered[entry.GamePath] = entry.ResolvedPath;
                 continue;
             }
 
+            moddedConfirmedGamePaths.Add(entry.GamePath);
             if (SenderResourceProvenance.IsCacheResolvedPath(normalizedLive, cacheFolder)) continue;
             if (!string.Equals(normalizedLive, entry.ResolvedPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -441,14 +448,50 @@ public class PlayerDataFactory
         }
 
         var reconciled = _transientResourceManager.ReconcileStableUnionResolutions(stableUnionContextKey, resolutionUpdates, passThroughGamePaths);
+        _transientResourceManager.ConfirmStableUnionModdedResolutions(stableUnionContextKey, moddedConfirmedGamePaths);
         if (reconciled > 0 || missingResolution > 0)
         {
             _logger.LogDebug("Stable union live reconciliation for {kind}: key={key} memory={memory} updated={updated} passthrough={passThrough} missing={missing}",
                 objectKind, stableUnionContextKey, memoryOnlyGamePaths.Count, resolutionUpdates.Count, passThroughGamePaths.Count, missingResolution);
         }
+
+        LogPassThroughDiagnostics(objectKind, stableUnionContextKey, playerRelatedObject, passThroughGamePaths, passThroughRemembered, resolutionCollectionId, resolutionCollectionName);
     }
 
-    private async Task<IReadOnlyDictionary<string, string[]>> GetFileReplacementsFromPathsForObject(GameObjectHandler playerRelatedObject, HashSet<string> forwardResolve)
+    // pass-through sightings are the flap investigation evidence: which path oscillates, how often
+    // the streak broke (flap resets), what the union remembers, which collection answered the
+    // resolution and whether a penumbra mod settings change correlates. a mod that only exists in
+    // a different collection than the one answering here produces exactly this pattern, so the
+    // collection identity is the decisive clue.
+    private void LogPassThroughDiagnostics(ObjectKind objectKind, string stableUnionContextKey, GameObjectHandler playerRelatedObject,
+        List<string> passThroughGamePaths, Dictionary<string, string> passThroughRemembered, Guid resolutionCollectionId, string resolutionCollectionName)
+    {
+        if (passThroughGamePaths.Count == 0) return;
+
+        var diagnostics = _transientResourceManager.GetStableUnionPassThroughDiagnostics(stableUnionContextKey);
+        var diagnosticsByPath = new Dictionary<string, (int Streak, int FlapResets)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in diagnostics)
+        {
+            diagnosticsByPath[row.GamePath] = (row.Streak, row.FlapResets);
+        }
+
+        var modChangeUtc = _transientResourceManager.LastPenumbraModSettingChangeUtc;
+        var secondsSinceModChange = modChangeUtc == DateTime.MinValue
+            ? -1.0
+            : (DateTime.UtcNow - modChangeUtc).TotalSeconds;
+
+        foreach (var gamePath in passThroughGamePaths)
+        {
+            diagnosticsByPath.TryGetValue(gamePath, out var diag);
+            passThroughRemembered.TryGetValue(gamePath, out var remembered);
+            _logger.LogDebug("Stable union pass-through evidence for {kind}: path={path} streak={streak}/{threshold} flapResets={flaps} remembered={remembered} collection={collection}({collectionName}) object={object} secondsSinceModChange={sinceModChange:F1}",
+                objectKind, gamePath, diag.Streak, 3, diag.FlapResets,
+                remembered ?? "none", resolutionCollectionId, resolutionCollectionName,
+                playerRelatedObject, secondsSinceModChange);
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<string, string[]>> GetFileReplacementsFromPathsForObject(GameObjectHandler playerRelatedObject, HashSet<string> forwardResolve, Action<Guid, string>? collectionCaptured = null)
     {
         var forwardPaths = forwardResolve.OrderBy(p => p, StringComparer.Ordinal).ToArray();
         if (forwardPaths.Length == 0)
@@ -463,6 +506,7 @@ public class PlayerDataFactory
             return new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase).AsReadOnly();
         }
 
+        collectionCaptured?.Invoke(collection.Id, collection.Name ?? string.Empty);
         var (forward, _) = await _ipcManager.Penumbra.ResolveCollectionPathsAsync(collection.Id, forwardPaths, []).ConfigureAwait(false);
         Dictionary<string, List<string>> resolvedPaths = new(StringComparer.Ordinal);
         for (int i = 0; i < forwardPaths.Length; i++)

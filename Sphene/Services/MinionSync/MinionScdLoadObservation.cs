@@ -5,4 +5,5 @@ public record MinionScdLoadObservation(
     string GamePath,
     DateTime LoadUtc,
     bool ResolvedToMod,
-    bool WasPlayerAttributed);
+    bool WasPlayerAttributed,
+    nint ObjectAddress);
