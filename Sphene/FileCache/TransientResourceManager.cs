@@ -218,6 +218,16 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         return _stableResourceUnion.MergeObserved(contextKey, trustedReplacements, DateTime.UtcNow);
     }
 
+    internal IReadOnlyList<(string GamePath, string ResolvedPath)> GetStableUnionEntries(string contextKey)
+    {
+        return _stableResourceUnion.GetEntriesSnapshot(contextKey);
+    }
+
+    internal int ReconcileStableUnionResolutions(string contextKey, IReadOnlyDictionary<string, string> resolutionUpdates, IReadOnlyCollection<string> passThroughGamePaths)
+    {
+        return _stableResourceUnion.ReconcileResolutions(contextKey, resolutionUpdates, passThroughGamePaths, DateTime.UtcNow);
+    }
+
     internal int ObserveStableUnionReplacements(string contextKey, IEnumerable<FileReplacement> replacements)
     {
         var cacheFolder = _spheneConfiguration.Current.CacheFolder;
@@ -396,7 +406,6 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
 
     private void Manager_PenumbraModSettingChanged()
     {
-        _stableResourceUnion.Clear();
         _ = Task.Run(() =>
         {
             Logger.LogDebug("Penumbra Mod Settings changed, verifying SemiTransientResources");
@@ -480,10 +489,18 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
 
         if (CacheMonitor.AllowedFileExtensions.Any(ext => gamePath.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
             && _stableUnionContexts.TryGetValue(objectKind, out var stableUnionContext)
-            && !SenderResourceProvenance.IsCacheResolvedPath(filePath, _spheneConfiguration.Current.CacheFolder)
-            && _stableResourceUnion.Observe(stableUnionContext, replacedGamePath, filePath, DateTime.UtcNow))
+            && !SenderResourceProvenance.IsCacheResolvedPath(filePath, _spheneConfiguration.Current.CacheFolder))
         {
-            Logger.LogDebug("Stable union observed {gamePath} for {kind} => {filePath}", replacedGamePath, objectKind, filePath);
+            var observeResult = _stableResourceUnion.ObserveWithResult(stableUnionContext, replacedGamePath, filePath, DateTime.UtcNow);
+            if (observeResult == StableResourceUnionStore.StableResourceObserveResultValue.Added)
+            {
+                Logger.LogDebug("Stable union observed {gamePath} for {kind} => {filePath}", replacedGamePath, objectKind, filePath);
+            }
+            else if (observeResult == StableResourceUnionStore.StableResourceObserveResultValue.ConflictingResolution)
+            {
+                Logger.LogDebug("Stable union resolution conflict on reloaded {gamePath} for {kind} => {filePath}; triggering reconciliation scan", replacedGamePath, objectKind, filePath);
+                SendTransients(gameObjectAddress, objectKind);
+            }
         }
 
         // recording types (tex/mdl/mtrl) are captured outside recordings only for companion

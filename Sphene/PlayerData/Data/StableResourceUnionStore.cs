@@ -31,6 +31,72 @@ internal sealed class StableResourceUnionStore
         }
     }
 
+    public IReadOnlyList<(string GamePath, string ResolvedPath)> GetEntriesSnapshot(string contextKey)
+    {
+        if (string.IsNullOrWhiteSpace(contextKey)) return [];
+        lock (_lock)
+        {
+            if (!_contexts.TryGetValue(contextKey, out var context)) return [];
+            return context.Entries.Values
+                .OrderBy(e => e.GamePath, StringComparer.Ordinal)
+                .Select(e => (e.GamePath, e.ResolvedPath))
+                .ToList();
+        }
+    }
+
+    // Authoritative reconciliation from live penumbra resolution: unlike observation-time
+    // conflict handling (which freezes the first resolution because concurrent observers can
+    // race), a direct collection resolution is not racy and must win. Entries resolving
+    // pass-through are removed so mod removals propagate instead of replaying stale memory.
+    public int ReconcileResolutions(string contextKey, IReadOnlyDictionary<string, string> resolutionUpdates, IReadOnlyCollection<string> passThroughGamePaths, DateTime observedUtc)
+    {
+        if (string.IsNullOrWhiteSpace(contextKey)) return 0;
+        var changed = 0;
+        lock (_lock)
+        {
+            if (!_contexts.TryGetValue(contextKey, out var context)) return 0;
+            foreach (var gamePath in passThroughGamePaths)
+            {
+                var normalizedGamePath = NormalizeGamePath(gamePath);
+                if (normalizedGamePath.Length == 0) continue;
+                if (context.Entries.Remove(normalizedGamePath)) changed++;
+            }
+
+            foreach (var kvp in resolutionUpdates)
+            {
+                var normalizedGamePath = NormalizeGamePath(kvp.Key);
+                var normalizedResolvedPath = NormalizeResolvedPath(kvp.Value);
+                if (normalizedGamePath.Length == 0 || normalizedResolvedPath.Length == 0) continue;
+                if (!context.Entries.TryGetValue(normalizedGamePath, out var entry)) continue;
+                var resolvedKey = ResolvedPathKey(normalizedResolvedPath);
+                if (string.Equals(entry.CanonicalResolvedPath, resolvedKey, StringComparison.Ordinal)) continue;
+                context.Entries[normalizedGamePath] = new StableResourceEntry(normalizedGamePath, normalizedResolvedPath, resolvedKey, observedUtc);
+                changed++;
+            }
+        }
+
+        return changed;
+    }
+
+    public StableResourceObserveResultValue ObserveWithResult(string contextKey, string gamePath, string resolvedPath, DateTime observedUtc)
+    {
+        if (string.IsNullOrWhiteSpace(contextKey)) return StableResourceObserveResultValue.Rejected;
+        var normalizedGamePath = NormalizeGamePath(gamePath);
+        var normalizedResolvedPath = NormalizeResolvedPath(resolvedPath);
+        if (normalizedGamePath.Length == 0 || normalizedResolvedPath.Length == 0) return StableResourceObserveResultValue.Rejected;
+
+        lock (_lock)
+        {
+            var context = GetOrCreateContext(contextKey, observedUtc);
+            return ObserveInternal(context, normalizedGamePath, normalizedResolvedPath, observedUtc) switch
+            {
+                StableResourceObserveResult.Added => StableResourceObserveResultValue.Added,
+                StableResourceObserveResult.AlreadyKnown => StableResourceObserveResultValue.AlreadyKnown,
+                _ => StableResourceObserveResultValue.ConflictingResolution,
+            };
+        }
+    }
+
     public StableResourceUnionMergeResult MergeObserved(string contextKey, IEnumerable<FileReplacement> activeReplacements, DateTime observedUtc)
     {
         if (string.IsNullOrWhiteSpace(contextKey)) throw new ArgumentException("Context key must not be empty", nameof(contextKey));
@@ -184,6 +250,14 @@ internal sealed class StableResourceUnionStore
     }
 
     private static string ResolvedPathKey(string path) => path.ToLowerInvariant();
+
+    public enum StableResourceObserveResultValue
+    {
+        Rejected,
+        Added,
+        AlreadyKnown,
+        ConflictingResolution
+    }
 
     private enum StableResourceObserveResult
     {

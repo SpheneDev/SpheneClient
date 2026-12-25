@@ -147,6 +147,23 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private readonly ConcurrentDictionary<string, string> _soundRepairOverrides = new(StringComparer.OrdinalIgnoreCase);
     private Guid _lastStagedSoundRepairCollection = Guid.Empty;
     private int _lastStagedSoundRepairHash;
+    private volatile bool _minionOverrideRemovalPendingRedraw;
+    private DateTime _minionOverrideRemovalPendingRedrawSinceUtc = DateTime.MinValue;
+    private volatile bool _minionConvergenceWriteInProgress;
+    private DateTime _lastMinionConvergenceCheckUtc = DateTime.MinValue;
+    private int _minionConvergenceRedrawCount;
+    private string? _minionConvergenceEpochHash;
+    private nint _boneDeformerWatchObjectAddress;
+    private DateTime _boneDeformerWatchSinceUtc = DateTime.MinValue;
+    private DateTime _boneDeformerPositiveLoadUtc = DateTime.MinValue;
+    private DateTime _boneDeformerVanillaLoadUtc = DateTime.MinValue;
+    private DateTime _boneDeformerLastEvaluationUtc = DateTime.MinValue;
+    private bool _boneDeformerCorrectiveRedrawUsed;
+    private bool _boneDeformerWatchExhaustedLogged;
+    private DateTime _boneDeformerLastCorrectiveRedrawUtc = DateTime.MinValue;
+    private volatile bool _boneDeformerVerificationInProgress;
+    private int _boneDeformerCorrectiveRedrawSessionCount;
+    private const string BoneDeformerGamePath = "chara/xls/bonedeformer/human.pbd";
 
     private string SoundRepairTempModTag => "SpheneSound_" + Pair.UserData.UID;
 
@@ -1826,9 +1843,17 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private void PersistObservedMinionData(string minionName, CharacterData data)
     {
         if (string.IsNullOrEmpty(minionName)
-            || minionName.StartsWith("object:", StringComparison.Ordinal)
-            || !HasMinionData(data))
+            || minionName.StartsWith("object:", StringComparison.Ordinal))
         {
+            return;
+        }
+
+        if (!HasMinionData(data))
+        {
+            // mod-free wire truth must evict any stale modded snapshot from the persistent
+            // cache: it would re-seed the type cache with removed mods after every restart
+            // or zoning and reapply content the sender no longer carries.
+            RemovePersistentMinionData(minionName);
             return;
         }
 
@@ -1920,6 +1945,39 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         });
     }
 
+    private void RemovePersistentMinionData(string minionName)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ownerKey = await GetPersistentMinionCacheOwnerKeyAsync().ConfigureAwait(false);
+                var removed = await _dalamudUtil.RunOnFrameworkThread(() =>
+                {
+                    var root = _pairCharacterCacheConfigService.Current.PairMinionMountDataCache;
+                    if (!root.TryGetValue(ownerKey, out var ownerCache)
+                        || !ownerCache.TryGetValue(Pair.UserData.UID, out var typedCache))
+                    {
+                        return false;
+                    }
+                    return typedCache.Remove(minionName);
+                }).ConfigureAwait(false);
+
+                if (removed)
+                {
+                    _pairCharacterCacheConfigService.Save();
+                    Logger.LogDebug("{tag} Persistent minion/mount cache entry evicted for {user}: name={name} reason=mod-free-wire-state",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, minionName);
+                    PublishMinionDebug("Persistent minion/mount cache entry evicted (mod-free wire state)", $"name={minionName}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Persistent minion/mount cache eviction failed for {user}", Pair.UserData.AliasOrUID);
+            }
+        });
+    }
+
     private static string? GetTypeKeyForData(CharacterData? data)
     {
         if (data == null || data.MinionOrMountTypeId == 0)
@@ -1953,11 +2011,15 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private void RememberTypedMinionData(CharacterData data, string reason)
     {
         var typeKey = GetTypeKeyForData(data);
-        if (typeKey == null || !HasMinionData(data))
+        if (typeKey == null)
         {
             return;
         }
 
+        // The type cache must track the current truth in both directions: a mod-free snapshot
+        // is meaningful state ("this companion type is currently unmodded") and has to overwrite
+        // a previously modded entry. Gating on HasMinionData here stranded the stale modded
+        // snapshot forever, so the next summon reapplied mods the sender had already removed.
         _minionDataByTypeKey[typeKey] = CreateMinionOnlyPersistentSnapshot(data);
         PersistObservedMinionData(typeKey, data);
         if (ShouldLogMinionReapplyDebug("minion-reapply-data:typed-remember-" + reason))
@@ -2539,16 +2601,52 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        if (updateModdedPaths && moddedPaths.Count > 0 && charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var minionRepls) && minionRepls.Count > 0)
+        // The registry must follow the wire state in both directions: additions AND removals.
+        // Previously the refresh was gated on non-empty replacements, so a mod removal never
+        // cleared the registry and the merge below resurrected the stale redirects into every
+        // later write - the receiver kept the removed mod forever. An empty replacement list
+        // is meaningful wire truth: the companion is currently unmodded.
+        if (updateModdedPaths && charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var minionRepls))
         {
             var minionHash = ComputeMinionDataHash(minionRepls);
             if (!string.Equals(_lastKnownMinionOverrideHash, minionHash, StringComparison.Ordinal))
             {
+                var previousKeys = new HashSet<string>(_lastKnownMinionFileOverrides.Keys, StringComparer.OrdinalIgnoreCase);
                 _lastKnownMinionFileOverrides.Clear();
                 _lastKnownMinionScdOverrides.Clear();
                 _soundRepairOverrides.Clear();
-                RegisterMinionFileOverrideEntries(charaData, moddedPaths);
+                if (minionRepls.Count > 0 && moddedPaths.Count > 0)
+                {
+                    RegisterMinionFileOverrideEntries(charaData, moddedPaths);
+                }
                 _lastKnownMinionOverrideHash = minionHash;
+                foreach (var key in _lastKnownMinionFileOverrides.Keys)
+                {
+                    previousKeys.Remove(key);
+                }
+                var removedResidentKeys = 0;
+                foreach (var key in previousKeys)
+                {
+                    // runtime-resolved leaf types (scd/avfx/atex) converge through their natural
+                    // retrigger once the redirect is gone - reconstructing the object for them
+                    // only restarts sounds and flickers companions. resident resources (mdl/tex/
+                    // material) never re-request while the object lives, so their removal keeps
+                    // the modded content visible until one reconstruction.
+                    if (!IsRuntimeResolvedLeafType(key))
+                    {
+                        removedResidentKeys++;
+                    }
+                }
+                if (removedResidentKeys > 0)
+                {
+                    // at least one previously active resident override vanished from the wire state:
+                    // the rewrite drops the redirect, but already-loaded resources keep the
+                    // modded content in memory until the object reconstructs.
+                    _minionOverrideRemovalPendingRedraw = true;
+                    _minionOverrideRemovalPendingRedrawSinceUtc = DateTime.UtcNow;
+                    Logger.LogDebug("{tag} Minion override removal detected for {user}: removedKeys={removed} resident={resident} remaining={remaining}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, previousKeys.Count, removedResidentKeys, _lastKnownMinionFileOverrides.Count);
+                }
             }
         }
 
@@ -3063,6 +3161,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
                     UpdateMinionPositionWatch();
                     TryQueueMinionReapply();
+                    RunMinionRedirectConvergenceCheck();
+                    RunBoneDeformerCreationWatch();
                 }
 
                 if (allowed && IsVisible && _forceHonorificReapply && !string.IsNullOrEmpty(_cachedData?.HonorificData))
@@ -3301,6 +3401,444 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             catch (Exception ex)
             {
                 Logger.LogDebug(ex, "Minion fast bind failed for {this}", this);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Self-healing convergence monitor for companion redirects. Registration into the override
+    /// registry is file-availability dependent, so entries whose downloads finished after the
+    /// initial data application never reach any collection write - the redirect then stays
+    /// unwritten forever while the data is fully present. This monitor re-registers late-arriving
+    /// files, rewrites collections when the staged state diverges from the desired state, and
+    /// escalates to one corrective redraw when sound loads keep resolving vanilla even though
+    /// the redirects verifiably exist. All escalation is bounded per data epoch.
+    /// </summary>
+    // creation-time verification for bone deformers. the enumeration-based mismatch measurement
+    // cannot distinguish a perfectly applied redirect (file legitimately released after the
+    // creation read) from a genuinely missed one (object constructed before staging), because
+    // both end with the file absent from the active set. what actually distinguishes them is the
+    // resolution of the creation-time read itself, so this watch evaluates load evidence inside
+    // the generation window and escalates exactly once per generation when the object verifiably
+    // baked in vanilla deformers while modded data expects otherwise. no evidence at all triggers
+    // one object-scoped active-path query before any redraw - a false positive costs an emote
+    // restart, so the redraw must be earned by proof, not by absence of proof.
+    private void RunBoneDeformerCreationWatch()
+    {
+        var now = DateTime.UtcNow;
+        var address = _charaHandler?.Address ?? nint.Zero;
+        if (address == nint.Zero || !IsVisible)
+        {
+            if (_boneDeformerWatchObjectAddress != nint.Zero)
+            {
+                _boneDeformerWatchObjectAddress = nint.Zero;
+                _boneDeformerWatchSinceUtc = DateTime.MinValue;
+                _boneDeformerCorrectiveRedrawSessionCount = 0;
+            }
+            return;
+        }
+
+        if (address != _boneDeformerWatchObjectAddress)
+        {
+            _boneDeformerWatchObjectAddress = address;
+            _boneDeformerWatchSinceUtc = now;
+            _boneDeformerCorrectiveRedrawUsed = false;
+            _boneDeformerWatchExhaustedLogged = false;
+            Logger.LogDebug("{tag} Bone deformer creation watch started for {user}: object={address:X}",
+                SyncProgressTag, Pair.UserData.AliasOrUID, address);
+        }
+
+        if (_boneDeformerWatchSinceUtc == DateTime.MinValue
+            || now - _boneDeformerLastEvaluationUtc < TimeSpan.FromSeconds(3))
+        {
+            return;
+        }
+        _boneDeformerLastEvaluationUtc = now;
+
+        if (_cachedData == null
+            || !_ipcManager.Penumbra.APIAvailable
+            || _dalamudUtil.IsInCombatOrPerforming
+            || _dalamudUtil.IsInCutscene
+            || _dalamudUtil.IsInGpose)
+        {
+            return;
+        }
+
+        var generationStart = _boneDeformerWatchSinceUtc;
+
+        // satisfied terminal state: a modded resolution was observed at or after creation.
+        if (_boneDeformerPositiveLoadUtc >= generationStart)
+        {
+            return;
+        }
+
+        // is a non-vanilla bone deformer even expected? entries can be modded files or fileswaps
+        // and both count because either means the pair is not supposed to wear vanilla deformers.
+        var expected = false;
+        foreach (var kind in _cachedData.FileReplacements.Keys)
+        {
+            foreach (var entry in _cachedData.FileReplacements[kind])
+            {
+                if (entry.GamePaths == null) continue;
+                for (var i = 0; i < entry.GamePaths.Length; i++)
+                {
+                    if (string.Equals(entry.GamePaths[i].Replace('\\', '/').ToLowerInvariant(), BoneDeformerGamePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        expected = true;
+                        break;
+                    }
+                }
+                if (expected) break;
+            }
+            if (expected) break;
+        }
+
+        if (!expected)
+        {
+            return;
+        }
+
+        // creation + staging need room to settle before any judgement is possible.
+        if (now - generationStart < TimeSpan.FromSeconds(6))
+        {
+            return;
+        }
+
+        // an in-flight application redraws on its own - the watch must not race it.
+        if (!_applicationTask?.IsCompleted ?? false)
+        {
+            return;
+        }
+
+        // never escalate while the redirect is not even written: the redraw would re-read the
+        // same vanilla table and burn the one corrective attempt for nothing. staging problems
+        // belong to the write convergence path, not to object recreation.
+        var staged = _lastLoadedCollectionPaths.ContainsKey(BoneDeformerGamePath);
+        if (!staged)
+        {
+            if (now - generationStart > TimeSpan.FromSeconds(60) && !_boneDeformerWatchExhaustedLogged)
+            {
+                _boneDeformerWatchExhaustedLogged = true;
+                Logger.LogDebug("{tag} Bone deformer watch for {user}: redirect never staged within 60s of generation start - diagnostic only, no redraw (object={address:X})",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, address);
+            }
+            return;
+        }
+
+        if (_boneDeformerCorrectiveRedrawUsed)
+        {
+            return;
+        }
+
+        if (now - _boneDeformerLastCorrectiveRedrawUtc < TimeSpan.FromSeconds(20))
+        {
+            return;
+        }
+
+        var vanillaEvidence = _boneDeformerVanillaLoadUtc >= generationStart;
+        if (vanillaEvidence)
+        {
+            // conclusive proof: the creation-time read resolved to the vanilla game path while
+            // modded data was staged and expected. the object is deformed until recreated.
+            FireBoneDeformerCorrectiveRedraw(address, "vanilla-resolution-proven");
+            return;
+        }
+
+        // no evidence either way: the creation read may have resolved correctly without leaving
+        // a captured event (attribution gaps, frame drops). verify once through the object-scoped
+        // active resource set - the file stays enumerable for 20-30s after a correct creation read.
+        if (now - generationStart < TimeSpan.FromSeconds(25) && !_boneDeformerVerificationInProgress)
+        {
+            _boneDeformerVerificationInProgress = true;
+            var watchGeneration = generationStart;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var activePaths = await GetCurrentPenumbraActivePathsByGamePathAsync().ConfigureAwait(false);
+                    if (activePaths.TryGetValue(BoneDeformerGamePath, out var activeSource) && !string.IsNullOrEmpty(activeSource))
+                    {
+                        var normalizedSource = activeSource.Replace('\\', '/');
+                        if (!string.Equals(normalizedSource, BoneDeformerGamePath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _boneDeformerPositiveLoadUtc = DateTime.UtcNow;
+                            Logger.LogDebug("{tag} Bone deformer watch satisfied for {user}: active resolution {resolved} (object={address:X})",
+                                SyncProgressTag, Pair.UserData.AliasOrUID, normalizedSource, address);
+                            return;
+                        }
+                    }
+
+                    if (_boneDeformerWatchSinceUtc == watchGeneration
+                        && !_boneDeformerCorrectiveRedrawUsed
+                        && _boneDeformerPositiveLoadUtc < watchGeneration)
+                    {
+                        Logger.LogDebug("{tag} Bone deformer watch verification for {user}: no modded resolution active after creation window (object={address:X})",
+                            SyncProgressTag, Pair.UserData.AliasOrUID, address);
+                        FireBoneDeformerCorrectiveRedraw(address, "no-modded-resolution-in-window");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogDebug(ex, "Bone deformer watch verification failed for {this}", this);
+                }
+                finally
+                {
+                    _boneDeformerVerificationInProgress = false;
+                }
+            });
+        }
+    }
+
+    private void FireBoneDeformerCorrectiveRedraw(nint address, string reason)
+    {
+        if (_boneDeformerCorrectiveRedrawSessionCount >= 2)
+        {
+            if (!_boneDeformerWatchExhaustedLogged)
+            {
+                _boneDeformerWatchExhaustedLogged = true;
+                Logger.LogDebug("{tag} Bone deformer corrective redraw budget exhausted for {user} this visibility session - diagnostic only (object={address:X})",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, address);
+            }
+            return;
+        }
+
+        _boneDeformerCorrectiveRedrawUsed = true;
+        _boneDeformerCorrectiveRedrawSessionCount++;
+        _boneDeformerLastCorrectiveRedrawUtc = DateTime.UtcNow;
+        Logger.LogDebug("{tag} Bone deformer corrective redraw for {user}: {reason} (object={address:X})",
+            SyncProgressTag, Pair.UserData.AliasOrUID, reason, address);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                await _ipcManager.Penumbra.RedrawAsync(Logger, _charaHandler!, Guid.NewGuid(), timeoutCts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Bone deformer corrective redraw failed for {this}", this);
+            }
+        });
+    }
+
+    private void RunMinionRedirectConvergenceCheck()
+    {
+        if (DateTime.UtcNow - _lastMinionConvergenceCheckUtc < TimeSpan.FromSeconds(4))
+        {
+            return;
+        }
+        _lastMinionConvergenceCheckUtc = DateTime.UtcNow;
+
+        if (_cachedData == null
+            || _dalamudUtil.IsInCombatOrPerforming
+            || _dalamudUtil.IsInCutscene
+            || _dalamudUtil.IsInGpose
+            || !_ipcManager.Penumbra.APIAvailable)
+        {
+            return;
+        }
+
+        var hasAnyMinionState = _lastKnownMinionFileOverrides.Count > 0
+            || !_lastLoadedMinionCollectionPaths.IsEmpty
+            || _minionOverrideRemovalPendingRedraw
+            || HasMinionData(_cachedData);
+        if (!hasAnyMinionState)
+        {
+            return;
+        }
+
+        var addedEntries = ReconcileMinionOverrideRegistration(_cachedData);
+        if (addedEntries > 0)
+        {
+            Logger.LogDebug("{tag} Minion convergence re-registered {count} late file entries for {user}",
+                SyncProgressTag, addedEntries, Pair.UserData.AliasOrUID);
+        }
+
+        var desired = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in _lastKnownMinionFileOverrides)
+        {
+            if (File.Exists(item.Value))
+            {
+                desired[item.Key] = item.Value;
+            }
+        }
+
+        var writeNeeded = !LoadedMinionCollectionMatches(desired);
+        var minionAddress = _dalamudUtil.GetMinionOrMountPtr(PlayerCharacter);
+
+        if (writeNeeded && minionAddress != nint.Zero && !_minionConvergenceWriteInProgress)
+        {
+            _minionConvergenceWriteInProgress = true;
+            var writeContent = desired;
+            Logger.LogDebug("{tag} Minion convergence rewrite for {user}: desiredEntries={entries} loadedEntries={loaded} registrySize={registry}",
+                SyncProgressTag, Pair.UserData.AliasOrUID, desired.Count, _lastLoadedMinionCollectionPaths.Count, _lastKnownMinionFileOverrides.Count);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await ApplyMinionTempModsAsync(minionAddress, writeContent, CancellationToken.None, forceRewrite: true).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogDebug(ex, "Minion convergence rewrite failed for {this}", this);
+                }
+                finally
+                {
+                    _minionConvergenceWriteInProgress = false;
+                }
+            });
+            return;
+        }
+
+        if (writeNeeded || minionAddress == nint.Zero)
+        {
+            return;
+        }
+
+        if (_minionOverrideRemovalPendingRedraw)
+        {
+            _minionOverrideRemovalPendingRedraw = false;
+            // an object that first appeared after the removal was registered already constructed
+            // itself without the stale redirects - redrawing it would only flicker a correct
+            // vanilla companion. only objects older than the removal carry modded resources
+            // in memory and need the reconstruction.
+            if (_observedMinionObjectSinceUtc != DateTime.MinValue
+                && _observedMinionObjectSinceUtc > _minionOverrideRemovalPendingRedrawSinceUtc)
+            {
+                Logger.LogDebug("{tag} Minion convergence: override removal converged without redraw for {user} - object spawned after the removal and is already vanilla",
+                    SyncProgressTag, Pair.UserData.AliasOrUID);
+                return;
+            }
+            Logger.LogDebug("{tag} Minion convergence redraw for {user}: override removal now converged, reconstructing object to drop stale resources",
+                SyncProgressTag, Pair.UserData.AliasOrUID);
+            RedrawMinionForConvergence(minionAddress, "override-removal");
+            return;
+        }
+
+        EvaluateVanillaResolutionEscalation(minionAddress);
+    }
+
+    private int ReconcileMinionOverrideRegistration(CharacterData data)
+    {
+        var addedEntries = 0;
+        var minionGamePaths = GetNormalizedGamePathsForObjectKind(data, ObjectKind.MinionOrMount);
+        var playerGamePaths = GetNormalizedGamePathsForObjectKind(data, ObjectKind.Player);
+        foreach (var kind in data.FileReplacements.Keys)
+        {
+            foreach (var entry in data.FileReplacements[kind])
+            {
+                if (entry.GamePaths == null || string.IsNullOrEmpty(entry.Hash) || !string.IsNullOrEmpty(entry.FileSwapPath))
+                {
+                    continue;
+                }
+
+                string? resolved = null;
+                var resolvedChecked = false;
+                foreach (var gamePath in entry.GamePaths)
+                {
+                    var normalized = gamePath.Replace('\\', '/').ToLowerInvariant();
+                    if (!ShouldIncludeInMinionOverrides(normalized, minionGamePaths, playerGamePaths)
+                        || _lastKnownMinionFileOverrides.ContainsKey(normalized))
+                    {
+                        continue;
+                    }
+
+                    if (!resolvedChecked)
+                    {
+                        resolvedChecked = true;
+                        var fileCache = _fileDbManager.GetFileCacheByHash(entry.Hash);
+                        var candidate = fileCache?.ResolvedFilepath;
+                        if (!string.IsNullOrEmpty(candidate) && File.Exists(candidate))
+                        {
+                            resolved = candidate;
+                        }
+                    }
+
+                    if (resolved == null)
+                    {
+                        break;
+                    }
+
+                    _lastKnownMinionFileOverrides[normalized] = resolved;
+                    if (normalized.EndsWith(".scd", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _lastKnownMinionScdOverrides[normalized] = resolved;
+                    }
+                    addedEntries++;
+                }
+            }
+        }
+        return addedEntries;
+    }
+
+    private void EvaluateVanillaResolutionEscalation(nint minionAddress)
+    {
+        if (!_lastTempModWriteHadScd
+            || _lastTempModWriteUtc == DateTime.MinValue
+            || DateTime.UtcNow - _lastTempModWriteUtc < TimeSpan.FromSeconds(4))
+        {
+            return;
+        }
+
+        var vanillaPath = string.Empty;
+        lock (_recentScdLoadsLock)
+        {
+            foreach (var entry in _recentScdLoads)
+            {
+                if (entry.ResolvedToMod
+                    || entry.LoadUtc < _lastTempModWriteUtc
+                    || !_lastKnownMinionScdOverrides.ContainsKey(entry.GamePath))
+                {
+                    continue;
+                }
+                vanillaPath = entry.GamePath;
+                break;
+            }
+        }
+
+        if (vanillaPath.Length == 0)
+        {
+            return;
+        }
+
+        if (!string.Equals(_minionConvergenceEpochHash, _lastKnownMinionOverrideHash, StringComparison.Ordinal))
+        {
+            _minionConvergenceEpochHash = _lastKnownMinionOverrideHash;
+            _minionConvergenceRedrawCount = 0;
+        }
+
+        if (_minionConvergenceRedrawCount >= 2)
+        {
+            if (ShouldLogMinionReapplyDebug("minion-convergence:vanilla-budget-exhausted"))
+            {
+                Logger.LogDebug("{tag} Minion convergence for {user}: sound load still resolves vanilla for {path} but corrective redraw budget is exhausted - redirects are staged, likely a resolution attribution outside the covered collections",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, vanillaPath);
+                PublishMinionDebug("Minion convergence: vanilla resolution persists (redraw budget exhausted)",
+                    $"gamePath={vanillaPath}");
+            }
+            return;
+        }
+
+        _minionConvergenceRedrawCount++;
+        Logger.LogDebug("{tag} Minion convergence corrective redraw for {user}: sound load resolves vanilla despite staged redirects (path={path} attempt={attempt})",
+            SyncProgressTag, Pair.UserData.AliasOrUID, vanillaPath, _minionConvergenceRedrawCount);
+        PublishMinionDebug("Minion convergence: corrective redraw for vanilla sound resolution",
+            $"gamePath={vanillaPath} attempt={_minionConvergenceRedrawCount}");
+        RedrawMinionForConvergence(minionAddress, "vanilla-resolution");
+    }
+
+    private void RedrawMinionForConvergence(nint minionAddress, string reason)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var minionHandler = await _gameObjectHandlerFactory.Create(ObjectKind.MinionOrMount, () => minionAddress, isWatched: false).ConfigureAwait(false);
+                await _ipcManager.Penumbra.RedrawAsync(Logger, minionHandler, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Minion convergence redraw ({reason}) failed for {this}", reason, this);
             }
         });
     }
@@ -3723,18 +4261,71 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
     }
 
+    private async Task RemoveStagedSoundRepairRedirectsAsync()
+    {
+        if (_soundRepairCollections.IsEmpty && _lastStagedSoundRepairCollection == Guid.Empty)
+        {
+            return;
+        }
+
+        foreach (var collectionId in _soundRepairCollections.Keys)
+        {
+            try
+            {
+                await _ipcManager.Penumbra.RemoveTemporaryModAsync(Logger, collectionId, SoundRepairTempModTag).ConfigureAwait(false);
+                Logger.LogDebug("{tag} Removed staged minion sound redirects for {user}: collection={collection}",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, collectionId);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "{tag} Failed to remove staged sound redirects for {user}: collection={collection}",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, collectionId);
+            }
+        }
+        _soundRepairCollections.Clear();
+        _lastStagedSoundRepairCollection = Guid.Empty;
+        _lastStagedSoundRepairHash = 0;
+        PublishMinionDebug("Staged minion sound redirects removed (companion unmodded)", string.Empty);
+    }
+
     private async Task EnsureMinionSoundRedirectsInLocalSoundCollectionAsync(Dictionary<string, string> tempMods)
     {
-        var hasSoundEntries = false;
+        // the scd override registry is the authoritative cross-kind sound state. repair overrides
+        // are reconciled against it on every pass: entries the registry no longer covers are
+        // dropped (mod removal must propagate), entries it covers are re-added even when an
+        // in-flight registry rebuild temporarily cleared the accumulation. write-pass content
+        // counts as in-flight data whose registration has not converged yet.
+        var coveredSoundPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in _lastKnownMinionScdOverrides)
+        {
+            if (!File.Exists(item.Value)) continue;
+            var normalized = NormalizeCollectionGamePath(item.Key);
+            coveredSoundPaths.Add(normalized);
+            _soundRepairOverrides[normalized] = item.Value;
+        }
+
         foreach (var item in tempMods)
         {
             if (!item.Key.EndsWith(".scd", StringComparison.OrdinalIgnoreCase) || !File.Exists(item.Value)) continue;
-            _soundRepairOverrides[NormalizeCollectionGamePath(item.Key)] = item.Value;
-            hasSoundEntries = true;
+            var normalized = NormalizeCollectionGamePath(item.Key);
+            coveredSoundPaths.Add(normalized);
+            _soundRepairOverrides[normalized] = item.Value;
         }
 
-        if (!hasSoundEntries)
+        foreach (var key in _soundRepairOverrides.Keys)
         {
+            if (!coveredSoundPaths.Contains(key))
+            {
+                _soundRepairOverrides.TryRemove(key, out _);
+            }
+        }
+
+        // reconcile in both directions: when the override registry lost every sound entry
+        // (mod removal), the staged redirects in the local collection must be removed instead
+        // of leaking the modded sound resolution forever.
+        if (_soundRepairOverrides.Count == 0)
+        {
+            await RemoveStagedSoundRepairRedirectsAsync().ConfigureAwait(false);
             return;
         }
 
@@ -3890,8 +4481,13 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             var wasRequested = _playerObjectResourceTracker.TryGetRequest(playerAddress, path, out var record);
             if (wasRequested) requestedCount++;
+            // runtime-resolved leaf types never justify recreation: vfx/sound/animation leaves
+            // re-resolve at their natural trigger and the playback restart path re-arms them
+            // after genuinely required recreations. recreating the object for them would only
+            // destroy the running animation and sound for no visual gain.
             var requires = RequestAwareRedrawPolicy.PathRequiresRedraw(
-                kind, wasRequested, wasRequested && record.LastResolutionPassThrough, trackingHasCoverage);
+                kind, wasRequested, wasRequested && record.LastResolutionPassThrough, trackingHasCoverage,
+                IsRuntimeResolvedLeafType(path));
             if (requires)
             {
                 requiredCount++;
@@ -4107,7 +4703,10 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private async Task<bool> ApplyMinionTempModsToCollectionAsync(Dictionary<string, string> tempMods)
     {
-        if (tempMods.Count == 0)
+        // empty desired content is only meaningless when nothing is staged: on a mod removal
+        // the write must still run so penumbra drops the stale redirects. tag-replacement alone
+        // does not clear them because penumbra treats an empty dictionary as a no-op.
+        if (tempMods.Count == 0 && _lastLoadedMinionCollectionPaths.IsEmpty)
         {
             return false;
         }
@@ -4150,17 +4749,29 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (writeRequired)
             {
-                await _ipcManager.Penumbra.SetTemporaryModsAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, mergedTempMods).ConfigureAwait(false);
-                if (!string.IsNullOrEmpty(_cachedData?.ManipulationData))
+                if (mergedTempMods.Count == 0)
                 {
-                    await _ipcManager.Penumbra.SetManipulationDataAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, _cachedData.ManipulationData).ConfigureAwait(false);
+                    await _ipcManager.Penumbra.RemoveTemporaryModAsync(Logger, _penumbraMinionCollection, "SpheneChara_Files").ConfigureAwait(false);
+                    StoreLoadedMinionCollectionPaths(mergedTempMods);
+                    Logger.LogDebug("{tag} Minion temp mods removed for {user}: mod state is now unmodded, collection={collection}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, _penumbraMinionCollection);
+                    PublishMinionDebug("Minion temp mods removed (companion unmodded)",
+                        $"collection={_penumbraMinionCollection}");
                 }
-                StoreLoadedMinionCollectionPaths(mergedTempMods);
-                MarkMinionRelevantContentWriteIfNeeded(changedWriteKeys, mergedTempMods, tempMods);
-                Logger.LogDebug("{tag} Minion temp mods written for {user}: mergedEntries={entries} minionEntries={minionEntries} collection={collection}",
-                    SyncProgressTag, Pair.UserData.AliasOrUID, mergedTempMods.Count, tempMods.Count, _penumbraMinionCollection);
-                PublishMinionDebug("Minion temp mods written",
-                    $"mergedEntries={mergedTempMods.Count} minionEntries={tempMods.Count} collection={_penumbraMinionCollection}");
+                else
+                {
+                    await _ipcManager.Penumbra.SetTemporaryModsAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, mergedTempMods).ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(_cachedData?.ManipulationData))
+                    {
+                        await _ipcManager.Penumbra.SetManipulationDataAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, _cachedData.ManipulationData).ConfigureAwait(false);
+                    }
+                    StoreLoadedMinionCollectionPaths(mergedTempMods);
+                    MarkMinionRelevantContentWriteIfNeeded(changedWriteKeys, mergedTempMods, tempMods);
+                    Logger.LogDebug("{tag} Minion temp mods written for {user}: mergedEntries={entries} minionEntries={minionEntries} collection={collection}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, mergedTempMods.Count, tempMods.Count, _penumbraMinionCollection);
+                    PublishMinionDebug("Minion temp mods written",
+                        $"mergedEntries={mergedTempMods.Count} minionEntries={tempMods.Count} collection={_penumbraMinionCollection}");
+                }
             }
             else if (ShouldLogMinionReapplyDebug("minion-tempmods:skip-collection-rewrite"))
             {
@@ -4186,9 +4797,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         return true;
     }
 
-    private async Task<bool> ApplyMinionTempModsAsync(nint minionAddress, Dictionary<string, string> tempMods, CancellationToken token, IReadOnlyCollection<string>? validationPaths = null, string? manipulationData = null)
+    private async Task<bool> ApplyMinionTempModsAsync(nint minionAddress, Dictionary<string, string> tempMods, CancellationToken token, IReadOnlyCollection<string>? validationPaths = null, string? manipulationData = null, bool forceRewrite = false)
     {
-        if (tempMods.Count == 0)
+        // same removal contract as the collection write path: empty desired content must still
+        // run when redirects are staged, otherwise a mod removal never reaches penumbra.
+        if (tempMods.Count == 0 && _lastLoadedMinionCollectionPaths.IsEmpty)
         {
             return false;
         }
@@ -4212,7 +4825,13 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         await _minionTempModsApplyLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var stateUnchanged = !_pendingPenumbraReapply
+            // forceRewrite bypasses the hash skip: the convergence monitor only invokes a write
+            // when the staged bookkeeping already diverges from the desired state, so the hash
+            // equality of a previously latched write must not block the corrective rewrite -
+            // that latch is exactly the poisoning case when an earlier write never reached
+            // penumbra or the collection lost its content externally.
+            var stateUnchanged = !forceRewrite
+                && !_pendingPenumbraReapply
                 && minionAddress == _lastMinionTempModsAddress
                 && tempModsHash == _lastMinionTempModsHash
                 && _penumbraMinionCollection == _lastMinionTempModsCollection;
@@ -4277,17 +4896,29 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             using var minionHandler = await _gameObjectHandlerFactory.Create(ObjectKind.MinionOrMount, () => minionAddress, isWatched: false).ConfigureAwait(false);
             if (writeRequired)
             {
-                await _ipcManager.Penumbra.SetTemporaryModsAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, mergedTempMods).ConfigureAwait(false);
-                if (!string.IsNullOrEmpty(manipulationData))
+                if (mergedTempMods.Count == 0)
                 {
-                    await _ipcManager.Penumbra.SetManipulationDataAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, manipulationData).ConfigureAwait(false);
+                    await _ipcManager.Penumbra.RemoveTemporaryModAsync(Logger, _penumbraMinionCollection, "SpheneChara_Files").ConfigureAwait(false);
+                    StoreLoadedMinionCollectionPaths(mergedTempMods);
+                    Logger.LogDebug("{tag} Minion temp mods removed for {user}: mod state is now unmodded, collection={collection}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, _penumbraMinionCollection);
+                    PublishMinionDebug("Minion temp mods removed (companion unmodded)",
+                        $"collection={_penumbraMinionCollection}");
                 }
-                StoreLoadedMinionCollectionPaths(mergedTempMods);
-                MarkMinionRelevantContentWriteIfNeeded(changedWriteKeys, mergedTempMods, tempMods);
-                Logger.LogDebug("{tag} Minion temp mods written before redraw for {user}: mergedEntries={entries} minionEntries={minionEntries} collection={collection}",
-                    SyncProgressTag, Pair.UserData.AliasOrUID, mergedTempMods.Count, tempMods.Count, _penumbraMinionCollection);
-                PublishMinionDebug("Minion temp mods written before redraw",
-                    $"mergedEntries={mergedTempMods.Count} minionEntries={tempMods.Count} collection={_penumbraMinionCollection}");
+                else
+                {
+                    await _ipcManager.Penumbra.SetTemporaryModsAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, mergedTempMods).ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(manipulationData))
+                    {
+                        await _ipcManager.Penumbra.SetManipulationDataAsync(Logger, Guid.NewGuid(), _penumbraMinionCollection, manipulationData).ConfigureAwait(false);
+                    }
+                    StoreLoadedMinionCollectionPaths(mergedTempMods);
+                    MarkMinionRelevantContentWriteIfNeeded(changedWriteKeys, mergedTempMods, tempMods);
+                    Logger.LogDebug("{tag} Minion temp mods written before redraw for {user}: mergedEntries={entries} minionEntries={minionEntries} collection={collection}",
+                        SyncProgressTag, Pair.UserData.AliasOrUID, mergedTempMods.Count, tempMods.Count, _penumbraMinionCollection);
+                    PublishMinionDebug("Minion temp mods written before redraw",
+                        $"mergedEntries={mergedTempMods.Count} minionEntries={tempMods.Count} collection={_penumbraMinionCollection}");
+                }
             }
             else if (ShouldLogMinionReapplyDebug("minion-tempmods:skip-collection-rewrite"))
             {
@@ -4552,6 +5183,45 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         return hash.ToHashCode();
     }
 
+    // bone deformer tables are read exactly once per object generation: at creation. the
+    // measurement that matters is therefore not whether the file is currently held (it never
+    // is - the game releases it right after reading), but which resolution the creation-time
+    // read produced. any resolution leaving the game-path namespace proves the redirect was
+    // live at creation; a self-resolution proves the object baked vanilla deformers in.
+    private void CaptureBoneDeformerLoadEvidence(PenumbraResourceLoadMessage msg)
+    {
+        var normalizedGamePath = msg.GamePath.Replace('\\', '/').ToLowerInvariant();
+        if (!string.Equals(normalizedGamePath, BoneDeformerGamePath, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var resolvedFile = (msg.FilePath ?? string.Empty).Replace('\\', '/');
+        if (resolvedFile.Length == 0)
+        {
+            return;
+        }
+
+        var attributed = _charaHandler != null && msg.GameObject == _charaHandler.Address;
+        if (!attributed)
+        {
+            return;
+        }
+
+        if (string.Equals(resolvedFile, normalizedGamePath, StringComparison.OrdinalIgnoreCase))
+        {
+            _boneDeformerVanillaLoadUtc = DateTime.UtcNow;
+            Logger.LogDebug("{tag} Bone deformer vanilla resolution observed for {user}: {path} object={object:X}",
+                SyncProgressTag, Pair.UserData.AliasOrUID, normalizedGamePath, msg.GameObject);
+        }
+        else
+        {
+            _boneDeformerPositiveLoadUtc = DateTime.UtcNow;
+            Logger.LogDebug("{tag} Bone deformer modded resolution observed for {user}: {path} => {resolved} object={object:X}",
+                SyncProgressTag, Pair.UserData.AliasOrUID, normalizedGamePath, resolvedFile, msg.GameObject);
+        }
+    }
+
     private void CaptureScdLoadDiagnostic(PenumbraResourceLoadMessage msg)
     {
         var normalizedGamePath = msg.GamePath.Replace('\\', '/').ToLowerInvariant();
@@ -4632,6 +5302,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 && msg.GamePath.EndsWith(".scd", StringComparison.OrdinalIgnoreCase))
             {
                 CaptureScdLoadDiagnostic(msg);
+            }
+
+            if (!string.IsNullOrWhiteSpace(msg.GamePath))
+            {
+                CaptureBoneDeformerLoadEvidence(msg);
             }
 
             if (!_ipcManager.Penumbra.APIAvailable || _lastKnownMinionScdOverrides.Count == 0)

@@ -23,8 +23,17 @@ internal static class RequestAwareRedrawPolicy
         PathChangeKind kind,
         bool objectRequestedPath,
         bool lastResolutionPassThrough,
-        bool trackingHasCoverage)
+        bool trackingHasCoverage,
+        bool isRuntimeResolvedLeafType = false)
     {
+        // playback leaf types (vfx/sound/animation triggers) never justify recreation: they
+        // re-resolve at their natural trigger and the playback restart path re-arms them
+        // after genuinely required recreations.
+        if (isRuntimeResolvedLeafType)
+        {
+            return false;
+        }
+
         if (!trackingHasCoverage)
         {
             return true;

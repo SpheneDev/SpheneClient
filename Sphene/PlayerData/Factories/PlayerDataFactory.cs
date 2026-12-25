@@ -225,6 +225,8 @@ public class PlayerDataFactory
         // remove all potentially gathered paths from the transient resource manager that are resolved through static resolving
         _transientResourceManager.ClearTransientPaths(objectKind, staticGamePaths);
 
+        await ReconcileStableUnionWithLiveResolutions(playerRelatedObject, objectKind, stableUnionContextKey, staticGamePaths, ct).ConfigureAwait(false);
+
         var stableUnionMerge = _transientResourceManager.MergeStableUnion(objectKind, stableUnionContextKey, activeStaticReplacements);
         fragment.FileReplacements = new HashSet<FileReplacement>(stableUnionMerge.Replacements, FileReplacementComparer.Instance);
         _logger.LogDebug("Stable union for {kind}: key={key} active={active} union={union} new={newly} conflicts={conflicts}",
@@ -367,6 +369,83 @@ public class PlayerDataFactory
         }
 
         return result;
+    }
+
+    // Union memory replays observation-time resolutions, but mod option changes do not produce
+    // load events for lazy resources (sounds stream only while playing) and penumbra's object
+    // resource tree carries no unloaded entries - so neither static enumeration nor memory can
+    // reflect a resolution change on their own. Re-resolving the remembered game paths against
+    // the object's live collection closes the gap: changed resolutions update, pass-through
+    // resolutions (mod removed) drop the entry so removals propagate instead of replaying
+    // stale redirects forever. Statically covered paths are already fresh and skipped.
+    private async Task ReconcileStableUnionWithLiveResolutions(GameObjectHandler playerRelatedObject, ObjectKind objectKind, string stableUnionContextKey, List<string> staticGamePaths, CancellationToken ct)
+    {
+        var unionEntries = _transientResourceManager.GetStableUnionEntries(stableUnionContextKey);
+        if (unionEntries.Count == 0) return;
+
+        var staticGamePathSet = new HashSet<string>(staticGamePaths, StringComparer.OrdinalIgnoreCase);
+        var memoryOnlyGamePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in unionEntries)
+        {
+            if (!staticGamePathSet.Contains(entry.GamePath))
+            {
+                memoryOnlyGamePaths.Add(entry.GamePath);
+            }
+        }
+
+        if (memoryOnlyGamePaths.Count == 0) return;
+        if (memoryOnlyGamePaths.Count > 1024)
+        {
+            _logger.LogWarning("Skipping stable union reconciliation for {kind}: {count} memory-only paths exceed the safety bound", objectKind, memoryOnlyGamePaths.Count);
+            return;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var liveResolutions = await GetFileReplacementsFromPathsForObject(playerRelatedObject, memoryOnlyGamePaths).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+
+        var resolutionByGamePath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in liveResolutions)
+        {
+            foreach (var gamePath in kvp.Value)
+            {
+                resolutionByGamePath[gamePath] = kvp.Key;
+            }
+        }
+
+        var cacheFolder = _fileCacheManager.CacheFolder;
+        var resolutionUpdates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var passThroughGamePaths = new List<string>();
+        var missingResolution = 0;
+        foreach (var entry in unionEntries)
+        {
+            if (!memoryOnlyGamePaths.Contains(entry.GamePath)) continue;
+            if (!resolutionByGamePath.TryGetValue(entry.GamePath, out var liveResolvedPath) || liveResolvedPath.Length == 0)
+            {
+                missingResolution++;
+                continue;
+            }
+
+            var normalizedLive = liveResolvedPath.Replace('\\', '/');
+            if (string.Equals(normalizedLive, entry.GamePath, StringComparison.OrdinalIgnoreCase))
+            {
+                passThroughGamePaths.Add(entry.GamePath);
+                continue;
+            }
+
+            if (SenderResourceProvenance.IsCacheResolvedPath(normalizedLive, cacheFolder)) continue;
+            if (!string.Equals(normalizedLive, entry.ResolvedPath, StringComparison.OrdinalIgnoreCase))
+            {
+                resolutionUpdates[entry.GamePath] = normalizedLive;
+            }
+        }
+
+        var reconciled = _transientResourceManager.ReconcileStableUnionResolutions(stableUnionContextKey, resolutionUpdates, passThroughGamePaths);
+        if (reconciled > 0 || missingResolution > 0)
+        {
+            _logger.LogDebug("Stable union live reconciliation for {kind}: key={key} memory={memory} updated={updated} passthrough={passThrough} missing={missing}",
+                objectKind, stableUnionContextKey, memoryOnlyGamePaths.Count, resolutionUpdates.Count, passThroughGamePaths.Count, missingResolution);
+        }
     }
 
     private async Task<IReadOnlyDictionary<string, string[]>> GetFileReplacementsFromPathsForObject(GameObjectHandler playerRelatedObject, HashSet<string> forwardResolve)
