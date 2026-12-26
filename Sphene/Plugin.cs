@@ -143,6 +143,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             }
         }
 
+        var supportDiagnosticsRing = new SupportDiagnosticsRing();
+
         _host = new HostBuilder()
         .UseContentRoot(_pluginInterface.ConfigDirectory.FullName)
         .ConfigureLogging(lb =>
@@ -156,6 +158,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 opt.MinLevel = LogLevel.Trace;
                 opt.FileSizeLimitBytes = 50 * 1024 * 1024;
             });
+            lb.AddProvider(new SupportDiagnosticsRingProvider(supportDiagnosticsRing));
             lb.SetMinimumLevel(LogLevel.Trace);
         })
         .ConfigureServices(collection =>
@@ -726,6 +729,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<WindowMediatorSubscriberBase, EventViewerUI>();
             collection.AddScoped<CharaDataHubUi>();
             collection.AddScoped<ISupportReportSubmitter, SupportReportService>();
+            collection.AddSingleton(supportDiagnosticsRing);
             collection.AddScoped<StatusDebugUi>();
 #if SPHENE_DEV_BRIDGE
             collection.AddScoped<Development.DevBridge.AdminDashboardUi>();

@@ -24,7 +24,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
     public const int FormatVersion = 1;
     private const int MaxDebugEvents = 1000;
     private const int MaxDebugJsonBytes = 512 * 1024;
-    private const int MaxTraceTailBytesPerFile = 192 * 1024;
+    private const int MaxTraceTailBytesPerFile = 96 * 1024;
     private static readonly TimeSpan ManualTraceLookback = TimeSpan.FromMinutes(60);
     private const int MaxCrashLogBytes = 512 * 1024;
     private const int MaxCrashTraceFiles = 2;
@@ -35,6 +35,8 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
     private const int MaxCompressedBytes = 768 * 1024;
     private const int MaxUserNoteLength = 1000;
     private const int MaxExactIdentityReplacements = 350;
+    private const int DiagnosticsByteBudgetManual = 768 * 1024;
+    private const int DiagnosticsByteBudgetCrash = 256 * 1024;
 
     private readonly ILogger<SupportReportService> _logger;
     private readonly ApiController _apiController;
@@ -43,6 +45,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
     private readonly ServerConfigService _serverConfigService;
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly StatusDebugUi _statusDebugUi;
+    private readonly SupportDiagnosticsRing _diagnosticsRing;
 
     public SupportReportService(
         ILogger<SupportReportService> logger,
@@ -51,7 +54,8 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
         SpheneConfigService configService,
         ServerConfigService serverConfigService,
         IDalamudPluginInterface pluginInterface,
-        StatusDebugUi statusDebugUi)
+        StatusDebugUi statusDebugUi,
+        SupportDiagnosticsRing diagnosticsRing)
     {
         _logger = logger;
         _apiController = apiController;
@@ -60,6 +64,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
         _serverConfigService = serverConfigService;
         _pluginInterface = pluginInterface;
         _statusDebugUi = statusDebugUi;
+        _diagnosticsRing = diagnosticsRing;
     }
 
     public async Task<SupportReportSubmitResultDto> SubmitAsync(string? userNote, CrashArtifactInfo? crashArtifact = null, CancellationToken cancellationToken = default)
@@ -140,6 +145,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
             : BuildCrashPayload(crashArtifact, sanitizer, cancellationToken);
         var note = string.IsNullOrWhiteSpace(userNote) ? null : sanitizer(userNote.Trim());
         if (note?.Length > MaxUserNoteLength) note = note[..MaxUserNoteLength];
+        var diagnosticLog = BuildDiagnosticLogPayload(crashArtifact != null, sanitizer);
 
         var payload = new
         {
@@ -161,6 +167,9 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
                 DebugMinimumLevel = "Debug",
                 ApplyDetailsIncluded = true,
                 IndependentOfInteractiveLogFilters = true,
+                DiagnosticsRingIncluded = true,
+                DiagnosticsRingRetentionMinutes = 60,
+                DiagnosticsRingIndependentOfUserLogLevel = true,
                 TraceTailFiles = traceFiles.Count,
                 MaxTraceTailBytesPerFile,
                 ManualTraceWindowMinutes = crashArtifact == null ? (int)ManualTraceLookback.TotalMinutes : 0,
@@ -184,9 +193,62 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
             UserNote = note,
             Crash = crashPayload,
             DebugEvents = debugEvents,
+            DiagnosticLog = diagnosticLog,
             TraceLogTails = traceFiles,
         };
         return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>Curated diagnostics stream from the support ring: time-bounded, noise-filtered,
+    /// rate-limited and independent of the user log level. Entries are trimmed oldest-first
+    /// against a byte budget so crash reports keep room for their own artifacts; the trimming
+    /// is transparent in the metadata.</summary>
+    private object BuildDiagnosticLogPayload(bool isCrashReport, Func<string, string> sanitizer)
+    {
+        try
+        {
+            var entries = _diagnosticsRing.Snapshot();
+            var stats = _diagnosticsRing.Stats();
+            var byteBudget = isCrashReport ? DiagnosticsByteBudgetCrash : DiagnosticsByteBudgetManual;
+
+            var included = SupportDiagnosticsBudgetTrim.TrimToBudget(entries, byteBudget);
+
+            var rows = included.Select(e => new
+            {
+                ts = e.TimestampUtc,
+                lv = e.Level,
+                cat = e.Category,
+                sig = e.Signature,
+                msg = sanitizer(e.Message),
+                exc = e.Exception == null ? null : sanitizer(e.Exception),
+            }).ToList();
+
+            return new
+            {
+                CoverageStartUtc = included.Count > 0 ? included[0].TimestampUtc : stats.OldestUtc,
+                CoverageEndUtc = included.Count > 0 ? included[^1].TimestampUtc : stats.NewestUtc,
+                EntriesIncluded = included.Count,
+                EntriesInRing = entries.Count,
+                EntriesTrimmedForBudget = entries.Count - included.Count,
+                ByteBudget = byteBudget,
+                TotalReceived = _diagnosticsRing.TotalReceived,
+                DroppedNoise = _diagnosticsRing.TotalDroppedNoise,
+                DroppedRateLimit = _diagnosticsRing.TotalDroppedRateLimit,
+                DroppedTrace = _diagnosticsRing.TotalDroppedTrace,
+                RetentionMinutes = 60,
+                Entries = rows,
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Support report diagnostics-ring capture failed");
+            return new
+            {
+                captureError = "diagnostics-ring-unavailable",
+                errorType = ex.GetType().Name,
+                Entries = Array.Empty<object>(),
+            };
+        }
     }
 
 

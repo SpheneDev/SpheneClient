@@ -2022,12 +2022,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             if (isCrashReport)
             {
                 SpheneUI.Text.Wrapped("• The detected Dalamud crash log. Very large crash logs are bounded with the middle omitted; the memory dump (.dmp) is never uploaded.");
-                SpheneUI.Text.Wrapped("• Sphene trace entries from the 10 minutes before the crash through shortly after it, plus Status Debug events and non-secret client diagnostic settings.");
+                SpheneUI.Text.Wrapped("• Sphene trace entries from the 10 minutes before the crash through shortly after it, plus Status Debug events, a curated noise-filtered stream of Sphene diagnostic entries at debug depth, and non-secret client diagnostic settings.");
                 SpheneUI.Text.Wrapped("• Your optional short description below. Chat content, profile media, secret keys, tokens and mod files are not included.");
             }
             else
             {
                 SpheneUI.Text.Wrapped("• Status Debug events at Debug level and above, with details and APPLY details included even if those display filters are off.");
+                SpheneUI.Text.Wrapped("• A curated, noise-filtered stream of Sphene diagnostic entries at debug depth covering at most the last 60 minutes before sending, captured even when your visible log level is set higher.");
                 SpheneUI.Text.Wrapped("• Sphene trace entries from the current session covering at most the last 60 minutes before sending, plus client version, server shard, connection state and non-secret diagnostic settings. Previous sessions are never included in manual reports.");
                 SpheneUI.Text.Wrapped("• Your optional note below. Chat content, profile media, secret keys, tokens and mod files are not included.");
             }

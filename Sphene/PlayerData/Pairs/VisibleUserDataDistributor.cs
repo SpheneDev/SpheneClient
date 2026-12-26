@@ -63,7 +63,8 @@ public class VisibleUserDataDistributor : DisposableMediatorSubscriberBase
         Mediator.Subscribe<DelayedFrameworkUpdateMessage>(this, (_) => FrameworkOnUpdate());
         Mediator.Subscribe<CharacterDataCreatedMessage>(this, (msg) =>
         {
-            var previousHash = _lastCreatedData?.DataHash?.Value;
+            var previousData = _lastCreatedData;
+            var previousHash = previousData?.DataHash?.Value;
             var newHash = msg.CharacterData.DataHash?.Value;
             _lastCreatedData = msg.CharacterData;
             Logger.LogDebug("{tag} Data created: previousHash={oldHash} newHash={newHash}", SyncProgressTag, previousHash ?? "null", newHash ?? "null");
@@ -75,6 +76,7 @@ public class VisibleUserDataDistributor : DisposableMediatorSubscriberBase
                 EnsureServerWarmUpload();
                 Logger.LogDebug("{tag} Data change detected: oldHash={oldHash} newHash={newHash} queuedUsers={count}",
                     SyncProgressTag, previousHash ?? "null", newHash ?? "null", _usersToPushDataTo.Count);
+                LogDataChangeDomains(previousData, msg.CharacterData);
                 PushToAllVisibleUsers(forced: true);
             }
             else
@@ -119,6 +121,95 @@ public class VisibleUserDataDistributor : DisposableMediatorSubscriberBase
     {
         var seconds = _configService.Current.DutyCombatOutgoingSyncBatchSeconds;
         return Math.Clamp(seconds, 1, 60);
+    }
+
+    /// <summary>Logs which data domains actually changed across a master-hash transition.
+    /// Diagnostics-only: the master hash stays the single versioning authority, but flap or
+    /// churn investigations need to know which domain oscillates without log archaeology.</summary>
+    private void LogDataChangeDomains(CharacterData? previous, CharacterData current)
+    {
+        try
+        {
+            if (previous == null)
+            {
+                Logger.LogDebug("{tag} Data change domains: initial capture files={fileCount}",
+                    SyncProgressTag, CountFileReplacements(current));
+                return;
+            }
+
+            var changed = new List<string>(8);
+            var unchanged = new List<string>(8);
+
+            var manipChanged = !string.Equals(previous.ManipulationData, current.ManipulationData, StringComparison.Ordinal);
+            var filesChanged = !string.Equals(previous.PenumbraHash.Value, current.PenumbraHash.Value, StringComparison.Ordinal);
+            if (filesChanged && manipChanged)
+            {
+                filesChanged = !FileReplacementsEqual(previous, current);
+            }
+            var oldFileCount = CountFileReplacements(previous);
+            var newFileCount = CountFileReplacements(current);
+            (filesChanged ? changed : unchanged).Add(oldFileCount != newFileCount
+                ? $"files({oldFileCount}->{newFileCount})"
+                : "files");
+            (manipChanged ? changed : unchanged).Add("manips");
+
+            (!string.Equals(previous.GlamourerHash.Value, current.GlamourerHash.Value, StringComparison.Ordinal) ? changed : unchanged).Add("glamourer");
+            (!CustomizeEqual(previous, current) ? changed : unchanged).Add("customize");
+            (!string.Equals(previous.HeelsData, current.HeelsData, StringComparison.Ordinal) ? changed : unchanged).Add("heels");
+            (!string.Equals(previous.MoodlesData, current.MoodlesData, StringComparison.Ordinal) ? changed : unchanged).Add("moodles");
+            (!string.Equals(previous.HonorificData, current.HonorificData, StringComparison.Ordinal) ? changed : unchanged).Add("honorific");
+            (!string.Equals(previous.PetNamesData, current.PetNamesData, StringComparison.Ordinal) ? changed : unchanged).Add("petnames");
+            (previous.HasBypassEmote != current.HasBypassEmote ? changed : unchanged).Add("bypass");
+            (previous.MinionOrMountTypeId != current.MinionOrMountTypeId ? changed : unchanged).Add("miniontype");
+
+            Logger.LogDebug("{tag} Data change domains: changed=[{changed}] unchanged=[{unchanged}]",
+                SyncProgressTag, string.Join(',', changed), string.Join(',', unchanged));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "{tag} Data change domain diagnostics failed", SyncProgressTag);
+        }
+    }
+
+    private static int CountFileReplacements(CharacterData data)
+    {
+        var count = 0;
+        foreach (var kind in data.FileReplacements.Values)
+        {
+            count += kind.Count;
+        }
+        return count;
+    }
+
+    private static bool FileReplacementsEqual(CharacterData previous, CharacterData current)
+    {
+        if (previous.FileReplacements.Count != current.FileReplacements.Count) return false;
+        foreach (var (kind, replacements) in current.FileReplacements)
+        {
+            if (!previous.FileReplacements.TryGetValue(kind, out var previousReplacements)) return false;
+            if (previousReplacements.Count != replacements.Count) return false;
+            var previousSet = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in previousReplacements)
+            {
+                previousSet.Add(string.Join('|', entry.GamePaths) + "=>" + entry.Hash);
+            }
+            foreach (var entry in replacements)
+            {
+                if (!previousSet.Contains(string.Join('|', entry.GamePaths) + "=>" + entry.Hash)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool CustomizeEqual(CharacterData previous, CharacterData current)
+    {
+        if (previous.CustomizePlusData.Count != current.CustomizePlusData.Count) return false;
+        foreach (var (kind, scale) in current.CustomizePlusData)
+        {
+            if (!previous.CustomizePlusData.TryGetValue(kind, out var previousScale)) return false;
+            if (!string.Equals(previousScale, scale, StringComparison.Ordinal)) return false;
+        }
+        return true;
     }
 
     private void EnsureServerWarmUpload()
