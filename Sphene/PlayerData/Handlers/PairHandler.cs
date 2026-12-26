@@ -3640,7 +3640,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         var desired = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in _lastKnownMinionFileOverrides)
         {
-            if (File.Exists(item.Value))
+            if (IsEnforceableOverrideValue(item.Value))
             {
                 desired[item.Key] = item.Value;
             }
@@ -4183,7 +4183,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         // merge it in: it is the authoritative cross-object-kind sound/vfx state for this pair.
         foreach (var registered in _lastKnownMinionFileOverrides)
         {
-            if (!tempMods.ContainsKey(registered.Key) && File.Exists(registered.Value))
+            if (!tempMods.ContainsKey(registered.Key) && IsEnforceableOverrideValue(registered.Value))
             {
                 tempMods[registered.Key] = registered.Value;
             }
@@ -4305,7 +4305,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         var coveredSoundPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in _lastKnownMinionScdOverrides)
         {
-            if (!File.Exists(item.Value)) continue;
+            if (!IsEnforceableOverrideValue(item.Value)) continue;
             var normalized = NormalizeCollectionGamePath(item.Key);
             coveredSoundPaths.Add(normalized);
             _soundRepairOverrides[normalized] = item.Value;
@@ -4313,7 +4313,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         foreach (var item in tempMods)
         {
-            if (!item.Key.EndsWith(".scd", StringComparison.OrdinalIgnoreCase) || !File.Exists(item.Value)) continue;
+            if (!item.Key.EndsWith(".scd", StringComparison.OrdinalIgnoreCase) || !IsEnforceableOverrideValue(item.Value)) continue;
             var normalized = NormalizeCollectionGamePath(item.Key);
             coveredSoundPaths.Add(normalized);
             _soundRepairOverrides[normalized] = item.Value;
@@ -4355,7 +4355,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         var soundMods = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in _soundRepairOverrides)
         {
-            if (File.Exists(item.Value))
+            if (IsEnforceableOverrideValue(item.Value))
             {
                 soundMods[item.Key] = item.Value;
             }
@@ -4553,6 +4553,13 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
         _lastLoadedMinionCollectionPathsCollection = _penumbraMinionCollection;
     }
+
+    // file-swap overrides resolve to game paths (chara/...), not physical files - they are
+    // enforceable by construction. only local filesystem resolutions can dangle and therefore
+    // gate on File.Exists; applying that check to game paths evicts every file swap and makes
+    // the convergence rewrite fight the apply path in an endless redraw oscillation.
+    private static bool IsEnforceableOverrideValue(string? value)
+        => !Data.SenderResourceProvenance.OverrideTargetNeedsFileExistence(value) || File.Exists(value);
 
     private bool LoadedMinionCollectionMatches(Dictionary<string, string> desiredPaths)
     {
@@ -5492,7 +5499,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private async Task<bool> TryApplySoundRepairToGameObjectCollectionAsync(nint address, string gamePath)
     {
-        if (address == nint.Zero || !_lastKnownMinionScdOverrides.TryGetValue(gamePath, out var cachedSoundPath) || !File.Exists(cachedSoundPath))
+        if (address == nint.Zero || !_lastKnownMinionScdOverrides.TryGetValue(gamePath, out var cachedSoundPath) || !IsEnforceableOverrideValue(cachedSoundPath))
         {
             return false;
         }
@@ -5524,7 +5531,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         var soundMods = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in _soundRepairOverrides)
         {
-            if (File.Exists(item.Value))
+            if (IsEnforceableOverrideValue(item.Value))
             {
                 soundMods[item.Key] = item.Value;
             }

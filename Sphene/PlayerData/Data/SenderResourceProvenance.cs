@@ -17,6 +17,16 @@ internal static class SenderResourceProvenance
         return TryGetMonsterModelId(gamePath, out _);
     }
 
+    // override targets come in exactly two shapes: local filesystem resolutions (cache files),
+    // which dangle when the file vanishes and therefore need an existence check, and file-swap
+    // game-path redirects (chara/...), which never exist on disk by construction. filtering the
+    // second shape through File.Exists always evicts them - the minion convergence oscillation
+    // of Session-008 was exactly that eviction fighting the apply path every four seconds.
+    public static bool OverrideTargetNeedsFileExistence(string? resolvedTarget)
+    {
+        return IsLocalPath(resolvedTarget);
+    }
+
     public static bool IsForeignMonsterModelGamePath(string? gamePath, ushort expectedModelId)
     {
         if (expectedModelId == 0 || !TryGetMonsterModelId(gamePath, out var pathModelId)) return false;

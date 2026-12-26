@@ -21,6 +21,7 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
     private readonly StableResourceUnionStore _stableResourceUnion = new();
     private readonly ConcurrentDictionary<ObjectKind, string> _stableUnionContexts = new();
     private readonly ConcurrentDictionary<ObjectKind, ushort> _stableUnionMonsterModelIds = new();
+    private readonly CompanionModelAttributionBuffer _companionModelAttribution = new();
     private readonly string[] _handledFileTypes = ["tmb", "pap", "avfx", "atex", "sklb", "eid", "phyb", "scd", "skp", "shpk"];
     private readonly string[] _handledRecordingFileTypes = ["tex", "mdl", "mtrl"];
     private readonly HashSet<GameObjectHandler> _playerRelatedPointers = [];
@@ -412,6 +413,61 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             _stableUnionContexts.TryRemove((ObjectKind)kind, out _);
             _stableUnionMonsterModelIds.TryRemove((ObjectKind)kind, out _);
         }
+
+        RefreshCompanionModelAttribution();
+    }
+
+    // the stable union's expected companion model is only re-established during data builds,
+    // which lag a type switch by seconds while the new model's resources stream in immediately.
+    // reading the type identity here keeps the attribution expectation within a frame of the
+    // truth, and re-evaluates deferred mismatches against it: matches enter the capture pipeline
+    // late instead of never, non-matches expire as the genuinely foreign residue they are.
+    // deferred releases skip the stable union observe on purpose: the union context is keyed by
+    // type and may still belong to the previous type at this point, while the build-time observe
+    // picks the same paths up from the transient capture with correct context attribution.
+    private void RefreshCompanionModelAttribution()
+    {
+        if (!_cachedFrameAddresses.Any(kvp => kvp.Value == ObjectKind.MinionOrMount))
+        {
+            return;
+        }
+
+        // a failure here must never propagate into the framework update chain; the next tick retries.
+        try
+        {
+            var playerPtr = _dalamudUtil.GetPlayerPtr();
+            if (playerPtr != IntPtr.Zero)
+            {
+                var identity = _dalamudUtil.GetMinionMountTypeIdentity(playerPtr);
+                _stableUnionMonsterModelIds.TryGetValue(ObjectKind.MinionOrMount, out var previous);
+                if (identity is { ModelId: not 0 } typedIdentity && previous != typedIdentity.ModelId)
+                {
+                    _stableUnionMonsterModelIds[ObjectKind.MinionOrMount] = typedIdentity.ModelId;
+                    Logger.LogDebug("Companion model expectation refreshed: {previous} -> {model} (type {typeId}, mount={isMount}, deferred={deferred})",
+                        previous, typedIdentity.ModelId, typedIdentity.TypeId, typedIdentity.IsMount, _companionModelAttribution.Count);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogTrace(ex, "Companion model identity refresh failed this frame");
+        }
+
+        if (_companionModelAttribution.Count == 0) return;
+        _stableUnionMonsterModelIds.TryGetValue(ObjectKind.MinionOrMount, out var currentExpectation);
+        var released = _companionModelAttribution.Reevaluate(currentExpectation, DateTime.UtcNow, out var expiredCount);
+        var handledTypes = _handledRecordingFileTypes.Concat(_handledFileTypes).ToArray();
+        foreach (var entry in released)
+        {
+            if (!handledTypes.Any(type => entry.GamePath.EndsWith(type, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            Logger.LogDebug("Releasing deferred companion resource after model match: {gamePath} => {filePath}", entry.GamePath, entry.ResolvedPath);
+            CaptureTransientObservation(ObjectKind.MinionOrMount, entry.GameObjectAddress, entry.GamePath, entry.ResolvedPath);
+        }
+        if (expiredCount > 0)
+        {
+            Logger.LogDebug("Expired {count} deferred companion resources as genuinely foreign", expiredCount);
+        }
     }
 
     internal DateTime LastPenumbraModSettingChangeUtc { get; private set; } = DateTime.MinValue;
@@ -491,12 +547,19 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             return;
         }
 
+        // a mismatch against the expected model is not proof of foreign provenance: during a type
+        // switch the stable identity lags behind the object while the new model's resources already
+        // stream in, and lazy one-shot loads (avfx/scd) never re-request once dropped. deferring
+        // re-evaluates them against the eagerly refreshed identity instead of deciding on stale data.
         if (objectKind == ObjectKind.MinionOrMount
             && _stableUnionMonsterModelIds.TryGetValue(objectKind, out var expectedMonsterModelId)
             && SenderResourceProvenance.IsForeignMonsterModelGamePath(replacedGamePath, expectedMonsterModelId))
         {
-            Logger.LogDebug("Ignoring foreign-model companion resource for model {expectedModel}: {gamePath} => {filePath}",
-                expectedMonsterModelId, replacedGamePath, filePath);
+            if (_companionModelAttribution.Defer(replacedGamePath, filePath, gameObjectAddress, DateTime.UtcNow))
+            {
+                Logger.LogDebug("Deferring model-mismatched companion resource for expected model {expectedModel}: {gamePath} => {filePath}",
+                    expectedMonsterModelId, replacedGamePath, filePath);
+            }
             return;
         }
 
@@ -540,6 +603,11 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
 
         // ^ all of the code above is just to sanitize the data
 
+        CaptureTransientObservation(objectKind, gameObjectAddress, replacedGamePath, filePath);
+    }
+
+    private void CaptureTransientObservation(ObjectKind objectKind, nint gameObjectAddress, string replacedGamePath, string filePath)
+    {
         if (!TransientResources.TryGetValue(objectKind, out HashSet<string>? transientResources))
         {
             transientResources = new(StringComparer.OrdinalIgnoreCase);
@@ -550,7 +618,7 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         bool alreadyTransient = false;
 
         bool transientContains = transientResources.Contains(replacedGamePath);
-        bool semiTransientContains = SemiTransientResources.SelectMany(k => k.Value).Any(f => string.Equals(f, gamePath, StringComparison.OrdinalIgnoreCase));
+        bool semiTransientContains = SemiTransientResources.SelectMany(k => k.Value).Any(f => string.Equals(f, replacedGamePath, StringComparison.OrdinalIgnoreCase));
         if (transientContains || semiTransientContains)
         {
             alreadyTransient = true;
