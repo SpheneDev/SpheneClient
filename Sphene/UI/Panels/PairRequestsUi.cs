@@ -16,16 +16,19 @@ public sealed class PairRequestsUi : WindowMediatorSubscriberBase
 {
     private readonly PairManager _pairManager;
     private readonly ApiController _apiController;
+    private readonly SpheneProfileManager _spheneProfileManager;
 
     public PairRequestsUi(ILogger<PairRequestsUi> logger,
         SpheneMediator mediator,
         PerformanceCollectorService performanceCollectorService,
         PairManager pairManager,
-        ApiController apiController)
+        ApiController apiController,
+        SpheneProfileManager spheneProfileManager)
         : base(logger, mediator, "Pair Requests###SphenePairRequests", performanceCollectorService)
     {
         _pairManager = pairManager;
         _apiController = apiController;
+        _spheneProfileManager = spheneProfileManager;
         Size = new Vector2(400, 320);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints
@@ -48,7 +51,7 @@ public sealed class PairRequestsUi : WindowMediatorSubscriberBase
     {
         SpheneUI.Layout.PageHeader("Pair Requests", "pairrequests", () =>
         {
-            SpheneUI.Text.MutedWrapped("Incoming and outgoing pair requests - accept or decline inline.", ImGui.GetCursorPosX() + 320f * SpheneUI.Scale);
+            SpheneUI.Text.MutedWrapped("Incoming and outgoing pair requests - accept or decline inline.");
         });
 
         if (!PairRequestsSection.HasPendingRequests(_pairManager))
@@ -62,7 +65,7 @@ public sealed class PairRequestsUi : WindowMediatorSubscriberBase
 
         if (SpheneUI.Layout.BeginFillToBottomScrollArea("##PairRequestsList", border: true))
         {
-            PairRequestsSection.Draw(_pairManager, _apiController, Mediator);
+            PairRequestsSection.Draw(_pairManager, _apiController, Mediator, _spheneProfileManager);
         }
         SpheneUI.Layout.EndScrollArea();
     }

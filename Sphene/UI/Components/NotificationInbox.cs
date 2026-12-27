@@ -95,7 +95,7 @@ internal static class NotificationInbox
         }
         var scale = SpheneUI.Scale;
         var height = Math.Min(Math.Min(320f * scale, ImGui.GetIO().DisplaySize.Y * 0.55f),
-            (visibleItems * 84f + visibleRequests * 44f
+            (visibleItems * 84f + visibleRequests * 52f
                 + (visibleRequests > 0 ? 40f : 12f)) * scale);
         if (SpheneUI.Layout.BeginScrollArea(flyout + "-rows", new Vector2(0f, height)))
         {
@@ -105,9 +105,7 @@ internal static class NotificationInbox
                 foreach (var pair in requests)
                 {
                     ImGui.PushID(pair.UserData.UID);
-                    DrawSourceAvatar(profiles, pair.UserData, ImGui.GetFrameHeight(), FontAwesomeIcon.User);
-                    ImGui.SameLine();
-                    PairRequestsSection.DrawRequestRow(pair, pairManager, apiController, mediator);
+                    PairRequestsSection.DrawRequestRow(pair, pairManager, apiController, mediator, profiles);
                     ImGui.PopID();
                 }
                 if (visibleItems > 0) SpheneUI.Layout.Separator();
