@@ -3394,28 +3394,33 @@ internal static partial class SyncshellCommunityView
         dl.AddRect(tileMin, tileMax, SpheneUI.ColorUtils.ToU32(
             SpheneUI.ColorUtils.WithAlpha(accent, 0.5f)), 8f * scale);
         var dayStr = local.Day.ToString("00");
+        var monStr = local.ToString("MMM").ToUpperInvariant();
+        var monW = ImGui.CalcTextSize(monStr).X;
+        var monH = ImGui.GetTextLineHeight();
+        var tileH = tileMax.Y - tileMin.Y;
+        var stackGap = 2f * scale;
+        var dayU32 = SpheneUI.ColorUtils.ToU32(accent);
+        var monU32 = SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.LerpColor(accent, Vector4.One, 0.3f));
+        float dayBottom;
         if (SpheneUI.UidFont is { } dayFont)
         {
             using (dayFont.Push())
             {
                 var ds = ImGui.CalcTextSize(dayStr);
-                dl.AddText(new Vector2(tileMin.X + (dateW - ds.X) * 0.5f,
-                    tileMin.Y + (tileMax.Y - tileMin.Y) * 0.5f - ds.Y - 2f * scale),
-                    SpheneUI.ColorUtils.ToU32(accent), dayStr);
+                var top = tileMin.Y + MathF.Max(2f * scale, (tileH - ds.Y - stackGap - monH) * 0.5f);
+                dl.AddText(new Vector2(tileMin.X + (dateW - ds.X) * 0.5f, top), dayU32, dayStr);
+                dayBottom = top + ds.Y;
             }
         }
         else
         {
             var ds = ImGui.CalcTextSize(dayStr);
-            dl.AddText(new Vector2(tileMin.X + (dateW - ds.X) * 0.5f,
-                tileMin.Y + (tileMax.Y - tileMin.Y) * 0.5f - ds.Y - 2f * scale),
-                SpheneUI.ColorUtils.ToU32(accent), dayStr);
+            var top = tileMin.Y + MathF.Max(2f * scale, (tileH - ds.Y - stackGap - monH) * 0.5f);
+            dl.AddText(new Vector2(tileMin.X + (dateW - ds.X) * 0.5f, top), dayU32, dayStr);
+            dayBottom = top + ds.Y;
         }
-        var monStr = local.ToString("MMM").ToUpperInvariant();
-        var monW = ImGui.CalcTextSize(monStr).X;
         dl.AddText(new Vector2(tileMin.X + (dateW - monW) * 0.5f,
-            tileMax.Y - ImGui.GetTextLineHeight() - 8f * scale),
-            SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.LerpColor(accent, Vector4.One, 0.3f)), monStr);
+            MathF.Min(dayBottom + stackGap, tileMax.Y - monH - 2f * scale)), monU32, monStr);
 
         var tx = tileMax.X + pad;
         var ty = tileMin.Y;
