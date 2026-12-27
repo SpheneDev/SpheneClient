@@ -12,6 +12,7 @@ namespace Sphene.UI.Components;
 public abstract class DrawFolderBase : IDrawFolder
 {
     public IImmutableList<DrawUserPair> DrawPairs { get; init; }
+    internal string FolderId => _id;
     protected readonly string _id;
     protected readonly IImmutableList<Pair> _allPairs;
     protected readonly TagHandler _tagHandler;

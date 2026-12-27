@@ -73,13 +73,17 @@ public sealed class SpheneMediator : IHostedService
 
                 await Task.Delay(100, _loopCts.Token).ConfigureAwait(false);
 
-                HashSet<MessageBase> processedMessages = [];
+                var drainCoalescer = new MediatorDrainCoalescer();
                 while (_messageQueue.TryDequeue(out var message))
                 {
-                    if (processedMessages.Contains(message)) { continue; }
-                    processedMessages.Add(message);
+                    if (!drainCoalescer.ShouldExecuteImmediately(message)) continue;
 
                     ExecuteMessage(message);
+                }
+
+                foreach (var deferred in drainCoalescer.DrainEndMessages)
+                {
+                    ExecuteMessage(deferred);
                 }
             }
         });

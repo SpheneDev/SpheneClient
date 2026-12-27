@@ -51,6 +51,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _pendingOfflineCharacterDataPurge = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, OnlineUserIdentDto> _pendingOnlineDtos = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, OnlineUserCharaDataDto> _pendingCharaDataDtos = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, MutualVisibilityDto> _pendingMutualVisibilityDtos = new(StringComparer.Ordinal);
     private readonly TimeSpan _offlineGraceWindow = TimeSpan.FromSeconds(10);
     private readonly TimeSpan _offlineCharacterDataPurgeWindow = TimeSpan.FromMinutes(1);
     private const int MaxPairCharacterCacheEntries = 200;
@@ -516,6 +517,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         _pairListSyncGate.OnPairsCleared();
         _pendingOnlineDtos.Clear();
         _pendingCharaDataDtos.Clear();
+        _pendingMutualVisibilityDtos.Clear();
         _individualPairRequestLock.Enter();
         try
         {
@@ -828,6 +830,16 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
                 other = dto.UserA;
             else
                 return;
+
+            if (other != null && !_allClientPairs.ContainsKey(other))
+            {
+                // Connect/zone-switch race: visibility state regularly arrives before the pair
+                // list pull creates the entry. Dropping it strands the pair invisible until the
+                // next state change - defer exactly like online/chara-data events instead.
+                _pendingMutualVisibilityDtos[other.UID] = dto;
+                Logger.LogDebug("{tag} Mutual visibility deferred: pair missing user={user} state={state}", SyncProgressTag, other.AliasOrUID, dto.IsMutuallyVisible);
+                return;
+            }
 
             if (other != null && _allClientPairs.TryGetValue(other, out var pair))
             {
@@ -1787,6 +1799,15 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         {
             Logger.LogDebug("{tag} Online replay: user={user}", SyncProgressTag, pendingOnlineDto.User.AliasOrUID);
             MarkPairOnline(pendingOnlineDto, sendNotif: false);
+        }
+
+        if (_pendingMutualVisibilityDtos.TryRemove(uid, out var pendingVisibilityDto))
+        {
+            Logger.LogDebug("{tag} Mutual visibility replay: user={user} state={state}", SyncProgressTag, uid, pendingVisibilityDto.IsMutuallyVisible);
+            if (!_localVisibilityGateActive)
+            {
+                pair.SetMutualVisibility(pendingVisibilityDto.IsMutuallyVisible);
+            }
         }
 
         if (_pendingCharaDataDtos.TryRemove(uid, out var pendingCharaDataDto))

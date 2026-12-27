@@ -135,8 +135,15 @@ public record ProfilePopoutToggle(Pair? Pair) : SameThreadMessage;
 public record ProfilePopoutPreload(Pair? Pair) : SameThreadMessage;
 public record CompactUiChange(Vector2 Size, Vector2 Position) : SameThreadMessage;
 public record RemoveWindowMessage(WindowMediatorSubscriberBase Window) : MessageBase;
-public record RefreshUiMessage : MessageBase;
-public record StructuralRefreshUiMessage : MessageBase;
+public record RefreshUiMessage : MessageBase
+{
+    public override bool DeferExecutionToDrainEnd => true;
+}
+
+public record StructuralRefreshUiMessage : MessageBase
+{
+    public override bool DeferExecutionToDrainEnd => true;
+}
 public record OpenBanUserPopupMessage(Pair PairToBan, GroupFullInfoDto GroupFullInfoDto) : MessageBase;
 public record OpenCensusPopupMessage() : MessageBase;
 public record OpenTextureConversionMessage : MessageBase;

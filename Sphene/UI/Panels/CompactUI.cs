@@ -64,6 +64,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     private readonly SpheneProfileManager _spheneProfileManager;
     private bool _titleBarPressed;
     private List<IDrawFolder> _drawFolders = new();
+    private DateTimeOffset _folderValidationRefreshCooldownUntil = DateTimeOffset.MinValue;
     private Pair? _lastAddedUser;
     private string _lastAddedUserComment = string.Empty;
     private Vector2 _lastPosition = Vector2.One;
@@ -1824,6 +1825,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 {
                     item.Draw();
                 }
+                ValidateFolderAssignments();
             }
             finally
             {
@@ -3439,6 +3441,55 @@ public class CompactUi : WindowMediatorSubscriberBase
         
         // Create new draw folders
         _drawFolders = GetDrawFolders().ToList();
+        LogVisibilityAssignments();
+    }
+
+    /// <summary>Safety net against baked-folder staleness: membership is frozen at rebuild time
+    /// while pair state keeps evolving, so any missed structural event strands a pair in the wrong
+    /// section indefinitely. The untagged-online folder can never legitimately contain a mutually
+    /// visible pair when visible users are separated - spotting one here proves a missed rebuild,
+    /// so we re-request exactly one (debounced) instead of letting the divergence persist.</summary>
+    private void ValidateFolderAssignments()
+    {
+        if (!_configService.Current.ShowVisibleUsersSeparately) return;
+        if (DateTimeOffset.UtcNow < _folderValidationRefreshCooldownUntil) return;
+        foreach (var folder in _drawFolders.OfType<DrawFolderTag>())
+        {
+            if (!string.Equals(folder.FolderId, TagHandler.CustomOnlineTag, StringComparison.Ordinal)
+                && !string.Equals(folder.FolderId, TagHandler.CustomAllTag, StringComparison.Ordinal)) continue;
+            var stranded = folder.DrawPairs.Any(dp => dp.Pair.IsMutuallyVisible && !dp.Pair.IsEffectivelyOffline);
+            if (!stranded) continue;
+            _folderValidationRefreshCooldownUntil = DateTimeOffset.UtcNow.AddSeconds(10);
+            _logger.LogDebug("Folder consistency validation: mutually visible pair stranded in {folder} - requesting structural refresh", folder.FolderId);
+            Mediator.Publish(new StructuralRefreshUiMessage());
+            return;
+        }
+    }
+
+    /// <summary>Diagnostics-only dump of where mutually-visible pairs landed after a structural
+    /// rebuild. Folder membership is baked at rebuild time while row indicators read live state,
+    /// so any missed refresh leaves a persistent divergence that is otherwise invisible in
+    /// retrospect - these lines make support reports self-diagnosing for this class of bug.</summary>
+    private void LogVisibilityAssignments()
+    {
+        try
+        {
+            if (!_configService.Current.ShowVisibleUsersSeparately) return;
+            var visibleFolder = _drawFolders.OfType<DrawFolderTag>()
+                .FirstOrDefault(f => string.Equals(f.FolderId, TagHandler.CustomVisibleTag, StringComparison.Ordinal));
+            if (visibleFolder == null) return;
+            foreach (var pair in _presentation.PairsWithGroups.Keys)
+            {
+                if (!pair.IsMutuallyVisible || pair.IsEffectivelyOffline) continue;
+                var inVisible = visibleFolder.DrawPairs.Any(dp => ReferenceEquals(dp.Pair, pair) || dp.Pair == pair);
+                _logger.LogDebug("Folder assignment after rebuild: user={user} mutuallyVisible=true inVisibleFolder={inVisible} paired={paired} direct={direct}",
+                    pair.UserData.AliasOrUID, inVisible, pair.IsPaired, pair.IsDirectlyPaired);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Visibility assignment diagnostics failed");
+        }
     }
 
     private void RefreshIconsOnly()

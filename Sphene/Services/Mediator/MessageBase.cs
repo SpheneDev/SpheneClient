@@ -4,6 +4,10 @@ namespace Sphene.Services.Mediator;
 public abstract record MessageBase
 {
     public virtual bool KeepThreadContext => false;
+
+    /// <summary>Defers the first execution of this message to the end of the current mediator drain.
+    /// Use only for idempotent messages whose subscribers re-read current state during execution.</summary>
+    public virtual bool DeferExecutionToDrainEnd => false;
 }
 
 public record SameThreadMessage : MessageBase
