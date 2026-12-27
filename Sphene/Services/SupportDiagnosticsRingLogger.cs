@@ -35,7 +35,8 @@ internal sealed class SupportDiagnosticsRingLogger : ILogger
                 return;
             }
             var template = ExtractTemplate(state);
-            if (!_ring.ShouldAdmit(logLevel, _category, template, out var signature, out var shortCategory))
+            var instanceKey = ComputeInstanceKey(state);
+            if (!_ring.ShouldAdmit(logLevel, _category, template, instanceKey, out var signature, out var shortCategory))
             {
                 return;
             }
@@ -46,6 +47,43 @@ internal sealed class SupportDiagnosticsRingLogger : ILogger
         {
             // Diagnostics capture must never break the logging pipeline.
         }
+    }
+
+    /// <summary>FNV-1a over the structured argument values, so two occurrences of the same
+    /// template can be told apart without paying for full message formatting. Returns 0 when
+    /// no structured arguments exist - the ring then falls back to pure template capping.
+    /// Argument ToString cost is accepted here: debug-level volume is moderate and the file
+    /// sink downstream formats the same content anyway.</summary>
+    private static ulong ComputeInstanceKey<TState>(TState state)
+    {
+        if (state is not IReadOnlyList<KeyValuePair<string, object?>> pairs || pairs.Count == 0)
+        {
+            return 0;
+        }
+        const ulong offsetBasis = 14695981039346656037;
+        const ulong prime = 1099511628211;
+        var hash = offsetBasis;
+        var any = false;
+        for (var i = 0; i < pairs.Count; i++)
+        {
+            var pair = pairs[i];
+            if (string.Equals(pair.Key, OriginalFormatKey, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            var value = pair.Value?.ToString();
+            if (string.IsNullOrEmpty(value))
+            {
+                continue;
+            }
+            any = true;
+            foreach (var c in value)
+            {
+                hash = (hash ^ c) * prime;
+            }
+            hash = (hash ^ '|') * prime;
+        }
+        return any ? hash : 0;
     }
 
     /// <summary>Extracts the original message template ("Hello {Name}") from the log state

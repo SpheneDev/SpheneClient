@@ -14,6 +14,7 @@ public sealed class SupportDiagnosticsRing
     private const int MaxMessageChars = 2048;
     private const int MaxExceptionChars = 512;
     private const int MaxRateLimitSignatures = 4096;
+    private const int DefaultMaxTrackedInstances = 8192;
 
     private static readonly string[] DebugDropCategoryFragments =
     [
@@ -26,27 +27,35 @@ public sealed class SupportDiagnosticsRing
     private readonly long _byteCap;
     private readonly int _rateLimitLowPerMinute;
     private readonly int _rateLimitHighPerMinute;
+    private readonly int _firstPassPerMinute;
+    private readonly int _maxTrackedInstances;
     private readonly Func<DateTimeOffset> _clock;
     private readonly LinkedList<SupportDiagnosticsEntry> _entries = new();
     private readonly Dictionary<ulong, RateLimitWindow> _rateLimits = new();
+    private readonly HashSet<ulong> _seenInstances = new();
+    private readonly Queue<ulong> _seenInstanceOrder = new();
     private readonly System.Threading.Lock _gate = new();
     private long _bytes;
     private long _totalReceived;
     private long _totalDroppedNoise;
     private long _totalDroppedRateLimit;
     private long _totalDroppedTrace;
+    private long _totalFirstPassAdmitted;
 
     public long TotalReceived => System.Threading.Interlocked.Read(ref _totalReceived);
     public long TotalDroppedNoise => System.Threading.Interlocked.Read(ref _totalDroppedNoise);
     public long TotalDroppedRateLimit => System.Threading.Interlocked.Read(ref _totalDroppedRateLimit);
     public long TotalDroppedTrace => System.Threading.Interlocked.Read(ref _totalDroppedTrace);
+    public long TotalFirstPassAdmitted => System.Threading.Interlocked.Read(ref _totalFirstPassAdmitted);
 
-    public SupportDiagnosticsRing(TimeSpan? retention = null, long byteCap = 1024 * 1024, int rateLimitLowPerMinute = 6, int rateLimitHighPerMinute = 20, Func<DateTimeOffset>? clock = null)
+    public SupportDiagnosticsRing(TimeSpan? retention = null, long byteCap = 1024 * 1024, int rateLimitLowPerMinute = 6, int rateLimitHighPerMinute = 20, int firstPassPerMinute = 512, int maxTrackedInstances = DefaultMaxTrackedInstances, Func<DateTimeOffset>? clock = null)
     {
         _retention = retention ?? TimeSpan.FromMinutes(60);
         _byteCap = byteCap;
         _rateLimitLowPerMinute = rateLimitLowPerMinute;
         _rateLimitHighPerMinute = rateLimitHighPerMinute;
+        _firstPassPerMinute = firstPassPerMinute;
+        _maxTrackedInstances = maxTrackedInstances;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
     }
 
@@ -59,6 +68,7 @@ public sealed class SupportDiagnosticsRing
     {
         public DateTimeOffset WindowStartUtc;
         public int Kept;
+        public int FirstPassKept;
         public long Suppressed;
     }
 
@@ -71,8 +81,14 @@ public sealed class SupportDiagnosticsRing
     }
 
     /// <summary>Filter + rate-limit decision without rendering the message. Cheap enough
-    /// for the hot logging path; only admitted entries pay for formatting.</summary>
-    public bool ShouldAdmit(LogLevel level, string category, string template, out string signature, out string shortCategory)
+    /// for the hot logging path; only admitted entries pay for formatting. The instance key
+    /// distinguishes occurrences of high-cardinality templates (one template covering hundreds
+    /// of semantically distinct lines, e.g. per-file resolution output): the first occurrence of
+    /// each instance per session always passes - rare informative lines must not be sacrificed
+    /// to arbitrary arrival order - while repeats of the same instance stay minute-capped. A
+    /// generous per-minute first-pass backstop bounds pathological templates with rotating
+    /// instances; instance key 0 (unstructured messages) falls back to pure template capping.</summary>
+    public bool ShouldAdmit(LogLevel level, string category, string template, ulong instanceKey, out string signature, out string shortCategory)
     {
         signature = string.Empty;
         shortCategory = ShortenCategory(category);
@@ -115,8 +131,28 @@ public sealed class SupportDiagnosticsRing
                 }
                 window.WindowStartUtc = now;
                 window.Kept = 0;
+                window.FirstPassKept = 0;
                 window.Suppressed = 0;
             }
+
+            if (instanceKey != 0)
+            {
+                var combined = MixInstanceHash(hash, instanceKey);
+                if (!_seenInstances.Contains(combined))
+                {
+                    if (window.FirstPassKept < _firstPassPerMinute)
+                    {
+                        window.FirstPassKept++;
+                        System.Threading.Interlocked.Increment(ref _totalFirstPassAdmitted);
+                        TrackInstanceLocked(combined);
+                        return true;
+                    }
+                    window.Suppressed++;
+                    System.Threading.Interlocked.Increment(ref _totalDroppedRateLimit);
+                    return false;
+                }
+            }
+
             if (window.Kept >= limit)
             {
                 window.Suppressed++;
@@ -126,6 +162,29 @@ public sealed class SupportDiagnosticsRing
             window.Kept++;
         }
         return true;
+    }
+
+    /// <summary>Compatibility overload for callers without structured argument access.</summary>
+    public bool ShouldAdmit(LogLevel level, string category, string template, out string signature, out string shortCategory)
+        => ShouldAdmit(level, category, template, 0, out signature, out shortCategory);
+
+    private void TrackInstanceLocked(ulong combined)
+    {
+        if (_seenInstances.Count >= _maxTrackedInstances)
+        {
+            var evicted = _seenInstanceOrder.Dequeue();
+            _seenInstances.Remove(evicted);
+        }
+        _seenInstances.Add(combined);
+        _seenInstanceOrder.Enqueue(combined);
+    }
+
+    private static ulong MixInstanceHash(ulong signatureHash, ulong instanceKey)
+    {
+        unchecked
+        {
+            return (signatureHash * 1099511628211UL) ^ instanceKey;
+        }
     }
 
     public void Admit(DateTimeOffset timestampUtc, LogLevel level, string shortCategory, string signature, string message, Exception? exception)

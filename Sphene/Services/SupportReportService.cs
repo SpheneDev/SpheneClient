@@ -235,6 +235,7 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
                 DroppedNoise = _diagnosticsRing.TotalDroppedNoise,
                 DroppedRateLimit = _diagnosticsRing.TotalDroppedRateLimit,
                 DroppedTrace = _diagnosticsRing.TotalDroppedTrace,
+                AdmittedFirstOccurrence = _diagnosticsRing.TotalFirstPassAdmitted,
                 RetentionMinutes = 60,
                 Entries = rows,
             };
