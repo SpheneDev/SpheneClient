@@ -31,24 +31,17 @@ public class DrawGroupedGroupFolder : IDrawFolder
         var open = _tagHandler.IsTagOpen(id);
         if (!open)
         {
-            // collapsed: the shared surface contracts to just the header band
+            // Collapsed: the shared surface contracts to just the header band.
             DrawParentHeader(id, inSurface: false);
             return;
         }
 
-        // Expanded: the parent header and the nested group content share ONE
-        // containing surface - the body grows out of the header with no gap
-        // and no separating rules; each syncshell is a nested collapse
-        // container with the same surface treatment as the parent.
         var theme = SpheneTheme.Current;
         var dl = ImGui.GetWindowDrawList();
         var width = MathF.Max(1f, SpheneUI.Controls.BoundedAvailX());
         var surfMin = ImGui.GetCursorScreenPos();
         var headerH = ImGui.GetFrameHeight() + 3f * SpheneUI.Scale;
 
-        // Three channels: 0 = parent surface, 1 = nested group containers,
-        // 2 = content. Nested surfaces must paint above the parent fill but
-        // below their own header/body content.
         dl.ChannelsSplit(3);
         dl.ChannelsSetCurrent(2);
         DrawParentHeader(id, inSurface: false);
@@ -70,8 +63,6 @@ public class DrawGroupedGroupFolder : IDrawFolder
         dl.ChannelsSetCurrent(0);
         var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * SpheneUI.Scale),
             (surfMax.Y - surfMin.Y) * 0.5f);
-        // open parent shell - the border-only outline grows out from
-        // underneath the opaque parent pill, uniform color like every group
         var shellAccent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.55f);
         var borderTone = SpheneUI.CompactGlass.UniformGroupBorder(theme.CompactAccent);
         var bodyMin = new Vector2(surfMin.X, surfMin.Y + headerH * 0.5f);
@@ -79,22 +70,19 @@ public class DrawGroupedGroupFolder : IDrawFolder
         SpheneUI.CompactGlass.VerticalGradientBorder(dl, bodyMin, surfMax, rounding,
             SpheneUI.ColorUtils.LerpColor(borderTone, SpheneUI.CompactGlass.Brighten(borderTone, 0.3f), 0.35f),
             0.55f, 0.55f * 0.30f);
-        // small arcane corner flourishes on the upper outer corners
         SpheneUI.CompactGlass.OrnamentStar4(dl,
             new Vector2(surfMin.X + rounding + 5f * SpheneUI.Scale, surfMin.Y + headerH + 4f * SpheneUI.Scale),
             3f * SpheneUI.Scale, shellAccent, 0.4f);
         dl.ChannelsMerge();
 
-        // resume the layout flow just below the surface
         ImGui.SetCursorScreenPos(new Vector2(surfMin.X,
             surfMax.Y + ImGui.GetStyle().ItemSpacing.Y));
     }
 
     /// <summary>
-    /// One syncshell inside the shared parent surface: a recessed container
-    /// that owns BOTH the group's collapse header and its expanded body, so
-    /// the body (rows or the empty-state strip) can never float detached on
-    /// the window backdrop. Collapsed groups contract to header + padding.
+    /// One syncshell inside the shared parent surface:
+    /// a recessed container owning BOTH the group's collapse header and its expanded body,
+    /// so the body can never float detached; collapsed groups contract to header + padding.
     /// </summary>
     private static void DrawNestedGroup(DrawFolderBase group, float outerLeft, float outerWidth, ImDrawListPtr dl)
     {
@@ -105,8 +93,6 @@ public class DrawGroupedGroupFolder : IDrawFolder
         var padX = 8f * scale;
         var padBottom = 7f * scale;
 
-        // The nested container is a collapse container like the parent group:
-        // its own surface with the group's header row merged into the top edge.
         ImGui.SetCursorScreenPos(contMin);
         SpheneUI.ContentBounds.Push(new Vector2(contMin.X, contMaxX));
         try
@@ -146,24 +132,14 @@ public class DrawGroupedGroupFolder : IDrawFolder
                 SpheneUI.ContentBounds.Pop();
             }
         }
-        // collapsed: the container contracts to exactly the header band -
-        // matching top-level collapsed folders. Any padding here reads as a
-        // leftover body strip because the luminous border outlines it and the
-        // header gradient ends in a tonal step right at the band edge.
+        // Collapsed: the container contracts to exactly the header band -
+        // padding here reads as a leftover body strip under the luminous border.
 
         var contMax = new Vector2(contMaxX, contentBottom);
         dl.ChannelsSetCurrent(1);
         var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * scale),
             (contMax.Y - contMin.Y) * 0.5f);
-        // nested child - glass inset slightly brighter than the outer body,
-        // so the hierarchy reads as layered depth
-        // the nested child speaks electric blue against the parent's violet -
-        // same glass language, clearly different voice in the hierarchy
         var childBorder = SpheneUI.CompactGlass.UniformGroupBorder(theme.CompactAccent);
-        // collapsed: the header pill already carries complete chrome - the
-        // container frame exists only for the expanded state, where it grows
-        // out from underneath the pill. Painting it collapsed doubled the
-        // border and the glow overshoot read as extra height.
         if (group.IsOpen)
         {
             var childBodyMin = new Vector2(contMin.X, contMin.Y + headerH * 0.5f);
@@ -179,10 +155,8 @@ public class DrawGroupedGroupFolder : IDrawFolder
     }
 
     /// <summary>
-    /// The "All Syncshells" collapse band: caret, count pill and title on a
-    /// rounded band. With <paramref name="inSurface"/>, the band is the top
-    /// edge of the shared parent+body surface - its own chrome is skipped so
-    /// it merges into the container.
+    /// The "All Syncshells" collapse band: caret, count pill and title on a rounded band. With inSurface,
+    /// the band is the top edge of the shared parent+body surface - its own chrome is skipped so it merges in.
     /// </summary>
     private void DrawParentHeader(string id, bool inSurface)
     {
@@ -201,8 +175,6 @@ public class DrawGroupedGroupFolder : IDrawFolder
             var rounding = MathF.Min(MathF.Min(theme.CompactChildRounding, 6f * scale), headerH * 0.5f);
             if (!inSurface)
             {
-                // collapsed parent band - violet shell glass matching the
-                // expanded outer surface
                 var shellAccent = SpheneUI.CompactGlass.VioletShift(theme.CompactAccent, 0.5f);
                 SpheneUI.CompactGlass.GlassSurface(dl, min, min + new Vector2(width, headerH), rounding,
                     theme.CompactFrameBg, shellAccent,
@@ -223,19 +195,11 @@ public class DrawGroupedGroupFolder : IDrawFolder
             {
                 caretSize = ImGui.CalcTextSize(caretGlyph.ToIconString());
             }
-            // optical nudge: the caret glyph's visual mass sits high inside
-            // its line box - shift it down by a quarter line height so it
-            // centers on the text/icons beside it, not on the em box
-            // caret-right sits lower inside its em box than caret-down -
-            // it needs a slightly stronger upward correction to read centered
             var caretNudge = open ? 0.0f : -0.06f;
             var caretTop = min.Y + MathF.Max(0f, (headerH - caretSize.Y) * 0.5f)
                 + caretSize.Y * caretNudge;
-            // layout item stays on the normal line top - SameLine must align
-            // the rest of the row there, not at the nudged caret position
             ImGui.SetCursorScreenPos(new Vector2(min.X + SpheneUI.Spacing.X8.Scaled, lineTop));
             ImGui.Dummy(new Vector2(caretSize.X, ImGui.GetFrameHeight()));
-            // glyph drawn purely visually, optically centered in the band
             dl.AddText(UiBuilder.IconFont, ImGui.GetFontSize(),
                 new Vector2(min.X + SpheneUI.Spacing.X8.Scaled, caretTop),
                 SpheneUI.ColorUtils.ToU32(open ? theme.CompactAccent : theme.CompactTextSecondary),
@@ -249,8 +213,6 @@ public class DrawGroupedGroupFolder : IDrawFolder
             ImGui.AlignTextToFramePadding();
             SpheneUI.Text.Colored("All Syncshells", theme.CompactAllSyncshellsText);
 
-            // count pill right-aligned on the frame line, mirroring the
-            // caret's left inset
             var countText = $"{OnlinePairs}/{TotalPairs}";
             var pillW = SpheneUI.Layout.BadgeWidth(countText);
             var pillH = SpheneUI.Layout.BadgeHeight;

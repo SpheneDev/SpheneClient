@@ -8,11 +8,8 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Curated row backdrops shipped with Sphene - Discord-style defaults so
-/// supporters get polished list rows without uploading their own files.
-/// Generated procedurally (diagonal tri-tone gradient + light hotspot), cached
-/// per preset and uploaded through the normal RowImageBase64 pipeline, so
-/// viewers on any client version render the same image.
+/// Curated row backdrops - Discord-style defaults, procedurally generated, cached per preset,
+/// uploaded through the RowImageBase64 pipeline.
 /// </summary>
 public static class RowBackdropPresets
 {
@@ -29,8 +26,6 @@ public static class RowBackdropPresets
         new("crystal","Crystal",  new(0.55f, 0.75f, 0.95f, 1f), new(0.50f, 0.40f, 0.80f, 1f), new(0.05f, 0.08f, 0.20f, 1f)),
     ];
 
-    // server cap for row images is 512x128/400KiB · render exactly at the
-    // cap, the gradient math is resolution-agnostic anyway.
     private const int Width = 512;
     private const int Height = 128;
     private static readonly Dictionary<string, byte[]> _cache = new(StringComparer.Ordinal);

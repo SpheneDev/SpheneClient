@@ -42,8 +42,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
     private readonly DalamudUtilService _dalamudUtilService;
     private readonly PlayerPerformanceConfigService _playerPerformanceConfigService;
     private readonly ServerConfigurationManager _serverConfigurationManager;
-    /// <summary>Lazy - ApiController sits upstream of PairManager, so the
-    /// profile manager cannot be resolved at construction.</summary>
+    /// <summary>Lazy - ApiController sits upstream of PairManager, so the profile manager cannot be resolved at construction.</summary>
     private readonly Lazy<SpheneProfileManager> _spheneProfileManager;
     private const int LegacyAckAssumeSuccessSeconds = 5;
     private readonly ConcurrentDictionary<string, Timer> _legacyAckAssumeSuccessTimers = new(StringComparer.Ordinal);
@@ -139,9 +138,10 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         ClearAllCachedPairCharacterDataOnStartup();
     }
 
-    /// <summary>True until the authoritative pair list was pulled since the
-    /// last <see cref="ClearPairs"/>. Early server pushes only patch single
-    /// rows and must not suppress the full sweep.</summary>
+    /// <summary>
+    /// True until the authoritative pair list was pulled since the last ClearPairs -
+    /// early server pushes only patch single rows and must not suppress the full sweep.
+    /// </summary>
     public bool RequiresInitialPairLoad => _pairListSyncGate.RequiresInitialLoad;
 
     internal void MarkInitialPairListLoaded() => _pairListSyncGate.MarkInitialListLoaded();
@@ -279,8 +279,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         }
     }
 
-    /// <summary>Persists a local unpair/decline decision so a one-sided
-    /// request from the same user does not reappear after every reconnect.</summary>
+    /// <summary>Persists a local unpair/decline decision so a one-sided request from the same user does not reappear after every reconnect.</summary>
     public void SuppressFutureInboundPairRequests(string uid)
     {
         if (string.IsNullOrWhiteSpace(uid)) return;
@@ -292,9 +291,10 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         DeclineInboundIndividualPairRequest(uid);
     }
 
-    /// <summary>True for uids the local user declined - persisted via
-    /// <c>DeclinedPairRequestUids</c> or rejected in this session. Inbound
-    /// one-sided pairs for such uids must never surface as list entries.</summary>
+    /// <summary>
+    /// True for uids the local user declined - persisted via DeclinedPairRequestUids or rejected this session;
+    /// inbound one-sided pairs for such uids must never surface as list entries.
+    /// </summary>
     private bool IsDeclinedInboundRequest(string uid)
     {
         if (string.IsNullOrWhiteSpace(uid)) return false;
@@ -310,8 +310,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         }
     }
 
-    /// <summary>Re-allows requests when the local user deliberately pairs or
-    /// requests this user again.</summary>
+    /// <summary>Re-allows requests when the local user deliberately pairs or requests this user again.</summary>
     public void AllowFutureInboundPairRequests(string uid)
     {
         if (string.IsNullOrWhiteSpace(uid)) return;
@@ -341,9 +340,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             _individualPairRequestLock.Exit();
         }
 
-        // An inbound one-sided entry already visible in the pair list must
-        // drop to "no direct relation" - group ties stay intact. Outgoing
-        // entries mid-unpair are left for RemoveUserPair to settle.
+        // An inbound one-sided entry already visible in the pair list must drop to "no direct relation" -
+        // group ties stay intact. Outgoing entries mid-unpair are left for RemoveUserPair to settle.
         if (GetPairByUID(uid) is { } existing
             && existing.IsOneSidedPair
             && !existing.UserPair.IsOutgoingIndividualPair)
@@ -407,8 +405,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Applies a pushed identity change (alias/display name) to a stored pair.
-    /// Re-keys the dictionary entry so consumers reading the key get the fresh UserData.
+    /// Applies a pushed identity change (alias/display name) to a stored pair -
+    /// re-keys the dictionary entry so consumers reading the key get the fresh UserData.
     /// </summary>
     public void UpdatePairIdentity(UserData user)
     {
@@ -550,14 +548,13 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         CancelPendingOfflineGraceByKey(key);
         CancelPendingOfflineCharacterDataPurgeByKey(key);
 
-        // Paused pairs have nothing worth preserving across a reconnect - the grace window exists
-        // purely to ride out connection hiccups of active pairs. Skipping it here also prevents
-        // the offline notification that trails a permission change from re-scheduling a redundant
-        // 10 second cleanup for a pair that was already torn down.
+        // Paused pairs have nothing worth preserving across a reconnect -
+        // the grace window exists purely for connection hiccups of active pairs. Skipping it also prevents the trailing offline
+        // notification from re-scheduling a redundant cleanup.
         if (_allClientPairs.TryGetValue(user, out var pausedCheck) && pausedCheck.IsPaused)
         {
-            // Same work as the grace-expiry path but without the window - off the receive thread
-            // because the dispose chain inside contains blocking IPC waits.
+            // Same work as the grace-expiry path but without the window -
+            // off the receive thread because the dispose chain contains blocking IPC waits.
             _ = Task.Run(() =>
             {
                 Mediator.Publish(new ClearProfileDataMessage(pausedCheck.UserData));
@@ -572,7 +569,6 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         var cts = new CancellationTokenSource();
         _pendingOfflineGrace[key] = cts;
 
-        // Immediately set grace flag and trigger UI update for smooth transition
         if (_allClientPairs.TryGetValue(user, out var pair))
         {
             pair.MarkOffline(wait: false, endGracePeriod: false);
@@ -751,7 +747,6 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             return;
         }
 
-        // Process via session acknowledgment manager (single source of truth)
         var processedBySession = _sessionAcknowledgmentManager.ProcessReceivedAcknowledgment(acknowledgmentDto);
         if (!processedBySession)
         {
@@ -765,7 +760,6 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             acknowledgmentDto.DataHash[..Math.Min(8, acknowledgmentDto.DataHash.Length)],
             acknowledgmentDto.Success);
 
-        // Cancel timeout tracking since acknowledgment was received
         _acknowledgmentTimeoutManager.CancelTimeout(acknowledgmentDto.DataHash, acknowledgmentDto.User.UID);
         _acknowledgmentTimeoutManager.CancelInvalidHashTimeout(acknowledgmentDto.User.UID);
 
@@ -784,7 +778,6 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             {
                 item.Value.UserPair.Groups.Remove(data.GID);
 
-                // Only mark offline if not directly paired and has no other group connections
                 if (!item.Value.UserPair.Groups.Any() && !item.Value.IsDirectlyPaired)
                 {
                     item.Value.ResetSpheneDataToVanilla();
@@ -803,8 +796,6 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         {
             pair.UserPair.Groups.Remove(dto.Group.GID);
 
-            // If the pair has no group connections left AND is not directly paired, mark them offline
-            // Directly paired users should remain online regardless of group membership
             if (!pair.UserPair.Groups.Any() && !pair.IsDirectlyPaired)
             {
                 pair.ResetSpheneDataToVanilla();
@@ -833,9 +824,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
 
             if (other != null && !_allClientPairs.ContainsKey(other))
             {
-                // Connect/zone-switch race: visibility state regularly arrives before the pair
-                // list pull creates the entry. Dropping it strands the pair invisible until the
-                // next state change - defer exactly like online/chara-data events instead.
+                // Connect/zone-switch race: visibility state regularly arrives before the pair list pull creates the entry -
+                // dropping it strands the pair invisible, so defer like online/chara-data events.
                 _pendingMutualVisibilityDtos[other.UID] = dto;
                 Logger.LogDebug("{tag} Mutual visibility deferred: pair missing user={user} state={state}", SyncProgressTag, other.AliasOrUID, dto.IsMutuallyVisible);
                 return;
@@ -888,9 +878,10 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         }
     }
 
-    /// <summary>Removes the direct-pair relation locally and clears UID-scoped
-    /// client state that would otherwise keep a deleted user alive in folders,
-    /// filters or performance exceptions.</summary>
+    /// <summary>
+    /// Removes the direct-pair relation locally and clears UID-scoped client state that would otherwise keep a deleted user
+    /// alive in folders, filters or performance exceptions.
+    /// </summary>
     public void RemoveUserPair(UserDto dto)
     {
         var key = GetOfflineGraceKey(dto.User);
@@ -1014,8 +1005,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
 
     public void SetGroupInfo(GroupInfoDto dto)
     {
-        // The dictionary key is immutable GroupData - patch the stored value so
-        // a rename broadcast lands even when the key still carries the old alias.
+        // The dictionary key is immutable GroupData -
+        // patch the stored value so a rename broadcast lands even when the key still carries the old alias.
         if (_allGroups.TryGetValue(dto.Group, out var info))
         {
             info.Group = dto.Group;
@@ -1044,9 +1035,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
                 var key = GetOfflineGraceKey(dto.User);
                 CancelPendingOfflineGraceByKey(key);
                 pair.ResetSpheneDataToVanilla();
-                // Pausing is a deliberate act, not a connection hiccup: the grace window must not
-                // apply here. End it immediately so cached character data is dropped and the pair
-                // handler disposes now instead of 10 seconds later.
+                // Pausing is a deliberate act, not a connection hiccup -
+                // the grace window must not apply. End it immediately so cached data is dropped and the handler disposes now.
                 pair.MarkOffline(endGracePeriod: true);
             }
         }
@@ -1111,9 +1101,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
 
     public void UpdateSupporterStyle(UserSupporterStyleDto dto)
     {
-        // The server embeds a bare UserData(uid) in style pushes; record equality
-        // spans alias/displayname/supporter fields, so a direct dictionary lookup
-        // would silently miss aliased pairs. UID comparison is the stable key here.
+        // The server embeds a bare UserData(uid) in style pushes. Record equality spans alias/displayname/supporter fields so a direct dictionary lookup would miss aliased pairs -
+        // UID comparison is the stable key.
         var pair = GetPairByUID(dto.User.UID);
         if (pair == null)
         {
@@ -1207,7 +1196,6 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
                 continue;
             }
 
-            // Reset all Sphene-manipulated data to vanilla for ALL paused pairs, including non-visible and offline ones
             pair.ResetSpheneDataToVanilla();
             
             Mediator.Publish(new ClearProfileDataMessage(pair.UserData));
@@ -1413,11 +1401,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             Dictionary<GroupFullInfoDto, List<Pair>> outDict = [];
             foreach (var group in _allGroups)
             {
-                // Get pairs that are official members of this group
                 var memberPairs = _allClientPairs.Select(p => p.Value).Where(p => p.UserPair.Groups.Exists(g => GroupDataComparer.Instance.Equals(group.Key, new(g)))).ToList();
                 
-                // Also include visible users who are members of this group but not currently in memberPairs
-                // This handles cases where visible users are syncshell members but not showing up
                 var visibleMemberPairs = _allClientPairs.Select(p => p.Value)
                     .Where(p => p.IsMutuallyVisible && 
                                !memberPairs.Contains(p) && 
@@ -1425,7 +1410,6 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
                     .ToList();
                 memberPairs.AddRange(visibleMemberPairs);
                 
-                // For area-bound syncshells with no permanent members, also include all visible users
                 if (group.Value.GroupPairUserInfos.Count == 0 && _areaBoundSyncshellService.Value.IsAreaBoundSyncshell(group.Value.Group.GID))
                 {
                     var areaBoundVisiblePairs = _allClientPairs.Select(p => p.Value).Where(p => p.IsMutuallyVisible && !memberPairs.Contains(p)).ToList();
@@ -1446,18 +1430,14 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
 
             foreach (var pair in _allClientPairs.Select(k => k.Value))
             {
-                // Get groups this pair is officially a member of
                 var memberGroups = _allGroups.Where(k => pair.UserPair.Groups.Contains(k.Key.GID, StringComparer.Ordinal)).Select(k => k.Value).ToList();
                 
-                // For visible users, also check if they should be included in area-bound syncshells
                 if (pair.IsMutuallyVisible)
                 {
                     foreach (var group in _allGroups.Values)
                     {
-                        // Skip if already a member
                         if (memberGroups.Contains(group)) continue;
                         
-                        // Check if this is an area-bound syncshell with no permanent members
                         if (group.GroupPairUserInfos.Count == 0 && _areaBoundSyncshellService.Value.IsAreaBoundSyncshell(group.Group.GID))
                         {
                             memberGroups.Add(group);
@@ -1481,8 +1461,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Apply local gate precedence: ensure mutual visibility is false server-side
-    /// and proactively report proximity=false for all pairs during gate states.
+    /// Apply local gate precedence:
+    /// ensure mutual visibility is false server-side and proactively report proximity=false for all pairs during gate states.
     /// </summary>
     private void ApplyLocalVisibilityGate(bool hidden, string source)
     {
@@ -1495,7 +1475,6 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
             _visibilityGateService.Activate();
             foreach (var pair in _allClientPairs.Values)
             {
-                // Force mutual visibility to false locally and inform the server
                 pair.SetMutualVisibility(false);
                 pair.ReportVisibility(false);
             }
@@ -1534,12 +1513,10 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
                 _ = pair.SetPendingAcknowledgment(acknowledgmentId);
                 Logger.LogDebug("Set pending acknowledgment for user {user} with ID {id}", userData.AliasOrUID, acknowledgmentId);
                 
-                // Start timeout tracking for this acknowledgment
                 _acknowledgmentTimeoutManager.StartTimeout(acknowledgmentId, userData, acknowledgmentId);
             }
         }
         
-        // Add notification for multiple users
         if (users.Count > 1)
         {
             _messageService.AddTaggedMessage(
@@ -1679,21 +1656,17 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
 
     public void SetPendingAcknowledgmentForBuildStart()
     {
-        // Get all visible and online pairs
         var visiblePairs = _allClientPairs.Values
             .Where(p => p.IsVisible && p.IsOnline)
             .ToList();
         
         if (visiblePairs.Any())
         {
-            // Set UI pending status without creating a trackable acknowledgment
-            // This will show the yellow clock until real data is sent
             foreach (var pair in visiblePairs)
             {
                 pair.SetBuildStartPendingStatus();
             }
             
-            // Add notification for build start
             _messageService.AddTaggedMessage(
                 "build_start_pending",
                 "Character data build started - waiting for acknowledgments",

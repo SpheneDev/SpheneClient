@@ -110,10 +110,8 @@ public sealed class CrashReportDetectionService : DisposableMediatorSubscriberBa
                 var handled = new HashSet<string>(_state.HandledKeys, StringComparer.OrdinalIgnoreCase);
                 var candidates = CrashArtifactSelection.NewestUnhandledFirst(artifacts, handled);
 
-                // Noise filter: only crashes with Sphene/ShrinkU frames in the crashing thread
-                // are prompted. Unrelated artifacts are retired silently so they never
-                // nag - the user can still report them manually through the regular
-                // support-report flow if they suspect an indirect connection.
+                // Noise filter: only crashes with Sphene/ShrinkU frames in the crashing thread are prompted -
+                // unrelated artifacts retire silently. The user can still report them manually.
                 var relevant = new List<CrashArtifactInfo>(candidates.Count);
                 var stateChanged = false;
                 foreach (var candidate in candidates)

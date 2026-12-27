@@ -60,7 +60,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         _configService = configService;
         _pairManager = pairManager;
         
-        // Check location every 1 second
         _locationCheckTimer = new Timer(CheckLocationChange, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
         
         Mediator.Subscribe<AreaBoundJoinRequestMessage>(this, OnAreaBoundJoinRequest);
@@ -136,7 +135,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     {
         UpdateInteriorEntryBaseline(oldLocation, newLocation);
 
-        // Only process area-bound syncshells when connected to server
         if (!_apiController.IsConnected)
         {
             _logger.LogDebug("Not connected to server, skipping area-bound syncshell processing");
@@ -174,12 +172,10 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
             foreach (var syncshellId in syncshellsToLeave)
             {
                 await LeaveSyncshell(syncshellId).ConfigureAwait(false);
-                // Remove from notified list when leaving so we can notify again if we re-enter
                 _notifiedSyncshells.Remove(syncshellId);
             }
         }
         
-        // Join syncshells that are now applicable
         var syncshellsToJoin = _areaBoundSyncshells.Values
             .Where(syncshell => !_currentlyJoinedAreaSyncshells.Contains(syncshell.GID) && 
                                IsLocationInBounds(syncshell, newLocation))
@@ -359,9 +355,10 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
             : AreaLeaveDecision.Leave;
     }
 
-    /// <summary>Authoritative staff check. The server flags assigned staff on
-    /// the GroupsGetAll payload; the community staff projection is the fallback
-    /// for servers predating that flag (reachable while the pair still exists).</summary>
+    /// <summary>
+    /// Authoritative staff check - the server flags assigned staff on the GroupsGetAll payload;
+    /// the community staff projection is the fallback for servers predating that flag.
+    /// </summary>
     private async Task<bool> IsAssignedStaffAsync(GroupFullInfoDto groupInfo)
     {
         if (groupInfo.GroupUserInfo.IsStaff())
@@ -385,10 +382,10 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         }
     }
 
-    /// <summary>Suspends appearance sync for a retained staff shell while the
-    /// user is outside its bounds. The pause rides the normal group preferred
-    /// permissions, so it also severs sync for future joiners; it is tracked in
-    /// config so a restart can restore it.</summary>
+    /// <summary>
+    /// Suspends appearance sync for a retained staff shell while the user is outside its bounds -
+    /// rides the normal group preferred permissions; tracked in config for restart restore.
+    /// </summary>
     private async Task SuspendAreaSync(GroupFullInfoDto groupInfo)
     {
         var syncshellId = groupInfo.Group.GID;
@@ -418,9 +415,10 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         }
     }
 
-    /// <summary>Lifts a suspension this service created once the user re-enters
-    /// the bound area or the shell stops being area-bound. User-initiated
-    /// pauses are never touched.</summary>
+    /// <summary>
+    /// Lifts a suspension this service created once the user re-enters the bound area or the shell stops being area-bound -
+    /// user-initiated pauses are never touched.
+    /// </summary>
     private async Task ResumeAreaSync(string syncshellId)
     {
         try
@@ -457,7 +455,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
 
             _logger.LogDebug("Attempting to join area-bound syncshell {SyncshellId} with consent", syncshellId);
             
-            // Set consent first
             var consentDto = new AreaBoundJoinConsentRequestDto
             {
                 SyncshellGID = syncshellId,
@@ -473,7 +470,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
                 return;
             }
             
-            // Now request to join
             await _apiController.AreaBoundJoinRequest(syncshellId).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -482,10 +478,10 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         }
     }
 
-    /// <summary>Explicit leave (context menu, consent reset): drops the
-    /// staff affiliation first so the user re-joins as a fresh member.
-    /// Auto-leave on area exit goes through <see cref="LeaveSyncshell"/>
-    /// directly and intentionally keeps the assignment.</summary>
+    /// <summary>
+    /// Explicit leave drops the staff affiliation first so the user re-joins as a fresh member;
+    /// auto-leave on area exit intentionally keeps the assignment.
+    /// </summary>
     public async Task LeaveAreaSyncshell(string syncshellId)
     {
         try
@@ -518,7 +514,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
                 syncshellId, joinedBefore);
             await _apiController.GroupLeave(new GroupDto(new GroupData(syncshellId))).ConfigureAwait(false);
 
-            // Membership ended - drop any suspension bookkeeping for this shell.
             if (_configService.Current.AreaBoundAutoPausedSyncshells.Remove(syncshellId))
             {
                 _configService.Save();
@@ -547,7 +542,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
             _logger.LogDebug("Removed {SyncshellId} from joined list: {Removed}. Currently joined after removal: [{Joined}]", 
                 syncshellId, removed, joinedAfter);
             
-            // Publish leave event to notify UI components
             _mediator.Publish(new AreaBoundSyncshellLeftMessage(syncshellId));
         }
         catch (Exception ex)
@@ -558,22 +552,18 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
 
     private bool IsLocationInBounds(AreaBoundSyncshellDto syncshell, LocationInfo location)
     {
-        // Check if any of the syncshell's bound areas match the user's location
         foreach (var boundArea in syncshell.BoundAreas)
         {
             bool matches = true;
 
-            // Check server match (if specified)
             if (boundArea.Location.ServerId != 0 && boundArea.Location.ServerId != location.ServerId)
                 matches = false;
 
-            // Check territory match (if specified)
             if (matches && boundArea.Location.TerritoryId != 0 && boundArea.Location.TerritoryId != location.TerritoryId)
                 matches = false;
 
             if (!matches) continue;
 
-            // Apply matching mode logic
             switch (boundArea.MatchingMode)
             {
                 case AreaMatchingMode.ExactMatch:
@@ -584,10 +574,8 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
                              (boundArea.Location.RoomId == 0 || boundArea.Location.RoomId == location.RoomId);
                     break;
                 case AreaMatchingMode.TerritoryOnly:
-                    // Already checked territory above
                     break;
                 case AreaMatchingMode.ServerAndTerritory:
-                    // Already checked server and territory above
                     break;
                 case AreaMatchingMode.HousingWardOnly:
                     matches = boundArea.Location.WardId == 0 || boundArea.Location.WardId == location.WardId;
@@ -705,7 +693,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     {
         _logger.LogDebug("Processing area-bound join request for syncshell {SyncshellId}", message.JoinRequest.GID);
         
-        // Automatically accept area-bound join requests
         _ = Task.Run(async () =>
         {
             try
@@ -742,16 +729,13 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
             }
             _logger.LogDebug("Successfully joined area-bound syncshell {SyncshellId}", message.JoinResponse.Group.GID);
             
-            // Check if there's a syncshell community page for this group that should be shown on area-bound join
             _ = Task.Run(async () =>
             {
                 try
                 {
                     var community = await _apiController.GroupGetCommunity(new GroupDto(message.JoinResponse.Group)).ConfigureAwait(false);
-                     // Check whether the community popup should be shown
                 if (community?.Profile is { IsEnabled: true, ShowOnAreaBoundJoin: true })
                 {
-                    // Check user preference for showing area-bound welcome messages
                     var config = _configService.Current;
                     if (config.ShowAreaBoundSyncshellWelcomeMessages)
                     {
@@ -856,7 +840,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         _lastConnectedShard = shard;
         _logger.LogDebug("Connected to server, refreshing area-bound syncshells");
         _hasRefreshedAreaSyncshells = false;
-        // Add a small delay to ensure the connection is fully established
         _ = Task.Run(async () =>
         {
             await Task.Delay(1000).ConfigureAwait(false);
@@ -884,7 +867,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     {
         _logger.LogDebug("Received area-bound syncshell configuration update, refreshing syncshells");
         
-        // Refresh area-bound syncshells in the background
         _ = Task.Run(async () =>
         {
             try
@@ -903,7 +885,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     {
         try
         {
-            // Check if we're in a valid state for API calls (same as CheckConnection in ApiController)
             if (_apiController.ServerState is not (ServerState.Connected or ServerState.Connecting or ServerState.Reconnecting))
             {
                 _logger.LogDebug("Server not in valid state for API calls (State: {State}), skipping area-bound syncshells refresh", _apiController.ServerState);
@@ -923,11 +904,9 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
 
             await LeaveNoLongerAreaBoundSyncshells().ConfigureAwait(false);
             
-            // After reconnection, check if we're still members of area-bound syncshells that are no longer valid for our location
+            // After reconnection, check if we're still members of area-bound syncshells no longer valid for our location.
             await ValidateCurrentAreaBoundMemberships().ConfigureAwait(false);
             
-            // Check current location against new syncshells
-            // Use current location as both old and new to properly handle leaving syncshells
             if (_lastLocation != null)
             {
                 await HandleLocationChange(_lastLocation.Value, _lastLocation.Value).ConfigureAwait(false);
@@ -973,8 +952,7 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
             }
             else
             {
-                // The shell is a permanent shell now - lift a suspension we
-                // placed for area-bound staff retention.
+                // The shell is a permanent shell now - lift a suspension we placed for area-bound staff retention.
                 if (decision == AreaLeaveDecision.RetainAsStaff)
                 {
                     await ResumeAreaSync(syncshellId).ConfigureAwait(false);
@@ -988,7 +966,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     {
         try
         {
-            // Get all current syncshell memberships from server
             var allGroups = await _apiController.GroupsGetAll().ConfigureAwait(false);
             var currentAreaBoundMemberships = allGroups
                 .Where(group => _areaBoundSyncshells.ContainsKey(group.Group.GID))
@@ -998,7 +975,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
 
             var syncshellsToLeave = new List<string>();
 
-            // Check each membership against current location
             if (_lastLocation != null)
             {
                 foreach (var groupInfo in currentAreaBoundMemberships)
@@ -1031,17 +1007,15 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
                     }
                 }
 
-                // Leave invalid syncshells
                 foreach (var syncshellId in syncshellsToLeave)
                 {
                     await LeaveSyncshell(syncshellId).ConfigureAwait(false);
-                    // Remove from notified list when leaving so we can notify again if we re-enter
+                    // Remove from notified list when leaving so we can notify again on re-entry.
                     _notifiedSyncshells.Remove(syncshellId);
                     _logger.LogDebug("Left area-bound syncshell {SyncshellId} due to invalid location after reconnection", syncshellId);
                 }
             }
 
-            // Update our local tracking with the validated memberships
             _joinedSyncshellsLock.Enter();
             try
             {
@@ -1116,8 +1090,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
             _joinedSyncshellsLock.Exit();
         }
 
-        // Check if there are any area syncshells available in the current location
-        // that are not already joined
         var availableSyncshells = _areaBoundSyncshells.Values
             .Where(syncshell => !joined.Contains(syncshell.GID) &&
                                IsLocationInBounds(syncshell, _lastLocation.Value))
@@ -1169,8 +1141,7 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         return false;
     }
 
-    /// <summary>Area-bound shells joinable right here - not joined yet and
-    /// the current location falls inside their bounds.</summary>
+    /// <summary>Area-bound shells joinable right here - not joined yet and the current location falls inside their bounds.</summary>
     public List<AreaBoundSyncshellDto> GetAvailableAreaSyncshells()
     {
         if (!_hasRefreshedAreaSyncshells || _lastLocation == null)
@@ -1265,7 +1236,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     {
         _logger.LogDebug("SendAreaBoundNotification called for syncshell: {SyncshellId} ({Alias})", syncshell.GID, syncshell.Group.Alias);
         
-        // Check if area-bound notifications are enabled
         if (_configService?.Current?.ShowAreaBoundSyncshellNotifications != true)
         {
             _logger.LogDebug("Area-bound notifications are disabled in config");
@@ -1280,7 +1250,6 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
 
         _logger.LogDebug("Publishing area-bound notification: {Title} - {Message} (Location: {Location})", title, message, notificationLocation);
 
-        // Create a custom notification message for area-bound syncshells
         var notificationMessage = new AreaBoundSyncshellNotificationMessage(title, message, notificationLocation);
         _ = _dalamudUtilService.RunOnFrameworkThread(() => _mediator.Publish(notificationMessage));
         

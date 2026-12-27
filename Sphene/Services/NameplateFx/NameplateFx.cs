@@ -1,9 +1,8 @@
 namespace Sphene.Services;
 
 /// <summary>
-/// Registry of all built-in nameplate effects. An effect's string id is the
-/// stable handle supporter styles name - when the server ships per-tier
-/// assignments, the synced style's FxId resolves through <see cref="ById"/>.
+/// Registry of all built-in nameplate effects - an effect's string id is the stable handle supporter styles name;
+/// synced FxIds resolve through ById.
 /// </summary>
 public static class NameplateFx
 {

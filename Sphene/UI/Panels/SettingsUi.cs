@@ -96,7 +96,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private int _pluginToggleInProgress = 0;
     private string? _togglingPluginName;
     private string _toggleBusyLabel = "switching...";
-    // New navigation state for redesigned Settings layout
     internal enum SettingsPage
     {
         Home,
@@ -125,9 +124,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private bool _embeddedScope;
 
     /// <summary>
-    /// The active page of the surface currently drawing or navigating · the
-    /// standalone window and the Hub-embedded settings each keep their own
-    /// page and back/forward history so neither hijacks the other.
+    /// The active page of the surface currently drawing/navigating -
+    /// the standalone window and the Hub-embedded settings each keep their own page and history.
     /// </summary>
     private SettingsPage _activeSettingsPage
     {
@@ -260,26 +258,20 @@ public class SettingsUi : WindowMediatorSubscriberBase
         _uiShared.ResetOAuthTasksState();
         _speedTestCts = new();
         
-        // Store original theme state when opening settings
         _originalThemeState = SpheneTheme.Current.Clone();
         _currentThemeName = ThemeManager.GetSelectedTheme();
         _hasUnsavedThemeChanges = false;
         
-        // Subscribe to theme changes to mark unsaved changes across all tabs
         SpheneTheme.Current.ThemeChanged += OnThemeChanged;
-        // Reopening starts at the page top · the scroll child keeps its
-        // offset across close/open, so the sentinel is cleared instead.
+        // Reopening starts at the page top - the scroll child keeps its offset across close/open, so the sentinel is cleared.
         _lastDrawnStandalonePage = null;
     }
 
     public override void OnClose()
     {
-        // Unsubscribe theme change tracking
         SpheneTheme.Current.ThemeChanged -= OnThemeChanged;
-        // Check for unsaved theme changes before closing
         if (CheckForUnsavedThemeChanges())
         {
-            // If we need to show a prompt, keep the window open
             IsOpen = true;
             return;
         }
@@ -294,7 +286,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         _secretKeysConversionCts = null;
         _speedTestCts = null;
 
-        // Automatically close progress bar preview when settings are closed
         if (SpheneTheme.Current.ShowProgressBarPreview)
         {
             SpheneTheme.Current.ShowProgressBarPreview = false;
@@ -377,11 +368,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
         DrawSettingsContent();
 
-        // Draw theme save prompt if needed
         DrawThemeSavePrompt();
         DrawUnsavedCustomThemePrompt();
 
-        // Draw backup/restore modals
         DrawExportBackupModal();
         DrawImportBackupModal();
         SpheneUI.Lint.DrawOverlay();
@@ -670,7 +659,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         return speedTestResults;
     }
 
-    // History drawing moved to ModPackageHistoryUi
 
     private async Task<List<string>?> GetDownloadServerList()
     {
@@ -1086,7 +1074,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
     private void DrawCharacterManagement(ServerStorage selectedServer, int idx, bool useOauth)
     {
-                // Primary authentication & character linking
                 if (selectedServer.SecretKeys.Any() || useOauth)
                 {
                     SpheneUI.Text.ColoredWrapped("Characters listed here will automatically connect to the selected Sphene service with the settings as provided below." +
@@ -1432,7 +1419,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                         _serverConfigurationManager.Save();
                     }
                     
-                    // Show which characters are using this key
                     var charactersUsingKey = selectedServer.Authentications.Where(a => a.SecretKeyIdx == item.Key).ToList();
                     if (charactersUsingKey.Any())
                     {
@@ -1625,10 +1611,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         return (true, failedConversions.Count != 0, sb.ToString());
     }
 
-    /// <summary>
-    /// The settings nav items · shared between the standalone sidebar and
-    /// the Sphene Hub rail so both compute the same rail width.
-    /// </summary>
+    /// <summary>The settings nav items - shared between the standalone sidebar and the Hub rail so both compute the same rail width.</summary>
     internal static IReadOnlyList<(FontAwesomeIcon Icon, string Label)> EmbeddedNavItems =>
     [
         (FontAwesomeIcon.Home, "Home"),
@@ -1664,17 +1647,13 @@ public class SettingsUi : WindowMediatorSubscriberBase
             _activeSettingsPage = SettingsPage.Home;
         }
         var style = ImGui.GetStyle();
-        // The band extends WindowPadding.X past the content edge; the shared
-        // rail margin of NavRailSegmentedWidth replaces it here.
+        // The band extends WindowPadding.X past the content edge. The shared rail margin replaces it here.
         var sidebarWidth = SpheneUI.Layout.NavRailSegmentedWidth(navItems) - style.WindowPadding.X;
 
-        // The sidebar is a rail: slightly lighter than the window surface,
-        // spanning from below the title bar to the bottom window edge.
         var contentTopPos = contentOrigin;
         var railMin = new Vector2(windowPos.X, windowPos.Y + SpheneUI.Chrome.TitleBarHeight);
         var railMax = new Vector2(contentTopPos.X + sidebarWidth, windowPos.Y + windowSize.Y);
-        // Inset the sidebar child by the shared rail margin on both sides so
-        // pills keep a visible gap to the band edges.
+        // Inset the sidebar child by the shared rail margin so pills keep a visible gap to the band edges.
         var railPad = SpheneUI.Layout.NavRailPadX * ImGuiHelpers.GlobalScale;
         var sidebarMin = new Vector2(railMin.X + railPad, contentTopPos.Y);
         var sidebarSize = new Vector2(
@@ -1685,8 +1664,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         var outerBorder = MathF.Max(style.WindowBorderSize, 0f);
         var railRadius = MathF.Max(0f, style.WindowRounding - outerBorder);
         var windowDrawList = ImGui.GetWindowDrawList();
-        // Escape the inner content clip so the rail reaches the window edges
-        // like the title bar does; the bottom-left corner hugs the window arc.
         ImGui.PushClipRect(windowPos, windowPos + windowSize, false);
         windowDrawList.AddRectFilled(railMin, railMax, SpheneUI.ColorUtils.ToU32(sidebarBg),
             railRadius, ImDrawFlags.RoundCornersBottomLeft);
@@ -1720,8 +1697,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.BeginScrollArea("settings-content",
             new Vector2(available.X - sidebarWidth, available.Y),
             windowFlags: ImGuiWindowFlags.NoBackground, noPadding: true);
-        // The wrapper owns the top inset (mirroring the Hub's NavContent
-        // PagePadding) so embedded pages can start flush in both hosts.
+        // The wrapper owns the top inset (mirroring the Hub's NavContent PagePadding) so embedded pages start flush in both hosts.
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         DrawSettingsPageContent();
 
@@ -1731,17 +1707,14 @@ public class SettingsUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The settings nav buttons · standalone draws them inside its own
-    /// sidebar scroll area (with pinned categories collected for the pin
-    /// band); embedded inside the Sphene Hub rail they render in-flow and
-    /// categories simply scroll with the items.
+    /// The settings nav buttons -
+    /// the standalone draws them in its sidebar scroll area (pinned categories collected for the pin band);
+    /// embedded in the Hub rail they render in-flow and categories scroll with the items.
     /// </summary>
     private void DrawSettingsNavButtons(
         List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories, float pinnedCenterY)
     {
         var theme = SpheneTheme.Current;
-        // Per-category accents; dividers blend one category color into the next
-        // like the brand strip seam gradient.
         var accentGeneral = theme.AccentBlue;
         var accentAppearance = SpheneUI.Palette.EtherealPurple;
         var accentSync = SpheneUI.Palette.NetworkActive;
@@ -1784,8 +1757,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
         SidebarCategory("Advanced", accentAdvanced);
         SidebarButton("Performance", FontAwesomeIcon.TachometerAlt, SettingsPage.Performance, accentAdvanced);
-        // The debug tooling lives in the Hub's own Debug section - the nav
-        // entry under Advanced deep-links there instead of owning a page.
         if (SpheneUI.Layout.NavRailSegmentItem("Debug", FontAwesomeIcon.Bug, false, accentAdvanced))
         {
             Mediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.Debug));
@@ -1796,11 +1767,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The settings nav rendered inside the Sphene Hub rail · same items as
-    /// the standalone sidebar. When <paramref name="pinnedCategories"/>
-    /// is supplied, category labels are recorded so the hub can pin the
-    /// current one below its own fixed header · same behavior as the
-    /// standalone sidebar band.
+    /// The settings nav rendered inside the Hub rail - same items as the standalone sidebar;
+    /// pinnedCategories records category labels so the hub can pin the current one below its header.
     /// </summary>
     internal void DrawEmbeddedRail(
         List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories = null,
@@ -1818,10 +1786,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// The active settings page rendered inside an already-scrollable
-    /// container (the Sphene Hub nav content child) · no own scroll area.
-    /// </summary>
+    /// <summary>The active settings page rendered inside an already-scrollable container - no own scroll area.</summary>
     internal void DrawEmbeddedContent()
     {
         var previousScope = _embeddedScope;
@@ -1841,12 +1806,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// The Supporter hub page · renders only the supporter surfaces (the
-    /// Supporter page itself and the Nameplate studio) inside the hub's
-    /// scrollable content, without the settings rail or chrome. The embedded
-    /// page is clamped to the supporter set so it acts as its own surface.
-    /// </summary>
+    /// <summary>The Supporter hub page - renders only the supporter surfaces inside the hub's scrollable content, without settings rail or chrome.</summary>
     internal void DrawEmbeddedSupporterContent()
     {
         var previousScope = _embeddedScope;
@@ -1924,9 +1884,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
     private void DrawSettingsPageContent()
     {
-        // Both surfaces share one scroll child each · switching pages keeps a
-        // stale scroll offset that shifts fresh content and leaves an empty
-        // tail. Snap back to the top so each page starts from its header.
+        // Switching pages keeps a stale scroll offset that shifts fresh content -
+        // snap back to top so each page starts from its header.
         if (_embeddedScope)
         {
             if (_lastDrawnEmbeddedPage != _activeSettingsPage)
@@ -1940,18 +1899,12 @@ public class SettingsUi : WindowMediatorSubscriberBase
             _lastDrawnStandalonePage = _activeSettingsPage;
             ImGui.SetScrollY(0f);
         }
-        // Pages start flush · the host provides the top inset (the Hub's
-        // NavContent applies PagePadding; the standalone window adds the
-        // equivalent space in its scroll area before this runs).
         var contentAvail = ImGui.GetContentRegionAvail().X;
         var safeContentWidth = MathF.Max(220f * ImGuiHelpers.GlobalScale, contentAvail);
         var maxPageWidth = MathF.Min(safeContentWidth,
             SettingsPageContentMaxWidth * ImGuiHelpers.GlobalScale);
-        // Pages dock to the rail; the cap bounds only the right edge so wide
-        // windows keep a readable measure without a dead left margin.
-        // ContentRegion enforces it for every widget inside (wrapped text,
-        // right-aligned rows, stretched tables, full-width children) and
-        // pushes the matching content bound for docked controls.
+        // Pages dock to the rail. The cap bounds only the right edge so wide windows keep a readable measure.
+        // ContentRegion enforces it for every widget inside and pushes the matching bound.
         SpheneUI.Layout.ContentRegion(maxPageWidth, "settings-page", () =>
         {
             ImGui.PushItemWidth(MathF.Min(360f * ImGuiHelpers.GlobalScale,
@@ -2027,8 +1980,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         if (_activeSettingsPage != SettingsPage.Home)
             ImGui.Unindent(settingsOptionsIndentX);
         _lastTab = tabKey;
-        // The rail selection and the "?" help dock already name the section
-        // in both embedded and standalone mode - no title row is drawn.
         SpheneUI.Layout.RegisterPageHelp("settings-" + tabKey, () =>
         {
             SpheneUI.Text.MutedWrapped(description ?? "Settings for this section.",
@@ -2052,17 +2003,14 @@ public class SettingsUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Wraps a settings block in a section header + row group (see
-    /// <see cref="SpheneUI.Layout.RowGroup"/>): the iOS-style grouped
-    /// surface where each option control draws its own hairline separator.
-    /// Non-row content (previews, lists, custom blocks) renders inside the
-    /// same tonal surface without separators.
+    /// Wraps a settings block in a section header + Layout.RowGroup -
+    /// the iOS-style grouped surface where each option draws its own hairline separator;
+    /// non-row content renders without separators.
     /// </summary>
     private void DrawSettingsCard(string title, FontAwesomeIcon icon, Action content,
         string? description = null, Vector4? accent = null)
     {
-        // Inter-card spacing leads each card so the last card of a page ends
-        // flush at the shared bottom rule instead of leaving a stray dummy.
+        // Inter-card spacing leads each card so the last card ends flush at the shared bottom rule.
         if (_settingsCardIndex++ > 0)
         {
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
@@ -2078,18 +2026,12 @@ public class SettingsUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Uniform content inset for non-card rows on settings pages · cards and
-    /// section headers unindent to the full width, bare rows sit at this
-    /// indent so text aligns roughly with card content. Single grid token for
-    /// every page (was a per-page 8-14px table).
+    /// Uniform content inset for non-card rows on settings pages - cards/headers unindent to full width,
+    /// bare rows sit at this indent (single grid token, was a per-page table).
     /// </summary>
     private static float SettingsContentIndentX => SpheneUI.Spacing.X12.Scaled;
 
-    /// <summary>
-    /// Unscaled maximum width a settings page may occupy. Pages dock to the
-    /// rail, so wider windows only gain right margin · see
-    /// <see cref="DrawSettingsPageContent"/>.
-    /// </summary>
+    /// <summary>Unscaled maximum width a settings page may occupy - pages dock to the rail, so wider windows only gain right margin.</summary>
     private const float SettingsPageContentMaxWidth = 1040f;
 
     private static float GetSettingsSafeContentWidth()
@@ -2206,7 +2148,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         var rowHeight = 28f * ImGuiHelpers.GlobalScale;
         var rowMarginX = SpheneUI.Layout.ScrollAreaContentInset * ImGuiHelpers.GlobalScale;
         
-        // Use Avail width for alignment, safer than absolute WindowContentRegionMax in groups/children
         var availWidth = SpheneUI.Controls.BoundedAvailX();
         
         var nameColor = !isInstalled
@@ -2227,8 +2168,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         bool isToggling = (showToggle || showUpdate) && IsPluginToggleInProgress && string.Equals(TogglingPluginName, name, StringComparison.Ordinal);
         bool disableToggle = (showToggle || showUpdate) && IsPluginToggleInProgress && !isToggling;
 
-        // Resolve the right-edge control position up front so the row hit zone
-        // can cover everything left of it.
         var minBtnX = startPos.X + 200;
         var controlX = startPos.X + availWidth - rowMarginX;
         var btnText = showSettings ? (settingsLabel ?? "Settings") : (isInstalling ? "Installing..." : "Install");
@@ -2277,8 +2216,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         ImGui.SameLine();
         SpheneUI.Text.Colored(isToggling ? $"({TogglingPluginBusyLabel})" : $"({statusOrVersion})", ImGuiColors.DalamudGrey);
 
-        // Row hit zone: clicking anywhere on the label area triggers the row's
-        // primary action; hovering shows the plugin description.
         ImGui.SetCursorScreenPos(startPos);
         var rowHitWidth = MathF.Max(0f, updateX - startPos.X - spacingX);
         var rowClicked = ImGui.InvisibleButton("##rowhit", new Vector2(rowHitWidth, rowHeight));
@@ -2381,7 +2318,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             }
         }
         
-        // Move cursor past row
         ImGui.SetCursorScreenPos(new Vector2(startPos.X, startPos.Y + rowHeight));
     }
 
@@ -2466,7 +2402,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace();
         });
 
-        // --- Plugins Section ---
 
         string GetPluginStatusLabel(PluginInstallerService.PluginInstallState state)
         {
@@ -2478,7 +2413,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
         DrawSettingsCard("Sphene Plugins", FontAwesomeIcon.PuzzlePiece, () =>
         {
-            // 1. Sphene (Self)
             var assembly = System.Reflection.Assembly.GetExecutingAssembly();
             var version = assembly.GetName().Version;
             var versionString = version != null
@@ -2498,7 +2432,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 hasUpdate: spheneState.HasUpdate,
                 onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync(selfInternalName).ConfigureAwait(false));
 
-            // 2. ShrinkU (Built-in)
             bool shrinkUEnabled = _configService.Current.EnableShrinkUIntegration;
             DrawPluginListRow("ShrinkU", "Texture compression and optimization tool.", _shrinkUVersion, true, shrinkUEnabled,
                 onEnableAction: async () =>
@@ -2518,7 +2451,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
             SpheneUI.Layout.SectionSeparator("Required Plugins");
 
-            // 3. Penumbra (External)
             var penumbraState = _pluginInstaller.GetPluginInstallState("Penumbra");
             DrawPluginListRow("Penumbra", "Mod management framework. Required for Sphene.", GetPluginStatusLabel(penumbraState), penumbraState.IsInstalled, penumbraState.IsEnabled,
                 onInstallAction: async () =>
@@ -2532,7 +2464,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 hasUpdate: penumbraState.HasUpdate,
                 onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("Penumbra").ConfigureAwait(false));
 
-            // 4. Glamourer (External)
             var glamourerState = _pluginInstaller.GetPluginInstallState("Glamourer");
             DrawPluginListRow("Glamourer", "Appearance customization tool. Required for full functionality.", GetPluginStatusLabel(glamourerState), glamourerState.IsInstalled, glamourerState.IsEnabled,
                 onInstallAction: async () =>
@@ -2548,7 +2479,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
             SpheneUI.Layout.SectionSeparator("Optional Plugins");
 
-            // 5. Customize+
             var customizePlusState = _pluginInstaller.GetPluginInstallState("CustomizePlus");
             DrawPluginListRow("Customize+", "Body scale customization.", GetPluginStatusLabel(customizePlusState), customizePlusState.IsInstalled, customizePlusState.IsEnabled,
                 onInstallAction: async () =>
@@ -2562,7 +2492,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 hasUpdate: customizePlusState.HasUpdate,
                 onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("CustomizePlus").ConfigureAwait(false));
 
-            // 6. Heels
             var heelsState = _pluginInstaller.GetPluginInstallState("SimpleHeels");
             DrawPluginListRow("Heels", "Adjusts character height based on footwear.", GetPluginStatusLabel(heelsState), heelsState.IsInstalled, heelsState.IsEnabled,
                 onInstallAction: async () =>
@@ -2576,7 +2505,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 hasUpdate: heelsState.HasUpdate,
                 onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("SimpleHeels").ConfigureAwait(false));
 
-            // 7. Honorific
             var honorificState = _pluginInstaller.GetPluginInstallState("Honorific");
             DrawPluginListRow("Honorific", "Adds titles and plates to characters.", GetPluginStatusLabel(honorificState), honorificState.IsInstalled, honorificState.IsEnabled,
                 onInstallAction: async () =>
@@ -2588,7 +2516,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 hasUpdate: honorificState.HasUpdate,
                 onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("Honorific").ConfigureAwait(false));
 
-            // 8. Moodles
             var moodlesState = _pluginInstaller.GetPluginInstallState("Moodles");
             DrawPluginListRow("Moodles", "Status icon customization.", GetPluginStatusLabel(moodlesState), moodlesState.IsInstalled, moodlesState.IsEnabled,
                 onInstallAction: async () =>
@@ -2602,7 +2529,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 hasUpdate: moodlesState.HasUpdate,
                 onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("Moodles").ConfigureAwait(false));
             
-            // 9. PetNames
             var petNamesState = _pluginInstaller.GetPluginInstallState("PetRenamer");
             DrawPluginListRow("PetNames", "Custom names for minions and pets.", GetPluginStatusLabel(petNamesState), petNamesState.IsInstalled, petNamesState.IsEnabled,
                 onInstallAction: async () =>
@@ -2614,7 +2540,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 hasUpdate: petNamesState.HasUpdate,
                 onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("PetRenamer").ConfigureAwait(false));
 
-            // 10. Brio
             var brioState = _pluginInstaller.GetPluginInstallState("Brio");
             DrawPluginListRow("Brio", "Animation and posing tool.", GetPluginStatusLabel(brioState), brioState.IsInstalled, brioState.IsEnabled,
                 onInstallAction: async () =>
@@ -2720,9 +2645,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         else
         {
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-            // the action first: the live teaser + Browse is what the user came
-            // for - perks and linking info sit collapsed below so they fit on
-            // minimal window heights
             _supporterStudio.DrawTeaserCard(() => SetSettingsPage(SettingsPage.SupporterNameplate));
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
             _supporterStudio.DrawListRowCard(() => SetSettingsPage(SettingsPage.SupporterListRow));
@@ -2746,7 +2668,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
                     title: "How it works"));
         }
 
-        // the perks preview window draws while this page is open
         _supporterStudio.DrawUnlockWindow();
     }
 
@@ -2799,8 +2720,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         });
     }
 
-    /// <summary>Unindents to the card edge, runs the draw, re-indents · the shared
-    /// wrapper for every block on the supporter page.</summary>
+    /// <summary>Unindents to the card edge, runs the draw, re-indents - the shared wrapper for every block on the supporter page.</summary>
     private void DrawSupporterSection(Action content)
     {
         var settingsOptionsIndentX = SettingsContentIndentX;
@@ -3055,7 +2975,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             }
         }, "Softly blurs the game behind windows and the main panel.");
 
-        // ShrinkU integration settings moved to Overview page alongside version info
 
         DrawSettingsCard("Server Info Bar", FontAwesomeIcon.Server, () =>
         {
@@ -3320,10 +3239,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             _generalSectionActive = navClicked;
         }
         ImGui.SameLine(0, ImGui.GetStyle().ItemSpacing.X + 6f * ImGuiHelpers.GlobalScale);
-        // The enclosing ThemeTabContent scroll area appends its own
-        // ScrollAreaContentInset spacer after this child · without reserving
-        // for it the parent gains a sliver of scroll range and the wheel
-        // chaining pushes the whole nav column up when scrolling to bottom.
         var sectionsBottomReserve = ImGui.GetStyle().ItemSpacing.Y
             + SpheneUI.Layout.ScrollAreaContentInset * ImGuiHelpers.GlobalScale;
         if (SpheneUI.Layout.BeginFillToBottomScrollArea("GeneralThemeSections",
@@ -3496,13 +3411,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Draws all general theme sections stacked inside the sections scroll
-    /// child and keeps the left nav in sync: a queued nav click eases the
-    /// scroll toward that section (wheel input cancels), otherwise the scroll
-    /// position picks the highlighted nav entry. Section tops are recorded
-    /// relative to the first section so any padding cancels out.
-    /// </summary>
+    /// <summary>Draws all general theme sections and keeps the left nav in sync - a queued nav click eases the scroll toward that section.</summary>
     private void DrawGeneralThemeSections(ThemeConfiguration theme, ref bool themeChanged)
     {
         if (_generalScrollRequest >= 0 && _generalScrollRequest < _generalSectionTops.Length)
@@ -3587,7 +3496,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         SpheneUI.Text.ColoredWrapped("Changes apply immediately to the icon. Use the test buttons below to preview each effect.", ImGuiColors.DalamudYellow);
         SpheneUI.Layout.VerticalSpace();
 
-        // Helper to edit packed uint color as Vector4
         (bool Changed, uint NewValue) EditPackedColor(string label, uint packedColor)
         {
             var vec = ImGui.ColorConvertU32ToFloat4(packedColor);
@@ -3677,7 +3585,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             if (SpheneUI.Controls.SliderFloat("Bounce Speed##perm", ref permBounceSpd, 0.1f, 3.0f, "%.2f")) { cfg.IconPermBounceSpeed = permBounceSpd; configChanged = true; }
         }
 
-        // Mod Transfer
         if (SpheneUI.Controls.CollapsibleSection("Mod Transfer"))
         {
             var (modColorChanged, modColorNew) = EditPackedColor("Color##mod", cfg.IconModTransferColor);
@@ -3716,7 +3623,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             SpheneUI.Controls.HelpText("How long the badge dot remains visible. 0 = never expires until icon is clicked. Separate from effect duration.");
         }
 
-        // Pair Request
         if (SpheneUI.Controls.CollapsibleSection("Pair Request"))
         {
             var (pairColorChanged, pairColorNew) = EditPackedColor("Color##pair", cfg.IconPairRequestColor);
@@ -3755,7 +3661,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             SpheneUI.Controls.HelpText("How long the badge dot remains visible. 0 = never expires until icon is clicked. Separate from effect duration.");
         }
 
-        // Notification
         if (SpheneUI.Controls.CollapsibleSection("Notification"))
         {
             var (notifColorChanged, notifColorNew) = EditPackedColor("Color##notif", cfg.IconNotificationColor);
@@ -3840,7 +3745,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         SpheneUI.Text.Plain("Panel Spacing & Sizing");
         SpheneUI.Layout.Separator();
         
-        // Panel Spacing Settings
         
         var compactItemSpacing = theme.CompactItemSpacing;
         if (SpheneUI.Controls.SliderFloat2("Panel Item Spacing", ref compactItemSpacing, 0.0f, 20.0f, "%.1f"))
@@ -4681,17 +4585,13 @@ public class SettingsUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.VerticalSpace();
         }
         
-        // Apply changes in real-time
         if (themeChanged)
         {
             theme.NotifyThemeChanged();
         }
     }
 
-    /// <summary>
-    /// Back/forward arrows plus the crumb pill inside the chrome title bar  · 
-    /// the same cluster the hub draws in its header, minus the profile card.
-    /// </summary>
+    /// <summary>Back/forward arrows plus the crumb pill inside the chrome title bar - the same cluster the hub draws in its header.</summary>
     private void DrawSettingsTitleCluster(Vector2 zoneMin, Vector2 zoneMax)
     {
         var scale = SpheneUI.Scale;
@@ -4727,18 +4627,20 @@ public class SettingsUi : WindowMediatorSubscriberBase
             zoneMax.X - crumbX, category, label, null);
     }
 
-    /// <summary>Raised when the active settings page changes through user navigation · args are (previous, next, embedded). The hub folds embedded-surface changes into its own breadcrumb/history.</summary>
+    /// <summary>
+    /// Raised when the active settings page changes - args are (previous, next, embedded);
+    /// the hub folds embedded changes into its own breadcrumb/history.
+    /// </summary>
     internal event Action<SettingsPage, SettingsPage, bool>? SettingsPageChanged;
 
-    /// <summary>The page the Hub-embedded settings shows · read by the hub for its crumb. The standalone window has its own page state.</summary>
+    /// <summary>The page the Hub-embedded settings shows - read by the hub for its crumb.</summary>
     internal SettingsPage ActiveSettingsPageValue => _embeddedSettingsPage;
 
     /// <summary>Label of the embedded settings page for the hub breadcrumb.</summary>
     internal string ActiveCrumbLabel => SettingsCrumbInfo(_embeddedSettingsPage).Label;
 
-    /// <summary>Applies a page to the Hub-embedded settings without recording it in history · used for hub-driven restores.</summary>
-    /// <summary>Selects a release in the release-notes view (news cards,
-    /// hub history restore).</summary>
+    /// <summary>Applies a page to the Hub-embedded settings without recording it in history - used for hub-driven restores.</summary>
+    /// <summary>Selects a release in the release-notes view.</summary>
     internal void SelectReleaseNote(string version)
         => _releaseChangelogUi.SelectRelease(version);
 
@@ -4747,16 +4649,15 @@ public class SettingsUi : WindowMediatorSubscriberBase
         _embeddedSettingsPage = page;
     }
 
-    /// <summary>Applies a page to the standalone settings surface without recording it in history · used by hosted workbench fixtures.</summary>
+    /// <summary>Applies a page to the standalone settings surface without recording history - used by workbench fixtures.</summary>
     internal void ApplyStandaloneSettingsPageQuiet(SettingsPage page)
     {
         _standaloneSettingsPage = page;
     }
 
     /// <summary>
-    /// Fresh entry into the Hub-embedded settings lands on <paramref name="page"/>
-    /// · the embedded surface doesn't resurrect its last tab on a new visit.
-    /// History restores (SubPage on the hub location) bypass this.
+    /// Fresh entry into the Hub-embedded settings lands on page - the embedded surface does not resurrect its last tab;
+    /// history restores bypass this.
     /// </summary>
     internal void ResetEmbeddedNavigation(SettingsPage page = SettingsPage.Home)
     {
@@ -4819,7 +4720,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         SpheneUI.Text.ColoredWrapped("Basic colors form the foundation of your theme. These colors are used throughout the interface for primary elements.", ImGuiColors.DalamudGrey);
         SpheneUI.Layout.VerticalSpace();
         
-        // Primary Colors
         SpheneUI.Text.Plain("Primary Colors");
         SpheneUI.Layout.Separator();
         
@@ -4841,7 +4741,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         
         SpheneUI.Layout.VerticalSpace();
         
-        // Accent Colors
         SpheneUI.Text.Plain("Accent Colors");
         SpheneUI.Layout.Separator();
         
@@ -4863,7 +4762,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         
         SpheneUI.Layout.VerticalSpace();
         
-        // Text Colors
         SpheneUI.Text.Plain("Text Colors");
         SpheneUI.Layout.Separator();
         
@@ -4901,7 +4799,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         
         SpheneUI.Layout.VerticalSpace();
         
-        // Interactive Colors
         SpheneUI.Text.Plain("Interactive Colors");
         SpheneUI.Layout.Separator();
         
@@ -5381,7 +5278,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private string _saveThemeName = "";
     private string _selectedPresetTheme = "";
     
-    // Theme change tracking
     private bool _hasUnsavedThemeChanges = false;
     private readonly UnsavedChangesToast _themeToast = new();
     private ThemeConfiguration? _originalThemeState = null;
@@ -5427,22 +5323,18 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
     private void DrawThemeSelector()
     {
-        // Get all available themes (built-in + custom)
         var builtInThemes = ThemePresets.BuiltInThemes.Keys.ToList();
         var customThemes = ThemeManager.GetAvailableThemes();
         var allThemes = new List<string>();
         
-        // Add built-in themes first
         allThemes.AddRange(builtInThemes);
         
-        // Add separator if we have custom themes
         if (customThemes.Any())
         {
             allThemes.Add("--- Custom Themes ---");
             allThemes.AddRange(customThemes);
         }
         
-        // Current selection - load from configuration
         var savedTheme = ThemeManager.GetSelectedTheme();
         if (!string.IsNullOrEmpty(savedTheme))
             _selectedPresetTheme = savedTheme;
@@ -5460,7 +5352,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         {
             var selectedTheme = allThemes[currentIndex];
             
-            // Skip separator entries
             if (selectedTheme.StartsWith("---", StringComparison.Ordinal)) return;
             
             _selectedPresetTheme = selectedTheme;
@@ -5488,7 +5379,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             ApplySelectedPresetTheme("Default Sphene", builtInThemes);
         }
         
-        // Theme Management Actions
         SpheneUI.Layout.VerticalSpace();
 
         if (SpheneUI.Controls.Button("New Theme"))
@@ -5497,7 +5387,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             ImGui.OpenPopup("SaveThemePopup");
         }
 
-        // Save Theme Popup
         if (SpheneUI.Popups.BeginStyled("SaveThemePopup"))
         {
             DrawSaveThemePopup();
@@ -5507,9 +5396,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         DrawThemeToast();
     }
 
-    /// <summary>Commits the pending theme edits · saves over the current
-    /// custom theme, or asks for a name when the theme is a built-in or
-    /// unnamed one.</summary>
+    /// <summary>Commits the pending theme edits - saves over the current custom theme, or asks for a name on built-in/unnamed themes.</summary>
     private void SaveThemeChanges()
     {
         if (!string.IsNullOrEmpty(_currentThemeName)
@@ -5530,8 +5417,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Drops the pending theme edits · restores the snapshot taken
-    /// when the settings surface opened (defaults as fallback).</summary>
+    /// <summary>Drops the pending theme edits - restores the snapshot taken when the settings surface opened.</summary>
     private void ResetThemeChanges()
     {
         if (_originalThemeState != null)
@@ -5546,8 +5432,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         _hasUnsavedThemeChanges = false;
     }
 
-    /// <summary>The floating unsaved-changes bar for the theme page · rides
-    /// the bottom of the settings content while theme edits are pending.</summary>
+    /// <summary>The floating unsaved-changes bar for the theme page - rides the bottom of the settings content while edits are pending.</summary>
     private void DrawThemeToast()
     {
         var wMin = ImGui.GetWindowPos() + ImGui.GetWindowContentRegionMin();
@@ -5570,13 +5455,11 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
         if (builtInThemes.Contains(themeName, StringComparer.Ordinal))
         {
-            // Apply built-in theme
             sourceTheme = ThemePresets.BuiltInThemes[themeName];
             ThemePropertyCopier.Copy(sourceTheme, currentTheme);
         }
         else
         {
-            // Apply custom theme
             sourceTheme = ThemeManager.LoadTheme(themeName);
             if (sourceTheme != null)
             {
@@ -5584,7 +5467,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
             }
         }
 
-        // Apply icon theme settings from the loaded/preset theme to config
         if (sourceTheme != null)
         {
             var cfg = _configService.Current;
@@ -5650,10 +5532,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
             _configService.Save();
         }
 
-        // Save selected theme to configuration for persistence
         ThemeManager.SetSelectedTheme(themeName);
 
-        // Reset change tracking when applying a preset theme
         _hasUnsavedThemeChanges = false;
         _currentThemeName = themeName;
         _originalThemeState = currentTheme.Clone();
@@ -5679,7 +5559,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         if (_originalThemeState == null || !_hasUnsavedThemeChanges)
             return false;
             
-        // Check if current theme is a custom theme (not built-in)
         var builtInThemes = ThemePresets.BuiltInThemes.Keys.ToList();
         var isCustomTheme = !builtInThemes.Contains(_currentThemeName, StringComparer.Ordinal);
         
@@ -5690,7 +5569,6 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
         else
         {
-            // Show prompt to create new theme for built-in themes
             _showThemeSavePrompt = true;
             return true; // Show prompt, keep window open
         }

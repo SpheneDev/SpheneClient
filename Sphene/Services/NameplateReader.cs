@@ -15,14 +15,13 @@ using System.Text;
 
 namespace Sphene.Services;
 
-/// <summary>Reads all per-plate state from AddonNamePlate: screen rects, node
-/// transforms, text layout, visibility flags, icon nodes and the bake hooks used
-/// to capture the game's own text rasterization. Owns nothing else.</summary>
+/// <summary>
+/// Reads all per-plate state from AddonNamePlate: screen rects, transforms, text layout, flags,
+/// icon nodes and the bake hooks for the game's own text rasterization.
+/// </summary>
 internal sealed unsafe class NameplateReader : IDisposable
 {
     internal const int MaxNamePlateObjects = 50;
-    // image-node mask slots per plate: NameIcon, MarkerIcon, plus extra
-    // nodes found inside the plate component (job icon, ...)
     internal const int IconSlots = 8;
     private static readonly PlateTune DefaultTune = new(Vector2.Zero, Vector2.Zero, 1f, 1f, Vector2.Zero,
         1f, 1f, 1f, Vector2.Zero);
@@ -58,15 +57,10 @@ internal sealed unsafe class NameplateReader : IDisposable
     private readonly int[] _plateBakeAlpha = new int[MaxNamePlateObjects];
     private readonly bool[] _plateIsBaked = new bool[MaxNamePlateObjects];
     private readonly bool[] _plateIsMinion = new bool[MaxNamePlateObjects];
-    // UI3D ObjectKind == PlayerCharacter - geo/scale instrumentation stays
-    // scoped to real players instead of bells, boards and battle NPCs
+    // ObjectKind == PlayerCharacter - instrumentation stays scoped to real players.
     private readonly bool[] _plateIsPlayer = new bool[MaxNamePlateObjects];
     private readonly bool[] _plateIsTarget = new bool[MaxNamePlateObjects];
     private int _selfPlate = -1;
-    // world-anchored chrome that renders over nameplates lives in separate
-    // addons - the target cursor arrow, chat bubbles (MiniTalk) and enemy
-    // cast bars all occlude our overlay draws, so their image nodes join the
-    // mask set like plate icons (real pixels, not bounds)
     private const int CursorSlots = 16;
     private readonly Vector4[] _cursorRects = new Vector4[CursorSlots];
     private readonly nint[] _cursorSrv = new nint[CursorSlots];
@@ -74,22 +68,14 @@ internal sealed unsafe class NameplateReader : IDisposable
     private readonly Vector4[] _cursorUv = new Vector4[CursorSlots];
     private readonly float[] _cursorAlpha = new float[CursorSlots];
     private readonly byte[] _cursorPartCnt = new byte[CursorSlots];
-    // node pointers behind the captured slots - the underscore/underscore-less
-    // addon spellings resolve to the same unit, so pointer dedupe stops each
-    // element joining the occluder set twice
+    // Underscore/underscore-less addon spellings resolve to the same unit - pointer dedupe stops double-emitting.
     private readonly nint[] _cursorNodePtrs = new nint[CursorSlots];
-    // HUD units above the nameplate depth layer - chat, menus, hotbars and
-    // dialogs all draw over plates, so their real image pixels occlude our
-    // overlays wherever they overlap; solid rects carry units whose nodes
-    // resolve no texture (text bodies, pure containers)
     private const int HudSlots = 160;
     private const int NineGridCells = 9;
-    // component nodes report NodeType 10xx at runtime (xx = component type),
-    // not the NodeType.Component sentinel
+    // Component nodes report NodeType 10xx at runtime, not the Component sentinel.
     private const int ComponentNodeTypeBase = 1000;
-    // AtkUnitManager keeps 13 depth-layer draw groups; AtkUnitBase.DepthLayer
-    // (Flags198 bits 16-19) names each loaded unit's group directly, so the
-    // scan never touches the AtkUnitList arrays themselves
+    // AtkUnitBase.DepthLayer (Flags198 bits 16-19) names each unit's draw group directly -
+    // the AtkUnitList arrays are never touched.
     private const int HudDepthLayers = 13;
     private readonly Vector4[] _hudRects = new Vector4[HudSlots];
     private readonly nint[] _hudSrv = new nint[HudSlots];
@@ -100,22 +86,14 @@ internal sealed unsafe class NameplateReader : IDisposable
     private readonly byte[] _hudPartIdx = new byte[HudSlots];
     private readonly byte[] _hudLayer = new byte[HudSlots];
     private int _hudCurLayer = -1;
-    // current unit's draw alpha folded into every emitted mask - a show/hide
-    // tween ramps it while the unit still paints, letting occlusions fade
-    // with the real window animation instead of popping
     private float _hudUnitA = 1f;
-    // linked-unit group for docked/hosted panels that paint inside their
-    // host's pass instead of sitting in a depth layer themselves
     private const int HudLinkedLayer = 13;
-    // AllLoadedUnitsList holds up to 256 entries - the drawn set must fit
-    // every loaded unit or the front-first sort never sees the tail
     private const int HudDrawnMax = 256;
     private readonly nint[] _hudDrawnUnits = new nint[HudDrawnMax];
     private readonly ushort[] _hudDrawnIds = new ushort[HudDrawnMax];
     private readonly int[] _hudDrawnKeys = new int[HudDrawnMax];
     private int _hudDrawnCount;
-    // emitted node pointers - the list-item tree walk overlaps the renderer's
-    // flat UldManager list, so re-visiting a node must not double-emit
+    // The list-item tree walk overlaps the flat UldManager list - dedupe emitted node pointers.
     private readonly nint[] _hudNodePtrs = new nint[HudSlots];
     private int _hudCount;
     private int _hudScanUnits;
@@ -141,19 +119,13 @@ internal sealed unsafe class NameplateReader : IDisposable
     public byte[] HudPartCnt => _hudPartCnt;
     public byte[] HudPartIdx => _hudPartIdx;
     public byte[] HudLayer => _hudLayer;
-    /// <summary>Bitmask of depth layers included in the scan - bits 0-12 are
-    /// the game's draw layers, bit 13 the docked/hosted linked-unit group.</summary>
+    /// <summary>Depth layers in the scan - bits 0-12 game draw layers, bit 13 the linked-unit group.</summary>
     public int HudLayerMask = 0x3FFF;
-    // set from SupporterNameplateDebugLog - geo/scale instrumentation stays
-    // silent unless the diagnostics toggle is on
+    // Set from SupporterNameplateDebugLog - instrumentation stays silent unless the toggle is on.
     public bool DebugLog;
-    /// <summary>Cell mapping used for multi-part nine-grids - 0 row-major,
-    /// 1 corners-first, 2 corners-then-sides, 3 column-major. Diagnostic
-    /// switch while the authored part order is being identified.</summary>
+    /// <summary>Cell mapping for multi-part nine-grids - diagnostic switch while the authored order is identified.</summary>
     public int HudNineOrder;
     private int _cursorCount;
-    // addons rendered above the nameplate layer, scanned for image nodes
-    // every collect - name variants cover the runtime's underscore prefixes
     private static readonly string[] OccluderAddons =
         { "_TargetCursor", "TargetCursor", "_MiniTalk", "MiniTalk",
           "_CastBarEnemy", "CastBarEnemy", "_TargetInfo", "TargetInfo" };
@@ -177,18 +149,12 @@ internal sealed unsafe class NameplateReader : IDisposable
     private readonly int[] _plateFontSize = new int[MaxNamePlateObjects];
     private readonly int[] _plateCharSpacing = new int[MaxNamePlateObjects];
     private readonly int[] _plateFontType = new int[MaxNamePlateObjects];
-    // the node's own layout/style bytes: TextFlags carries the Edge (outline)
-    // pass, LineSpacing the real line pitch the renderer was configured with,
-    // EdgeColor/BackgroundColor whether extra layers draw at all
     private readonly int[] _plateTextFlags = new int[MaxNamePlateObjects];
     private readonly byte[] _plateLineSpacing = new byte[MaxNamePlateObjects];
     private readonly byte[] _plateEdgeAlpha = new byte[MaxNamePlateObjects];
     private readonly byte[] _plateBgAlpha = new byte[MaxNamePlateObjects];
     private readonly short[] _plateIconXAdj = new short[MaxNamePlateObjects];
     private readonly short[] _plateIconYAdj = new short[MaxNamePlateObjects];
-    // nameplate image-node icons (duty/party/marker), captured per plate so
-    // the mask pass can cut them by their real texture pixels, not node bounds
-    // - slot 0 holds NameIcon, slot 1 holds MarkerIcon
     private readonly Vector4[] _plateIconRects = new Vector4[MaxNamePlateObjects * IconSlots];
     private readonly nint[] _plateIconSrv = new nint[MaxNamePlateObjects * IconSlots];
     private readonly uint[] _plateIconTexKey = new uint[MaxNamePlateObjects * IconSlots];
@@ -197,30 +163,22 @@ internal sealed unsafe class NameplateReader : IDisposable
     private readonly byte[] _plateIconWrap = new byte[MaxNamePlateObjects * IconSlots];
     private readonly byte[] _plateIconPartCnt = new byte[MaxNamePlateObjects * IconSlots];
     private readonly uint[] _plateIconId = new uint[MaxNamePlateObjects * IconSlots];
-    // ui/icon/210000/210205 - the generic badge the addon pre-loads into the
-    // dynamic status nodes; loaded and visible-flagged but never rasterized,
-    // so it must not emit masks (a real status replaces the id and captures)
+    // ui/icon/210000/210205 - the pre-loaded badge in dynamic status nodes. Never rasterized, must not emit masks.
     private const uint StatusPlaceholderIconId = 210205;
     private readonly byte[] _plateIconLive = new byte[MaxNamePlateObjects];
     private readonly int[] _plateIconSig = new int[MaxNamePlateObjects * IconSlots];
-    // sig for the part-resolve diagnostic - one log line per change so a
-    // stable plate layout stays quiet
     private readonly int[] _iconResolveSig = new int[MaxNamePlateObjects * IconSlots];
     private readonly HashSet<uint> _iconPlaceholderSeen = new();
-    // offset into the uld parts list for the alternate icon set - the
-    // job-icon layout draws different parts through it (0x48A on the addon)
+    // Uld parts offset for the alternate icon set (0x48A on the addon) - the job-icon layout draws different parts.
     private ushort _alternatePartId;
-    // final computed layout for the live info window: pitch, blockH, top, drawBottom
+    // Final computed layout for the live info window.
     private readonly Vector4[] _plateDbgGeom = new Vector4[MaxNamePlateObjects];
     private readonly Vector4[] _plateFontInfo = new Vector4[MaxNamePlateObjects];
     private readonly int[]?[] _plateGlyphSeq = new int[]?[MaxNamePlateObjects];
-    // payload byte offset after each seq element plus the node's measured
-    // width through each element - diagnostic comparison against the
-    // reconstructed pens so real layout steps can be pinned down
+    // Element byte offsets + measured widths - diagnostic comparison against the reconstructed pens.
     private readonly int[]?[] _plateGlyphEnds = new int[]?[MaxNamePlateObjects];
     private readonly float[]?[] _plateCells = new float[]?[MaxNamePlateObjects];
-    // GetTextDrawSize answers in distance-scaled units - cells are only valid
-    // at the line width they were measured at, so keep it for rescaling
+    // GetTextDrawSize answers in distance-scaled units - cells are only valid at their measured line width.
     private readonly float[] _plateCellsW = new float[MaxNamePlateObjects * 2];
     private readonly long[] _plateMeasureHash = new long[MaxNamePlateObjects];
     private readonly byte[]?[] _platePayload = new byte[]?[MaxNamePlateObjects];
@@ -228,30 +186,19 @@ internal sealed unsafe class NameplateReader : IDisposable
     private readonly byte[] _plateNodeAlpha = new byte[MaxNamePlateObjects];
     private readonly Vector4[] _plateLineBytes = new Vector4[MaxNamePlateObjects];
     private readonly Vector2[] _plateLineSize = new Vector2[MaxNamePlateObjects * 2];
-    // each line's slot step at render scale - lineH×s stored per line slot at
-    // emission: [i*2] is the top line's step, [i*2+1] the bottom line's
     private readonly float[] _plateLineStep = new float[MaxNamePlateObjects * 2];
     private readonly Vector4[] _plateNameLine = new Vector4[MaxNamePlateObjects];
     private readonly Vector4[] _plateTitleLine = new Vector4[MaxNamePlateObjects];
     private readonly Vector4[] _plateNodeRect = new Vector4[MaxNamePlateObjects];
     private readonly Vector4[] _plateContainerRect = new Vector4[MaxNamePlateObjects];
     private readonly Vector4[] _plateCollisionRect = new Vector4[MaxNamePlateObjects];
-    // block anchor captured from NameText->ScreenX at OnDataUpdate time -
-    // ScreenX still holds the previously rendered frame's position, so this
-    // lives in the same render space the icon/test-rect anchor (platePos via
-    // collision->ScreenX) uses. Bands and masks anchored here move exactly
-    // like the rect instead of riding the newer number-array position.
     private readonly Vector2[] _plateSBlock = new Vector2[MaxNamePlateObjects];
-    // the sb value from the previous frame - the title currently on screen was
-    // drawn with it, so masks anchored to the fresh sb lead the text by a frame
+    // The previous frame's sb - the visible title was drawn with it. Fresh-sb masks would lead the text by a frame.
     private readonly Vector2[] _plateSBlockDrawn = new Vector2[MaxNamePlateObjects];
-    // the node's bottom-center anchor captured inside BakePlateRenderer.Draw -
-    // the exact state the visible text was drawn with, no frame-phase guessing
     private readonly Vector4[] _plateDrawnState = new Vector4[MaxNamePlateObjects];
     private readonly int[] _plateDrawnFrame = new int[MaxNamePlateObjects];
     private int _drawFrameCounter;
-    // quantized-geometry signature per plate - distance stepping shows up as
-    // abrupt changes in node scale, bake alpha and measured line width
+    // Quantized-geometry signature per plate - distance stepping shows as abrupt scale/alpha/width changes.
     private readonly Vector4[] _plateGeoSig = new Vector4[MaxNamePlateObjects];
     private readonly float[] _plateScaleSig = new float[MaxNamePlateObjects];
     private long _geoLogTicks;
@@ -264,12 +211,7 @@ internal sealed unsafe class NameplateReader : IDisposable
     private readonly byte[] _plateAreaAlign = new byte[MaxNamePlateObjects];
     private readonly float[] _plateOrder = new float[MaxNamePlateObjects];
     private readonly bool[] _plateHasRect = new bool[MaxNamePlateObjects];
-    // whether the name text bit in VisibilityFlags is set - Sphene-owned
-    // drawables anchor to the name line, so a gauge-only plate must not
-    // carry our icon/label/FX either
     private readonly bool[] _plateNameVisible = new bool[MaxNamePlateObjects];
-    // effective draw alpha (root × name node alpha) - plate fade transitions
-    // move these bytes, so our overlays multiply their tint by it
     private readonly float[] _plateContentAlpha = new float[MaxNamePlateObjects];
     private readonly System.Text.StringBuilder _plateOrderDebug = new(96);
     private string? _plateDebug;
@@ -344,8 +286,7 @@ internal sealed unsafe class NameplateReader : IDisposable
     public byte[] IconPartCnt => _plateIconPartCnt;
     public uint[] IconIds => _plateIconId;
     public ushort AlternatePartId => _alternatePartId;
-    /// <summary>Extra tuning factor on icon mask quads - non-stretch icon
-    /// draws can come out smaller than the node/part dims the uld reports.</summary>
+    /// <summary>Extra tuning factor on icon mask quads - non-stretch draws can come out smaller than the uld dims.</summary>
     public float IconMaskScale { get; set; } = 1f;
     public byte[] IconLive => _plateIconLive;
     public int[] IconSig => _plateIconSig;
@@ -410,11 +351,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         try { _bakePrepareHook?.Dispose(); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to dispose bake prepare hook"); }
     }
 
-    /// <summary>
-    /// Snapshots every visible nameplate's content rect and stack rank (the
-    /// game's per-plate <c>Priority</c>) so icons are clipped by plates that
-    /// natively render in front of ours.
-    /// </summary>
+    /// <summary>Snapshots every visible nameplate's content rect and stack rank so icons clip behind plates that natively render in front.</summary>
     public unsafe void Collect(bool verbose)
     {
         Array.Clear(_plateHasRect, 0, MaxNamePlateObjects);
@@ -474,13 +411,8 @@ internal sealed unsafe class NameplateReader : IDisposable
                 }
             }
         }
-        // UI3DModule's plate→object map reports the real object kind -
-        // Companion (the cosmetic follower) is only kept for the debug
-        // marker now: whether ANY plate occludes is decided by the game's
-        // own VisibilityFlags in the number array, so display-name settings
-        // (off / only-when-targeted / per type) are followed automatically.
-        // The same map carries each plate's GameObject - cache its distance
-        // so the scale-step log can report real yalms
+        // The plate>object map reports real object kind. Occlusion is decided by the game's own VisibilityFlags. The map also
+        // carries each plate's GameObject - cache its distance for the scale-step log.
         var ui3d = UIModule.Instance()->GetUI3DModule();
         var lp = _objectTable.LocalPlayer;
         if (ui3d != null)
@@ -500,9 +432,6 @@ internal sealed unsafe class NameplateReader : IDisposable
                 _plateIsTarget[info->NamePlateIndex] = go != null && target != null && go == target->Target;
                 if (go != null && lp != null && (nint)go == lp.Address)
                     _selfPlate = info->NamePlateIndex;
-                // the game already resolves each plate's distance in yalms
-                // while sorting its infos - cheaper and steadier than
-                // subtracting positions ourselves
                 _plateObjDist[info->NamePlateIndex] = info->DistanceFromPlayer;
                 _plateWorldPos[info->NamePlateIndex] = go != null
                     ? new Vector3(go->Position.X, go->Position.Y, go->Position.Z)
@@ -518,15 +447,11 @@ internal sealed unsafe class NameplateReader : IDisposable
             var root = (AtkResNode*)plate->RootComponentNode;
             if (root == null || !root->IsVisible() || root->Alpha_2 == 0)
                 continue;
-            // the object marks the local player's plate itself - a second
-            // signal next to the GameObject pointer comparison
+            // The object marks the local player's plate - a second signal next to the GameObject pointer.
             if (plate->IsLocalPlayer)
                 _selfPlate = i;
             _plateKind[i] = (byte)plate->NamePlateKind;
-            // the game keeps hidden nameplates updated but transparent - the
-            // display-name settings (per type, incl. "when targeted" modes)
-            // land in VisibilityFlags; when neither name text nor gauge is
-            // drawn this plate occludes nothing.
+            // Hidden nameplates stay updated but transparent via VisibilityFlags - a plate drawing nothing occludes nothing.
             if ((_plateVisFlags[i] & 0x3) == 0)
             {
                 if (verbose)
@@ -535,9 +460,6 @@ internal sealed unsafe class NameplateReader : IDisposable
                         .Append(_plateIsMinion[i] ? "m " : " ");
                 continue;
             }
-            // the game promotes the hard-target plate to the front without
-            // touching NamePlateObject.Priority - boost it past every regular
-            // plate; IsRenderedOnTop sits above even that
             _plateOrder[i] = plate->Priority
                 + (_plateIsTarget[i] ? 1000f : 0f)
                 + (root->IsRenderedOnTop ? 10000f : 0f);
@@ -545,8 +467,6 @@ internal sealed unsafe class NameplateReader : IDisposable
             if (rect == Vector4.Zero)
                 continue;
             _plateChrome[i] = PlateChromeRect(plate, i);
-            // captured icon rects (named + extra image nodes) union into the
-            // plate's content bound so they take part in occlusion
             for (var s = 0; s < IconSlots; s++)
             {
                 var ir = _plateIconRects[i * IconSlots + s];
@@ -593,11 +513,8 @@ internal sealed unsafe class NameplateReader : IDisposable
     }
 
     /// <summary>
-    /// Stores this plate's text block rect plus its rendered title/name strings
-    /// so the GPU mask can clip icon pixels against real glyph coverage.
-    /// The text node is drawn through the addon's custom bake path, so its
-    /// ScreenX/ScreenY stay stale - the real anchor is the accumulated
-    /// parent-chain transform, the same thing DrawBaked uses.
+    /// Stores the text block rect + rendered strings for the glyph mask - ScreenX/Y stay stale,
+    /// the real anchor is the parent-chain transform.
     /// </summary>
     private unsafe void MapTextRect(AddonNamePlate.NamePlateObject* plate, int index, byte** strings)
     {
@@ -613,8 +530,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         _plateTextH[index] = plate->TextH;
         _plateDrawOriginal[index] = plate->DrawOriginalText;
         var nameNode = plate->NameText;
-        // the node's own measured text bounds - GetTextDrawSize is the same
-        // measurement the renderer performs with the real font set
+        // The node's own measured bounds - the same GetTextDrawSize the renderer performs.
         ushort tdW = 0, tdH = 0;
         var alignByte = nameNode != null ? nameNode->AlignmentFontType : (byte)0;
         _plateNodeAlpha[index] = nameNode != null
@@ -678,11 +594,9 @@ internal sealed unsafe class NameplateReader : IDisposable
             MeasureLine(nameNode, np, (int)lb.X, (int)lb.Y, index * 2);
             if (lb.Z >= 0)
                 MeasureLine(nameNode, np, (int)lb.Z, (int)lb.W, index * 2 + 1);
-            // the per-element cell measures only change with the payload or
-            // the node's text setup - skip the O(n) native calls otherwise.
-            // they also freeze the line width of their build tick, and every
-            // ushort of suffix-measure rounding amplifies with the rescale
-            // ratio - so rebuild once the live width drifts visibly away
+            // Cell measures only change with payload or node setup -
+            // skip the O(n) native calls otherwise. Rebuild once the live width drifts (ushort rounding amplifies with the rescale
+            // ratio).
             var cw0 = _plateCellsW[index * 2];
             var cw1 = _plateCellsW[index * 2 + 1];
             var w0 = _plateLineSize[index * 2].X;
@@ -735,9 +649,8 @@ internal sealed unsafe class NameplateReader : IDisposable
         _plateContainerRect[index] = NodeScreenRect(plate->NameContainer);
         _plateCollisionRect[index] = NodeScreenRect((AtkResNode*)plate->NameplateCollision, true);
         var stn = (AtkResNode*)plate->NameText;
-        // the plate's accumulated render scale (size option × distance) -
-        // the text node carries an extra 0.5 counter-scale for its 2x bake,
-        // so prefer the collision node and halve the text node as fallback
+        // Accumulated render scale (size option x distance) - the text node carries a 0.5 counter-scale for its 2x bake,
+        // so prefer the collision node.
         var colScale = NodeTransformScale((AtkResNode*)plate->NameplateCollision);
         if (colScale.X > 0.01f)
             _plateRenderScale[index] = colScale.X;
@@ -746,12 +659,6 @@ internal sealed unsafe class NameplateReader : IDisposable
             var txtScale = NodeTransformScale(stn).X;
             _plateRenderScale[index] = txtScale > 0.01f ? txtScale * 2f : 1f;
         }
-        // block anchor semantics are bottom-center - ScreenY alone is the
-        // node's top edge, so hang the anchor at its bottom. Read every frame:
-        // ScreenX/Y only become current once the ATK draw ran. The drawn size
-        // is Width/Height times the transform matrix magnitude - GetScaleX/Y
-        // is the plain local scale (stays ~0.5) while the transform carries
-        // the distance resample, so far plates drifted right/down before.
         var tsx = 0f;
         var tsy = 0f;
         if (stn != null)
@@ -777,17 +684,13 @@ internal sealed unsafe class NameplateReader : IDisposable
     }
 
     /// <summary>
-    /// Recomputes the plate's ink/name/title rects from the game's own plate
-    /// position and the cached text measurements. Runs every frame - the number
-    /// array position tracks the plate each frame while the camera moves.
+    /// Recomputes the plate's ink/name/title rects from the plate position and cached text measurements -
+    /// runs every frame while the camera moves.
     /// </summary>
     private void ComputePlateRects(int index)
     {
-        // every readable position source - node ScreenX, number array, and
-        // even the state inside the game's own draw call - holds the CURRENT
-        // update's data, while the title on screen was drawn from the
-        // previous update's. So the previous frame's anchor is primary; the
-        // draw-time capture is the fallback for plates without history.
+        // Every position source holds the CURRENT update's data while the on-screen text was drawn from the previous -
+        // the previous frame's anchor is primary, the draw-time capture the fallback.
         var game = _plateGameRect[index];
         var drawn = _plateDrawnState[index];
         var hasDrawn = drawn != Vector4.Zero
@@ -818,9 +721,6 @@ internal sealed unsafe class NameplateReader : IDisposable
         var nodeCenterY = eff != Vector4.Zero
             ? eff.Y - nodeH * 0.5f
             : nodeTop + nodeH * 0.5f;
-        // PrepareNode's TextDrawArea is the node's own rect at draw time - but
-        // like every other current-frame source it runs one update ahead of the
-        // text on screen, so it only fills in where no drawn anchor exists
         var area = _plateAreaRect[index];
         var areaCx = (area.X + area.Z) * 0.5f;
         var areaOk = area != Vector4.Zero && _plateAreaFrame[index] >= _drawFrameCounter - 1
@@ -830,8 +730,6 @@ internal sealed unsafe class NameplateReader : IDisposable
         var drawBottom = eff != Vector4.Zero ? eff.Y
             : (areaOk ? area.W : nodeTop + nodeH);
         var drawH = MathF.Max(drawBottom - drawTop, 1f);
-        // name + title are separate lines inside the same node text; a prefix
-        // title renders above the name, a suffix title below it
         var titleSize = _plateTitleSize[index];
         var prefix = ((int)game.W & 0x1) != 0;
         var titleLineH = titleSize.Y > 0 ? titleSize.Y : m.Y * 0.45f;
@@ -839,22 +737,11 @@ internal sealed unsafe class NameplateReader : IDisposable
         var lastLineH = _plateLineSize[index * 2 + 1].Y;
         var two = _plateName[index] != null && _plateTitle[index] != null
             && m.Y > titleLineH + 2f;
-        // direct draws stack line origins at the node's own LineSpacing -
-        // authored in node units and scaled by the plate transform it lands
-        // between the ScaledSizeY and LineHeight guesses (42u × 0.48 ≈ 20px
-        // where 18 sat too high and 24 too low). The last line's slot bottom
-        // pins to the draw area bottom because the node is bottom-aligned
         var slotH = _plateLineStep[index * 2 + 1] > 0.5f
             ? _plateLineStep[index * 2 + 1]
             : Math.Max(lastLineH > 0 ? lastLineH : m.Y, 1f);
         var lineSpacing = _plateLineSpacing[index];
         var nodeScaleY = _plateNodeScale[index].Y;
-        // GetTextDrawSize is the game's own measurement of the rendered text
-        // block - its height already carries the real line packing plus
-        // edge/descender overhang, so it anchors the block where the
-        // LineSpacing reconstruction kept missing by 3-5px. The last line's
-        // slot bottom pins to the block bottom (a7 bottom alignment), which
-        // makes the pitch whatever the block leaves above that slot
         var blockH = m.Y > 1f
             ? m.Y
             : (two && lineSpacing > 0 && nodeScaleY > 0.01f
@@ -864,16 +751,12 @@ internal sealed unsafe class NameplateReader : IDisposable
             ? Math.Max(blockH - slotH, 1f)
             : slotH;
         pitch *= Math.Clamp(plateTune.PitchMul, 0.5f, 1.5f);
-        // the block anchor depends on the game's render path: a direct text
-        // draw (ib0 / draw-original) honors the node's alignment against the
-        // draw area, while a bake blit centers the whole block on the node
         var bkD = _plateBakeDbg[index];
         var baked = _plateIsBaked[index] && !_plateDrawOriginal[index];
         float top;
         if (baked && bkD.W > 0)
         {
-            // bake blit - the quad centers on the node; TextYOffset pins the
-            // text's top edge inside the bake to the exact screen position
+            // Bake blit - the quad centers on the node. TextYOffset pins the text's top edge inside the bake.
             var bakeS = Math.Clamp(game.Z / 100f, 0.05f, 4f) * 0.5f;
             top = nodeCenterY + (Math.Clamp(_plateBakeTy[index], 0f, bkD.W * 0.5f) - bkD.W * 0.5f) * bakeS;
         }
@@ -895,17 +778,13 @@ internal sealed unsafe class NameplateReader : IDisposable
         _plateInkRect[index] = bounds;
         if (bounds == Vector4.Zero)
             return;
-        // each line is centered on the plate anchor - the title band spans only
-        // its own measured width, not the whole block
+        // Each line is centered on the plate anchor - the title band spans only its own measured width.
         var cx = eff != Vector4.Zero ? eff.X : (bounds.X + bounds.Z) * 0.5f;
         var titleHalfW = MathF.Min(
             titleSize.X > 0 ? titleSize.X * 0.5f : (bounds.Z - bounds.X) * 0.5f,
             (bounds.Z - bounds.X) * 0.5f);
-        // the measured box excludes the font's edge outline and descender
-        // overhang - inflate each band so native glyph pixels can't survive
+        // The measured box excludes edge outline and descender overhang - inflate each band so glyph pixels cannot survive.
         var pad = Math.Clamp(titleLineH * 0.2f, 2f, 8f);
-        // a narrower name line centers under the block - its band must use its
-        // own width, not the widest line's span, or glyphs start too far left
         var nameHalfW = _plateLineSize[index * 2 + (prefix ? 1 : 0)].X > 0
             ? MathF.Min(_plateLineSize[index * 2 + (prefix ? 1 : 0)].X * 0.5f,
                 (bounds.Z - bounds.X) * 0.5f)
@@ -940,8 +819,6 @@ internal sealed unsafe class NameplateReader : IDisposable
             nameBand = Vector4.Zero;
             titleBand = new Vector4(cx - titleHalfW, firstY, cx + titleHalfW, firstY + titleLineH);
         }
-        // per-line cutout nudge - the name band shifts on every plate, the
-        // title band only exists on plates with a title line
         var nOff = plateTune.NameOffset;
         if (nameBand != Vector4.Zero
             && (MathF.Abs(nOff.X) > 0.001f || MathF.Abs(nOff.Y) > 0.001f))
@@ -962,11 +839,10 @@ internal sealed unsafe class NameplateReader : IDisposable
         _plateTitleRect[index] = Inflate(titleBand, pad);
     }
 
-    /// <summary>Logs one line whenever a plate's quantized geometry signature
-    /// changes - node scale, bake alpha, measured line width and the plate
-    /// scale all step at distance buckets, so each line is one step boundary
-    /// with the owner distance. Reveals whether the mask inputs jump while
-    /// the visible text moves continuously.</summary>
+    /// <summary>
+    /// Logs one line whenever a plate's quantized geometry signature changes -
+    /// reveals whether mask inputs jump while the visible text moves continuously.
+    /// </summary>
     private void CheckGeoStep(int i)
     {
         var sig = new Vector4(
@@ -1000,10 +876,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             nb.X, nb.Z, nb.Y, nb.W, tb.X, tb.Z, tb.Y, tb.W);
     }
 
-    /// <summary>Logs every nameplate scale bucket the node transform steps
-    /// into - old/new scale, the ratio, and the object's distance at the
-    /// boundary, so the resample distances can be walked out live instead of
-    /// being guessed from still screenshots.</summary>
+    /// <summary>Logs every nameplate scale bucket boundary with old/new scale, ratio and object distance.</summary>
     private void CheckScaleStep(int i)
     {
         var ns = MathF.Round(_plateNodeScale[i].Y * 1000f) / 1000f;
@@ -1029,13 +902,8 @@ internal sealed unsafe class NameplateReader : IDisposable
     private static Vector4 Inflate(Vector4 r, float pad)
         => r == Vector4.Zero ? r : new Vector4(r.X - pad, r.Y - pad, r.Z + pad, r.W + pad);
 
-    /// <summary>
-    /// The plate's text-block bottom-center - the number array position when
-    /// available, else derived from the accumulated ink rect.
-    /// </summary>
-    /// <summary>The plate's accumulated render scale - captured from the
-    /// collision node's transform, which folds the nameplate-size option and
-    /// the distance resample (~1.0 at default size up close).</summary>
+    /// <summary>The plate's text-block bottom-center - number array position, else derived from the ink rect.</summary>
+    /// <summary>The plate's accumulated render scale from the collision node's transform (size option x distance resample).</summary>
     public float PlateScale(int index)
     {
         if (index is < 0 or >= MaxNamePlateObjects)
@@ -1058,11 +926,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             : Vector2.Zero;
     }
 
-    /// <summary>
-    /// Re-reads the game-computed plate positions (number array X/Y/Scale/DrawFlags)
-    /// and recomputes every plate's rects - positions track the camera per frame,
-    /// so they can't wait for the next OnDataUpdate pass.
-    /// </summary>
+    /// <summary>Re-reads game-computed plate positions and recomputes rects - positions track the camera per frame.</summary>
     public unsafe void Refresh()
     {
         var addonPtr = _gameGui.GetAddonByName("NamePlate", 1);
@@ -1128,28 +992,17 @@ internal sealed unsafe class NameplateReader : IDisposable
     }
 
     /// <summary>
-    /// Recomputes a node's true screen rect from ScreenX/Y and the transform
-    /// matrix magnitude - the ATK draw applies the accumulated 2x2 transform,
-    /// so plain ScaleX accumulation misses the distance resample baked into
-    /// the matrix (verified against the number-array anchor position).
+    /// Recomputes a node's true screen rect from ScreenX/Y and the transform matrix magnitude -
+    /// plain ScaleX accumulation misses the distance resample.
     /// </summary>
-    /// <summary>
-    /// The node's accumulated draw scale - |M11,M12| / |M21,M22| of the
-    /// Transform matrix, which already folds every ancestor's scale (the
-    /// nameplate-size option and distance resample live there).
-    /// </summary>
-    /// <summary>
-    /// The plate's effective alpha for our own overlays - the root component's
-    /// alpha folds plate fade transitions, the name node's alpha folds
-    /// text-specific fades; the product is what the visible text draws at.
-    /// </summary>
+    /// <summary>The node's accumulated draw scale from the Transform matrix, folding every ancestor's scale.</summary>
+    /// <summary>The plate's effective alpha for our overlays - root alpha x name-node alpha, what the visible text draws at.</summary>
     private static unsafe float EffectiveAlpha(AtkResNode* root, AtkResNode* nameNode)
     {
         var a = root != null ? root->Alpha_2 : 0;
         if (a == 0 || nameNode == null)
             return a / 255f;
-        // groups between the component root and the text node fade or hide it
-        // independently - the node's own flags alone overstate visibility
+        // Groups between component root and text node fade/hide it independently - the node's own flags overstate visibility.
         var chain = AncestorAlpha(nameNode);
         if (chain <= 0f)
             return 0f;
@@ -1166,9 +1019,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             MathF.Sqrt(tm.M21 * tm.M21 + tm.M22 * tm.M22));
     }
 
-    /// <summary>The scale the uld system loads part textures at - nine-grid
-    /// offsets are stored in those texel units, so dividing by it returns
-    /// them to the authored units the node layout uses.</summary>
+    /// <summary>The scale the uld system loads part textures at - dividing returns offsets to authored units.</summary>
     private static unsafe float HudTextureScale()
     {
         var rapture = RaptureAtkModule.Instance();
@@ -1212,11 +1063,7 @@ internal sealed unsafe class NameplateReader : IDisposable
     private static Vector4 UnionRect(Vector4 a, Vector4 b)
         => new(MathF.Min(a.X, b.X), MathF.Min(a.Y, b.Y), MathF.Max(a.Z, b.Z), MathF.Max(a.W, b.W));
 
-    /// <summary>
-    /// Dumps the node's local state and every ancestor's X/Y + draw transform
-    /// (m00,m01,m10,m11) - the ATK draw applies the parent chain's matrices, so
-    /// the true screen transform can't be read from X/Y/Scale alone.
-    /// </summary>
+    /// <summary>Dumps the node's local state plus every ancestor's transform - the true screen transform needs the parent chain's matrices.</summary>
     private static unsafe string DumpNodeChain(AtkResNode* node)
     {
         if (node == null)
@@ -1243,10 +1090,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Screen bounds of the pixels a plate can actually cover - name block,
-    /// native icons and gauges, no empty container space.
-    /// </summary>
+    /// <summary>Screen bounds of the pixels a plate can actually cover - name block, icons, gauges, no empty container space.</summary>
     private static unsafe Vector4 PlateContentRect(AddonNamePlate.NamePlateObject* plate, bool includeText)
     {
         var min = new Vector2(float.MaxValue);
@@ -1278,9 +1122,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             node->ScreenY + node->Height * sy));
     }
 
-    /// <summary>Non-text chrome rect - the gauge parts stay unioned, the icon
-    /// nodes are captured individually so the mask pass can cut them by their
-    /// real texture pixels instead of the node bounds.</summary>
+    /// <summary>Non-text chrome rect - icon nodes captured individually so masks cut by texture pixels.</summary>
     private unsafe Vector4 PlateChromeRect(AddonNamePlate.NamePlateObject* plate, int index)
     {
         var min = new Vector2(float.MaxValue);
@@ -1294,8 +1136,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return min.X > max.X ? Vector4.Zero : new Vector4(min.X, min.Y, max.X, max.Y);
     }
 
-    /// <summary>Snapshots one nameplate image-node icon - screen rect, the
-    /// texture it samples and the uld part's texel rect inside it.</summary>
+    /// <summary>Snapshots one nameplate image-node icon - rect, texture, uld texel rect.</summary>
     private unsafe void CaptureIconNode(AtkImageNode* node, int plate, int slot)
     {
         var idx = plate * IconSlots + slot;
@@ -1306,10 +1147,6 @@ internal sealed unsafe class NameplateReader : IDisposable
         _plateIconPartCnt[idx] = 0;
         _plateIconId[idx] = 0;
         _plateIconAlpha[idx] = 0f;
-        // IsVisible() and Alpha_2 alone are not enough - the addon also blanks
-        // icon nodes via IsDrawDisabled, Color.A or a hidden parent group
-        // while leaving them loaded and visible-flagged (transparent status
-        // placeholders)
         var effA = node != null
             ? node->Alpha_2 * (node->Color.A / 255f) * AncestorAlpha((AtkResNode*)node)
             : 0f;
@@ -1327,16 +1164,11 @@ internal sealed unsafe class NameplateReader : IDisposable
         var srv = ResolveIconNodeSrv(node, plate, slot, out var uv, out var texKey);
         if (srv == 0)
             return;
-        // the draw applies the transform matrix - the plain ScaleX/Y field
-        // misses the size option and distance resample folded into it
         var s = NodeTransformScale((AtkResNode*)node);
         var sx = s.X > 0f ? s.X : node->GetScaleX();
         var sy = s.Y > 0f ? s.Y : node->GetScaleY();
         var w = (float)node->Width;
         var h = (float)node->Height;
-        // non-stretch wrap modes draw the part at its authored size from the
-        // node origin - the small status-icon variant renders inside the
-        // same node bounds the large variant fills
         if (node->WrapMode != 1)
         {
             w = MathF.Min(w, MathF.Abs(uv.Z - uv.X));
@@ -1353,11 +1185,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         _plateIconAlpha[idx] = effA / 255f;
     }
 
-    /// <summary>Resolves an image node's drawn part: the uld asset's kernel
-    /// texture SRV plus the part's texel rect with flip flags folded in -
-    /// <paramref name="uv"/> is in base-resolution texels; uld rects are
-    /// authored against the base sheet and only scaled at emission once the
-    /// loaded texture's real size is known.</summary>
+    /// <summary>Resolves an image node's drawn part - uv in base-resolution texels; uld rects are authored at a different scale.</summary>
     private unsafe nint ResolveIconNodeSrv(AtkImageNode* node, int plate, int slot,
         out Vector4 uv, out uint texKey)
     {
@@ -1371,11 +1199,8 @@ internal sealed unsafe class NameplateReader : IDisposable
         }
         _plateIconPartCnt[plate * IconSlots + slot] =
             (byte)Math.Min(parts->PartCount, (uint)byte.MaxValue);
-        // the uld parts list carries an alternate icon set after the normal
-        // parts; the draw adds the addon's AlternatePartId to every node's
-        // PartId unless DrawFlags 0x100 opts the plate out - the job-icon
-        // layout lives in that alternate set, so the plain PartId reads the
-        // wrong (usually larger) icon
+        // The uld parts list carries an alternate icon set. The draw adds AlternatePartId unless DrawFlags 0x100 opts out -
+        // the job-icon layout lives there.
         var partId = node->PartId;
         var drawFlags = (int)_plateGameRect[plate].W;
         if ((drawFlags & 0x100) == 0 && _alternatePartId > 0
@@ -1397,8 +1222,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         _plateIconId[plate * IconSlots + slot] = iconId;
         if (iconId == StatusPlaceholderIconId)
         {
-            // every plate carries a whole row of these never-drawn badge nodes
-            // (nid 50002, 50005, ...) - acknowledge each once, then stay silent
+            // Never-drawn badge nodes (nid 50002, ...) - acknowledge each once, then stay silent.
             if (DebugLog && _iconPlaceholderSeen.Add(node->NodeId))
                 _logger.LogDebug("[Nameplate] ic{slot} p{plate} nid{nid} placeholder ic{iconId} suppressed",
                     slot, plate, node->NodeId, iconId);
@@ -1421,8 +1245,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return (nint)kernel->D3D11ShaderResourceView;
     }
 
-    /// <summary>A uld part's texel rect with the node's flip flags folded in,
-    /// in the parts list's authored (base) texels.</summary>
+    /// <summary>A uld part's texel rect with the node's flip flags folded in, in authored texels.</summary>
     private static unsafe Vector4 PartUv(AtkUldPart* part, AtkImageNode* node)
     {
         var u0 = (float)part->U;
@@ -1436,10 +1259,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return new Vector4(u0, v0, u1, v1);
     }
 
-    /// <summary>Dumps every plausible drawn-part candidate (raw PartId,
-    /// PartId+alt, alt alone) plus the asset/parent identity once per change -
-    /// the sampled region can only be wrong when the draw reads a part or a
-    /// texture other than the resolved one.</summary>
+    /// <summary>Dumps every plausible drawn-part candidate plus asset/parent identity once per change.</summary>
     private unsafe void LogIconResolve(int plate, int slot, AtkImageNode* node,
         AtkUldPartsList* parts, AtkUldAsset* asset, int rawPartId, int usedPartId,
         nint srv, int drawFlags, string? fileName, uint iconId)
@@ -1447,7 +1267,6 @@ internal sealed unsafe class NameplateReader : IDisposable
         if (!DebugLog)
             return;
         var idx = plate * IconSlots + slot;
-        // no screen position in the sig - a wobbling plate must not re-log
         var sig = HashCode.Combine(node->NodeId, rawPartId, usedPartId,
             node->Width, node->Height, srv, (nint)asset);
         if (_iconResolveSig[idx] == sig)
@@ -1500,8 +1319,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         _logger.LogDebug("{Msg}", sb.ToString());
     }
 
-    /// <summary>Reads an MSVC-layout std::string - SSO payloads sit in the
-    /// inline buffer, longer names live behind BufferPtr.</summary>
+    /// <summary>Reads an MSVC-layout std::string - SSO inline buffer vs BufferPtr.</summary>
     private static unsafe string? StdStringText(StdString* s)
     {
         var len = (int)s->Length;
@@ -1511,8 +1329,6 @@ internal sealed unsafe class NameplateReader : IDisposable
         return data == null ? null : Encoding.UTF8.GetString(data, Math.Min(len, 256));
     }
 
-    /// <summary>Node ancestry as nid/type pairs - shows whether an icon node
-    /// sits inside a nested component (icon component, ...).</summary>
     private static unsafe void AppendParentChain(StringBuilder sb, AtkResNode* node)
     {
         for (var p = node->ParentNode; p != null; p = p->ParentNode)
@@ -1523,9 +1339,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         }
     }
 
-    /// <summary>Why a visible image node did not resolve to a texture -
-    /// distinguishes missing parts lists, empty assets and unloaded
-    /// kernel textures on the own plate's icon nodes.</summary>
+    /// <summary>Why a visible image node did not resolve to a texture.</summary>
     private unsafe void LogIconFail(int plate, int slot, AtkImageNode* node,
         AtkUldPartsList* parts, AtkUldPart* part, string why)
     {
@@ -1566,14 +1380,11 @@ internal sealed unsafe class NameplateReader : IDisposable
             .Append(uv.W.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    /// <summary>The plate component can draw more image nodes than the two
-    /// named icon fields - the job/class icon on player plates lives in its
-    /// own node. Walks the component's node list and captures every other
-    /// visible image node into the remaining icon slots.</summary>
-    /// <summary>Unions the screen rect of every visible text node in the plate
-    /// component other than the main NameText - status prefixes, level
-    /// prefixes and target suffixes can render as sibling nodes and would
-    /// otherwise punch holes through our occluded overlays.</summary>
+    /// <summary>Captures every other visible image node of the plate component (e.g. job/class icon) into the remaining icon slots.</summary>
+    /// <summary>
+    /// Unions every other visible text node's rect -
+    /// status/level prefixes and target suffixes render as siblings and would punch holes through occluded overlays.
+    /// </summary>
     private static unsafe void UnionAuxTextNodes(AddonNamePlate.NamePlateObject* plate,
         ref Vector2 min, ref Vector2 max)
     {
@@ -1588,8 +1399,6 @@ internal sealed unsafe class NameplateReader : IDisposable
             if (node == null || node->Type != NodeType.Text
                 || (AtkTextNode*)node == plate->NameText)
                 continue;
-            // aux text living inside a hidden group renders nothing - it
-            // must not inflate the occluder bound either
             if (AncestorAlpha(node) <= 0f)
                 continue;
             UnionNodeRect(ref min, ref max, node);
@@ -1629,10 +1438,8 @@ internal sealed unsafe class NameplateReader : IDisposable
     }
 
     /// <summary>
-    /// Snapshots the world-anchored chrome addons' image nodes - the target
-    /// cursor arrow, chat bubbles and enemy cast bars all render above the
-    /// nameplate layer, so their real pixels join the occluder set alongside
-    /// plate text and icons.
+    /// Snapshots world-anchored chrome addons' image nodes (target cursor, chat bubbles, cast bars) -
+    /// they render above the nameplate layer.
     /// </summary>
     private unsafe void CaptureTargetCursor(AddonNamePlate* namePlate)
     {
@@ -1653,19 +1460,14 @@ internal sealed unsafe class NameplateReader : IDisposable
             var addon = (AtkUnitBase*)addonPtr.Address;
             if (addon->IsVisible)
                 CaptureCursorImages(addon, null);
-            // the target arrow may be parented inside the NamePlate addon
-            // instead of its own addon - the fallback only applies while no
-            // cursor was captured; bubbles/cast bars must not suppress it
+            // The target arrow may be parented inside NamePlate - the fallback applies only while no cursor was captured.
             if (a == 1 && _cursorCount == 0 && namePlate != null
                 && ((AtkUnitBase*)namePlate)->IsVisible)
                 CaptureCursorImages((AtkUnitBase*)namePlate, namePlate);
         }
     }
 
-    /// <summary>Collects image nodes from an addon into the cursor slots. When
-    /// <paramref name="namePlate"/> is set, nodes whose top-level ancestor is a
-    /// plate component are skipped - only addon-level chrome (the target arrow
-    /// lives beside the plate objects) counts.</summary>
+    /// <summary>Collects image nodes into the cursor slots; with namePlate set, nodes under plate components are skipped.</summary>
     private unsafe void CaptureCursorImages(AtkUnitBase* addon, AddonNamePlate* namePlate)
     {
         var nodes = addon->UldManager.NodeList;
@@ -1697,17 +1499,11 @@ internal sealed unsafe class NameplateReader : IDisposable
     }
 
     /// <summary>
-    /// Snapshots image nodes of every loaded visible HUD unit - our overlay
-    /// renders over the whole game, so any UI chrome crossing an element's
-    /// bound must cut it like plate text does. <paramref name="bound"/> is the
-    /// screen-space union of all drawn element regions, keeping the scan to
-    /// nodes that can actually overlap.
+    /// Snapshots image nodes of every loaded visible HUD unit - our overlay renders over the whole game;
+    /// bound keeps the scan to overlapping nodes.
     /// </summary>
     private long _hudDumpTick;
     private long _hudCapLoggedAt;
-    // nodes already printed during the current DumpHudUnit pass - the flat
-    // list, objects table, dup list and WindowNode walk all hit the same
-    // node pointers, so each gets logged once per unit
     private readonly HashSet<nint> _hudDumpSeen = new();
     private string? _hudSrcName;
     private bool _hudSrcSolid;
@@ -1730,17 +1526,13 @@ internal sealed unsafe class NameplateReader : IDisposable
         var dumpNow = dump && Environment.TickCount64 - _hudDumpTick > 2000;
         var dumped = 0;
         _hudDrawnCount = 0;
-        // AllLoadedUnitsList is the complete unit set - the depth-layer lists
-        // are only draw-order groupings of the same units, so the scan never
-        // walks them; each unit's DepthLayer field (Flags198 bits 16-19)
-        // names its group directly and costs one bit read per unit
+        // AllLoadedUnitsList is the complete set -
+        // depth-layer lists are only draw-order groupings. DepthLayer costs one bit read per unit.
         var loaded = &mgr->AllLoadedUnitsList;
         var entries = (AtkUnitBase**)((byte*)loaded + 0x8);
         _hudScanUnits = loaded->Count;
-        // pass A - classify every loaded unit once. Drawn = unit-level gates
-        // pass; docked/child windows draw inside their host's paint pass and
-        // keep their own draw flags suppressed, so the escape only needs an
-        // intersecting unit still reporting shown and opaque
+        // Pass A -
+        // classify every loaded unit once. Docked/child windows paint inside their host's pass with suppressed draw flags.
         for (var u = 0; u < loaded->Count; u++)
         {
             var unit = entries[u];
@@ -1748,19 +1540,13 @@ internal sealed unsafe class NameplateReader : IDisposable
                 continue;
             var layer = UnitDepthGroup(unit);
             var intersects = UnitIntersects(unit, bound);
-            // the applied state is what actually renders - during a show or
-            // hide tween the pending VisibilityState already flips while the
-            // unit still fades in or out, so treat it as drawn until the
-            // applied flags follow and let the node alpha ramp drive the fade
             var appliedShown = (unit->AppliedVisibilityState
                 & AtkUnitBaseVisibilityState.Show) != AtkUnitBaseVisibilityState.None;
             var drawn = UnitActuallyVisible(unit)
                 || (appliedShown && unit->Alpha > 0 && unit->RootNode != null)
                 || (intersects && unit->IsVisible && unit->Alpha > 0
                     && unit->RootNode != null);
-            // drawn means painted - a unit in a masked-out layer is not, and
-            // its docked children paint inside its pass, so neither side of
-            // the link may join the drawn set for off layers
+            // A unit in a masked-out layer is not drawn - and neither side of a dock link may join for off layers.
             var layerOn = drawn && (HudLayerMask & (1 << layer)) != 0;
             if (dumpNow)
                 DumpHudLoadedUnit(unit, layer, drawn && !layerOn ? -1 : drawn ? 1 : 0, intersects);
@@ -1768,8 +1554,6 @@ internal sealed unsafe class NameplateReader : IDisposable
                 continue;
             RecordHudDrawn(unit);
         }
-        // front-most units get slot priority: depth layer descending, then
-        // the game's own draw order inside the layer
         SortHudDrawn();
         _hudCurLayer = -1;
         for (var d = 0; d < _hudDrawnCount && _hudCount < HudSlots; d++)
@@ -1778,17 +1562,12 @@ internal sealed unsafe class NameplateReader : IDisposable
             _hudCurLayer = UnitDepthGroup(unit);
             ScanHudUnit(unit, bound, dumpNow, UnitIntersects(unit, bound), ref dumped);
         }
-        // linked pass - docked/hosted panels paint inside their host unit's
-        // draw, so their own draw flags and unit geometry can stay suppressed
-        // or stale. Any loaded unit whose ParentId or HostId resolves to a
-        // drawn unit gets scanned with no unit-level gates; node-level flags
-        // stay authoritative, so an unpainted dock still emits nothing
+        // Linked pass -
+        // docked/hosted panels paint inside their host's draw with suppressed flags. Node-level flags stay authoritative.
         if ((HudLayerMask & (1 << HudLinkedLayer)) != 0 && _hudCount < HudSlots)
         {
             _hudCurLayer = HudLinkedLayer;
-            // fixpoint sweep - a docked unit can itself host another docked
-            // unit, so newly-linked units rejoin the drawn set and the pass
-            // repeats until a sweep adds nothing
+            // Fixpoint sweep - a docked unit can host another docked unit. Repeat until a sweep adds nothing.
             var added = true;
             for (var sweep = 0; added && sweep < 4 && _hudCount < HudSlots; sweep++)
             {
@@ -1815,9 +1594,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             }
             _hudCurLayer = -1;
         }
-        // a full slot table means occluders were silently dropped - surface
-        // that outside of dumps too, rate-limited so busy screens do not
-        // spam the log every frame
+        // A full slot table means occluders were silently dropped - surfaced rate-limited outside of dumps.
         if (_hudCount >= HudSlots
             && Environment.TickCount64 - _hudCapLoggedAt > 60000)
         {
@@ -1830,9 +1607,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             _hudDumpTick = Environment.TickCount64;
     }
 
-    /// <summary>The unit's draw group - its own DepthLayer field clamped to
-    /// the 13 real layers; units without an assignment (docked panels, stale
-    /// bitfield) land in the linked group for masking and debug coloring.</summary>
+    /// <summary>The unit's draw group - DepthLayer clamped to the 13 layers; unassigned units land in the linked group.</summary>
     private static unsafe int UnitDepthGroup(AtkUnitBase* unit)
         => unit->DepthLayer < HudDepthLayers ? (int)unit->DepthLayer : HudLinkedLayer;
 
@@ -1847,8 +1622,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         _hudDrawnCount++;
     }
 
-    /// <summary>Insertion-sorts the drawn set by (layer desc, draw-order desc)
-    /// - foreground windows keep their masks when the slot budget runs out.</summary>
+    /// <summary>Insertion-sorts the drawn set front-first - foreground windows keep their masks when the budget runs out.</summary>
     private void SortHudDrawn()
     {
         for (var i = 1; i < _hudDrawnCount; i++)
@@ -1869,11 +1643,10 @@ internal sealed unsafe class NameplateReader : IDisposable
         }
     }
 
-    /// <summary>Emits alpha-aware masks for one drawn unit - a unit whose
-    /// drawable tree emits nothing paints no pixels, so nothing needs
-    /// cutting. Collision rects proved to phantom-cut: on-demand HUD
-    /// elements keep them registered with stale geometry while rendering
-    /// nothing.</summary>
+    /// <summary>
+    /// Emits alpha-aware masks for one drawn unit. Collision rects phantom-cut:
+    /// on-demand HUD elements keep stale geometry registered while rendering nothing.
+    /// </summary>
     private unsafe void ScanHudUnit(AtkUnitBase* unit, Vector4 bound,
         bool dumpNow, bool intersects, ref int dumped)
     {
@@ -1893,9 +1666,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         CaptureHudImages(unit, bound);
         if (dumpNow && intersects && _hudCount == before)
         {
-            // a visible unit overlapping the bound emitting nothing is the
-            // signature of a dock subtree gated out - name it plus which
-            // stage ate its nodes
+            // A visible unit overlapping the bound but emitting nothing = a gated-out dock subtree - name it plus the eating stage.
             _logger.LogDebug(
                 "[Nameplate] hudnone '{name}' rej s{rs} c{rc} b{rb} v{rv}",
                 unit->NameString ?? "??",
@@ -1904,8 +1675,6 @@ internal sealed unsafe class NameplateReader : IDisposable
         }
         if (_hudCount <= before)
             return;
-        // first emitting unit of the pass names itself in the compact hud
-        // tick - survives dump caps and dedup
         if (_hudSrcName == null)
         {
             _hudSrcName = unit->NameString;
@@ -1919,8 +1688,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         {
             var r = _hudRects[j];
             var puv = _hudUv[j];
-            // h{j} matches the debug overlay's quad label, so a phantom cut
-            // seen on screen maps straight to the emitting unit here
+            // h{j} matches the debug overlay's quad label - a phantom cut on screen maps to the emitting unit.
             _logger.LogDebug(
                 "[Nameplate] hudemit h{j} '{name}' {w:0}x{h:0} pos({px:0},{py:0}) effA={a:0.00} {kind} part({u0:0},{v0:0}>{u1:0},{v1:0}) pc{pc} p{pi} srv{srv:X}",
                 j, unit->NameString ?? "??", r.Z - r.X, r.W - r.Y,
@@ -1950,10 +1718,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return false;
     }
 
-    /// <summary>One verdict line per loaded unit - name, draw group, raw
-    /// visibility bits, link ids and the drawn/skip outcome. This is the
-    /// dump that makes docked/hosted units visible: they previously fell
-    /// through every gate and produced no log line at all.</summary>
+    /// <summary>One verdict line per loaded unit - the dump that makes docked/hosted units visible.</summary>
     private unsafe void DumpHudLoadedUnit(AtkUnitBase* unit, int layer, int verdict, bool intersects)
     {
         _logger.LogDebug(
@@ -1966,11 +1731,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             verdict > 0 ? "drawn" : verdict < 0 ? "offlayer" : "skip");
     }
 
-    /// <summary>KamiToolKit's IsActuallyVisible - a loaded unit that reports
-    /// IsVisible can still be draw-suppressed (hidden overlays park their
-    /// nodes with stale screen positions). The unit flag, the root node's own
-    /// Visible flag, and VisibilityFlags bits 0/2 together describe what the
-    /// game really renders.</summary>
+    /// <summary>KamiToolKit's IsActuallyVisible - a loaded unit can be draw-suppressed; unit flag + root Visible + VisibilityFlag.</summary>
     private static unsafe bool UnitActuallyVisible(AtkUnitBase* unit)
         => unit->IsVisible && unit->RootNode != null
             && unit->RootNode->IsVisible() && (unit->VisibilityFlags & 5) == 0
@@ -1999,10 +1760,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             || node->ScreenY + node->Height * sy <= bound.Y || node->ScreenY >= bound.W);
     }
 
-    /// <summary>Logs a per-type node count plus every drawable node of one
-    /// intersecting HUD unit with its raw draw flags - the dump exists so a
-    /// window covering our elements can be diagnosed node by node instead of
-    /// guessed.</summary>
+    /// <summary>Logs per-type node count plus every drawable node of one intersecting HUD unit with raw draw flags.</summary>
     private unsafe void DumpHudUnit(AtkUnitBase* unit, Vector4 bound)
     {
         var name = unit->NameString ?? "??";
@@ -2159,8 +1917,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             n->Type == NodeType.NineGrid
                 ? $" off({((AtkNineGridNode*)n)->LeftOffset},{((AtkNineGridNode*)n)->TopOffset},{((AtkNineGridNode*)n)->RightOffset},{((AtkNineGridNode*)n)->BottomOffset}){NineGridPartsDesc((AtkNineGridNode*)n)}"
                 : "");
-        // a self-drawable node rejected by chain=0 names the ancestor that
-        // blocks it - type/visible/alpha/drawdisabled per hop until root
+        // A self-drawable node rejected by chain=0 names the blocking ancestor per hop.
         if (chainA <= 0f && n->IsVisible() && n->Alpha_2 > 0 && !n->IsDrawDisabled)
         {
             var chain = new StringBuilder(64);
@@ -2185,9 +1942,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         }
     }
 
-    /// <summary>Compact dump of a nine-grid's nine cell parts (PartId..+8) -
-    /// authored rects reveal the real cell order, since corners, edges and
-    /// the center have characteristic sizes.</summary>
+    /// <summary>Compact dump of a nine-grid's nine cell parts - authored rects reveal the real cell order.</summary>
     private static unsafe string NineGridPartsDesc(AtkNineGridNode* ng)
     {
         var parts = ng->PartsList;
@@ -2207,9 +1962,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return sb.ToString();
     }
 
-    /// <summary>Walks one HUD unit's drawable nodes into the hud slots -
-    /// draw-state filters plus dedupe against the cursor set so a cursor
-    /// addon's nodes never double-emit.</summary>
+    /// <summary>Walks one HUD unit's drawable nodes into the hud slots, deduped against the cursor set.</summary>
     private static unsafe bool UnitHasDrawables(AtkUnitBase* unit)
     {
         var drawables = 0;
@@ -2233,25 +1986,19 @@ internal sealed unsafe class NameplateReader : IDisposable
         var wnList = wn != null && wn->Component != null ? wn->Component->UldManager.NodeList : null;
         var wnCount = wnList != null ? wn->Component->UldManager.NodeListCount : 0;
         CountHudDrawables(wnList, wnCount, ref drawables, ref visible, 0);
-        // Overlay addons (KTK overlays) draw nodes whose ancestors report
-        // stale invisibility - a unit that is itself visible but whose every
-        // drawable node reports not-visible is non-standard, so for it the
-        // ancestor chain skips visibility; each node's own flag still gates.
+        // Overlay addons draw nodes whose ancestors report stale invisibility -
+        // for such units the ancestor chain skips visibility. Each node's own flag still gates.
         var overlayStyle = drawables > 0 && visible == 0;
         var visSkip = (AtkResNode*)wn;
         ScanHudManager(&unit->UldManager, bound, unit->RootNode, null,
             visSkip, 0, overlayStyle, skipAnc: false);
-        // window chrome (background nine-grid, title bar) lives in the
-        // WindowNode component's own node list, outside the unit's flat list -
-        // its internal containers can report stale invisibility while the
-        // window still renders, so only the nodes' own flags gate them
+        // Window chrome lives in the WindowNode's own node list. Its containers can report stale invisibility while rendering, so
+        // only own flags gate.
         ScanHudManager(wnList != null ? &wn->Component->UldManager : null,
             bound, unit->RootNode, (AtkResNode*)wn, visSkip, 0, overlayStyle, skipAnc: true);
     }
 
-    /// <summary>Counts image/nine-grid drawables in a unit including component
-    /// internals - used to detect overlay-style units that draw regardless of
-    /// the Visible flag.</summary>
+    /// <summary>Counts image/nine-grid drawables incl. component internals - detects overlay-style units.</summary>
     private static unsafe void CountHudDrawables(AtkResNode** nodes, int count,
         ref int drawables, ref int visible, int depth)
     {
@@ -2278,11 +2025,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         }
     }
 
-    /// <summary>Walks a unit's flat node list plus every component node's own
-    /// UldManager - HUD chrome (window nine-grids, rows, icons) lives inside
-    /// components, whose nodes are not part of the unit's top-level list.
-    /// <paramref name="gate"/> is the owning component node for nested lists so
-    /// its draw state gates the children it contains.</summary>
+    /// <summary>Walks a unit's flat node list plus component nodes' own UldManagers; gate = the owning component node for nested lists.</summary>
     private unsafe void ScanHudNodeList(AtkResNode** nodes, int count, Vector4 bound,
         AtkResNode* stopAt, AtkResNode* gate, AtkResNode* visSkip, int depth,
         bool overlayStyle, bool skipAnc = false)
@@ -2316,9 +2059,6 @@ internal sealed unsafe class NameplateReader : IDisposable
             }
             if (dup)
                 continue;
-            // the Objects-table walk re-visits every node the flat list
-            // already emitted - skip emitted pointers or each one costs a
-            // second mask slot
             for (var d = 0; d < _hudCount; d++)
             {
                 if (_hudNodePtrs[d] == (nint)node)
@@ -2334,12 +2074,10 @@ internal sealed unsafe class NameplateReader : IDisposable
         }
     }
 
-    /// <summary>Scans one UldManager's flat node list plus its duplicated
-    /// objects - runtime-cloned rows/cards (list item renderers, docked
-    /// panels) never land in the flat list; the manager keeps them in a
-    /// linked list of component-node arrays instead. Type-free: every
-    /// duplicated object is an AtkComponentNode whose own manager recurses
-    /// the same way.</summary>
+    /// <summary>
+    /// Scans a UldManager's flat list plus its duplicated objects - runtime-cloned rows never land in the flat list;
+    /// every duplicated object recurses the same way.
+    /// </summary>
     private unsafe void ScanHudManager(AtkUldManager* mgr, Vector4 bound,
         AtkResNode* stopAt, AtkResNode* gate, AtkResNode* visSkip, int depth,
         bool overlayStyle, bool skipAnc)
@@ -2348,9 +2086,6 @@ internal sealed unsafe class NameplateReader : IDisposable
             return;
         ScanHudNodeList(mgr->NodeList, mgr->NodeListCount, bound, stopAt, gate,
             visSkip, depth, overlayStyle, skipAnc);
-        // the object table groups nodes per ULD object - dock/list/portrait
-        // content can sit in an object's own node array without ever being
-        // flattened into the manager's flat NodeList
         var objects = mgr->Objects;
         var objStride = mgr->BaseType == AtkUldManagerBaseType.Component ? 0x18
             : mgr->BaseType == AtkUldManagerBaseType.Widget ? 0x20 : 0x10;
@@ -2383,20 +2118,11 @@ internal sealed unsafe class NameplateReader : IDisposable
         }
     }
 
-    /// <summary>Effective draw alpha along a HUD node's ancestor chain. When
-    /// the chain ends inside a component before reaching the unit root, the
-    /// owning component node's own flags and ancestry gate the result.
-    /// <paramref name="overlayStyle"/> units report stale visibility across
-    /// their whole tree - draw-disabled and alpha still gate, visibility does
-    /// not. <paramref name="visSkip"/> marks a structural wrapper (the unit's
-    /// WindowNode) whose own Visible flag does not gate painted content -
-    /// its draw-disabled and alpha still do.</summary>
+    /// <summary>Effective draw alpha along a HUD node's ancestor chain - overlayStyle units report stale visibility.</summary>
     private static unsafe float HudChainAlpha(AtkResNode* node, AtkResNode* gate, AtkResNode* stopAt,
         AtkResNode* visSkip, bool overlayStyle, bool skipAnc = false)
     {
-        // skipAnc lifts only the ancestor visibility check - window-internal
-        // containers report invisible while the window chrome they wrap still
-        // renders; alpha and draw-disabled remain authoritative everywhere
+        // skipAnc lifts only the ancestor visibility check - alpha and draw-disabled remain authoritative.
         var anc = overlayStyle || skipAnc;
         var a = 1f;
         var sawGate = false;
@@ -2424,12 +2150,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return a;
     }
 
-    /// <summary>Captures one HUD drawable node (image or nine-grid) - same
-    /// filters and transform handling as <see cref="CaptureCursorNode"/>, plus
-    /// an early bound reject so the per-frame scan stays cheap on busy
-    /// screens. The ancestor chain stops at the unit root - its flags can stay
-    /// unset while the unit's own <see cref="AtkUnitBase.IsVisible"/> governs
-    /// what draws.</summary>
+    /// <summary>Captures one HUD drawable node - early bound reject keeps the per-frame scan cheap; the ancestor chain stops at the unit root.</summary>
     private unsafe int CaptureHudNode(AtkResNode* node, Vector4 bound, AtkResNode* stopAt,
         AtkResNode* gate, AtkResNode* visSkip, int slot, bool overlayStyle, bool skipAnc = false)
     {
@@ -2440,10 +2161,6 @@ internal sealed unsafe class NameplateReader : IDisposable
             _hudRejState++;
             return 0;
         }
-        // the chain stops before the unit root, but the root's own alpha is
-        // what the show/hide tween ramps - fold it plus the unit alpha so
-        // mask strength follows the real window fade; a zero report means
-        // "not driven", not invisible, so only fold positive values
         var rootA = stopAt != null && stopAt->Alpha_2 > 0
             ? stopAt->Alpha_2 / 255f : 1f;
         var effA = node->Alpha_2 * (node->Color.A / 255f)
@@ -2467,9 +2184,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             var parts = ng->PartsList;
             if (parts != null)
             {
-                // the parts-type bits select the mode - 0x0C marks authored
-                // single-part nine-grids that slice one part, while 0 uses
-                // nine consecutive parts (one per cell)
+                // Parts-type bits: 0x0C = authored single-part nine-grids slicing one part.0 = nine consecutive parts.
                 var sliced = (ng->PartsTypeRenderType & 0x0C) == 0x0C
                     || ng->PartId + NineGridCells > parts->PartCount;
                 var written = CaptureNineGridCells(ng, parts, rect, bound,
@@ -2491,9 +2206,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             _hudRejSrv++;
             return 0;
         }
-        // Nine-grid parts always stretch to the node rect - the authored-size
-        // clamp only applies to plain image nodes; pending entries carry no
-        // uv yet and would clamp to zero
+        // Nine-grid parts always stretch to the node rect - the authored-size clamp only applies to plain image nodes.
         var wrap = node->Type == NodeType.Image ? ((AtkImageNode*)node)->WrapMode : (byte)1;
         if (srv != 0 && wrap != 1)
         {
@@ -2519,23 +2232,11 @@ internal sealed unsafe class NameplateReader : IDisposable
         return 1;
     }
 
-    /// <summary>Emits one slot per nine-grid cell that intersects the bound.
-    /// Multi-part grids draw nine authored parts at consecutive part ids;
-    /// their cell order is selected via <see cref="HudNineOrder"/> while the
-    /// authored layout is being identified. Single-part grids slice one part
-    /// at the offsets - the same authored units cut both the texture and the
-    /// screen borders. The offsets carve the border cells INSIDE the node
-    /// rect (the node bounds are the painted extent; drop shadows live
-    /// inside the border parts). Corners keep their authored size, edges
-    /// stretch along one axis, the center fills the rest. A single linear
-    /// UV map would smear one cell's texels across the whole window.</summary>
+    /// <summary>Emits one slot per nine-grid cell intersecting the bound - multi-part grids draw authored parts, single-part grids slice one.</summary>
     private unsafe int CaptureNineGridCells(AtkNineGridNode* ng, AtkUldPartsList* parts,
         Vector4 nodeRect, Vector4 bound, int slot, float effA, float sx, float sy,
         bool sliced)
     {
-        // nine-grid offsets are stored in the loaded sheet's texel units -
-        // _hr1 doubles them over the authored part units, so divide by the
-        // texture scale or every border cell comes out twice the drawn size
         var texScale = HudTextureScale();
         var l = ng->LeftOffset * sx / texScale;
         var t = ng->TopOffset * sy / texScale;
@@ -2561,9 +2262,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             uR = MathF.Max(uv.Z - ng->RightOffset / texScale, uL);
             vT = MathF.Min(uv.Y + ng->TopOffset / texScale, uv.W);
             vB = MathF.Max(uv.W - ng->BottomOffset / texScale, vT);
-            // a degenerate center while nine real parts exist means the 0x0C
-            // bits mislabeled the layout - the offsets cannot fit inside one
-            // part's uv rect, so the sheet is authored multi-part after all
+            // A degenerate center while nine parts exist = the 0x0C bits mislabeled the layout - the sheet is multi-part after all.
             if ((uR <= uL || vB <= vT)
                 && ng->PartId + NineGridCells <= parts->PartCount)
                 sliced = false;
@@ -2630,9 +2329,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return emitted;
     }
 
-    /// <summary>SRV + authored texel rect for a HUD node's drawn part - image
-    /// and nine-grid nodes share the PartsList/PartId shape; nine-grids carry
-    /// no flip flags or wrap mode.</summary>
+    /// <summary>SRV + authored texel rect for a HUD node's drawn part - nine-grids carry no flip flags or wrap mode.</summary>
     private static unsafe nint ResolveHudNodeSrv(AtkResNode* node, out Vector4 uv,
         out uint partCount, out uint partIdx, out uint texKey)
     {
@@ -2669,17 +2366,13 @@ internal sealed unsafe class NameplateReader : IDisposable
         return ResolveHudPart(parts, partId, out uv, out texKey, flipH, flipV);
     }
 
-    /// <summary>Marks a referenced part that intends to draw but has no
-    /// content key yet - its asset or resource record is still attaching.
-    /// Shared by all such parts; the bake's pending window bounds it.</summary>
+    /// <summary>Marks a referenced part intending to draw but without a content key yet (asset still attaching).</summary>
     private const uint PendingPartKey = uint.MaxValue;
 
-    /// <summary>SRV + authored texel rect for one part list entry - shared by
-    /// the single-part path and the nine-grid cell emission, where every cell
-    /// resolves its own consecutive part (and potentially its own asset).
-    /// <paramref name="texKey"/> carries the uld resource's path hash - the
-    /// pixels behind an SRV stay identical across addon reloads, so the
-    /// coverage readback cache keys on this rather than the dying SRV.</summary>
+    /// <summary>
+    /// SRV + authored texel rect for one part list entry. texKey carries the resource's path hash -
+    /// identical pixels stay keyed across addon reloads.
+    /// </summary>
     private static unsafe nint ResolveHudPart(AtkUldPartsList* parts, uint partId,
         out Vector4 uv, out uint texKey, bool flipH = false, bool flipV = false)
     {
@@ -2689,9 +2382,7 @@ internal sealed unsafe class NameplateReader : IDisposable
             return 0;
         var part = parts->Parts + partId;
         var asset = part->UldAsset;
-        // a referenced part whose asset, resource record or kernel texture
-        // has not landed yet still intends to draw - callers emit a pending
-        // cover for it, keyed by the resource's path hash when one exists
+        // A part whose asset/texture has not landed still intends to draw - callers emit a pending cover keyed by path hash.
         if (asset == null)
         {
             texKey = PendingPartKey;
@@ -2702,9 +2393,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         var kernel = tex->TextureType == TextureType.KernelTexture
             ? tex->KernelTexture
             : res != null ? res->KernelTextureObject : null;
-        // the resource record exists before its kernel texture finishes
-        // streaming - callers use the early key to emit a pending cover
-        // rather than dropping the node while first-open pixels load
+        // The resource record exists before its kernel texture streams - emit a pending cover rather than dropping the node.
         if (kernel == null || kernel->D3D11ShaderResourceView == null)
         {
             texKey = res != null ? res->TexPathHash ^ res->IconId : PendingPartKey;
@@ -2723,8 +2412,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return (nint)kernel->D3D11ShaderResourceView;
     }
 
-    /// <summary>True when the node's top-level ancestor (the direct child of
-    /// the addon root) is one of the 50 plate component roots.</summary>
+    /// <summary>True when the node's top-level ancestor is one of the 50 plate component roots.</summary>
     private static unsafe bool IsInsidePlateObject(AddonNamePlate* addon, AtkResNode* node)
     {
         var top = node;
@@ -2737,13 +2425,10 @@ internal sealed unsafe class NameplateReader : IDisposable
         return false;
     }
 
-    /// <summary>Effective draw alpha contributed by a node's ancestors - a
-    /// node inside a hidden or faded group still reports its own visible flag
-    /// and alpha, so the chain decides whether the game actually puts pixels
-    /// on screen. Returns 0 when any ancestor hides or fully fades it.
-    /// <paramref name="stopAt"/> excludes the unit root itself - the unit's
-    /// own visibility is checked at addon level and its root flags may not
-    /// reflect what actually draws.</summary>
+    /// <summary>
+    /// Effective draw alpha along the ancestor chain - a hidden/faded group hides the node despite its own flags.
+    /// stopAt excludes the unit root.
+    /// </summary>
     private static unsafe float AncestorAlpha(AtkResNode* node, AtkResNode* stopAt = null,
         AtkResNode* visSkip = null, bool skipVisibility = false)
     {
@@ -2757,9 +2442,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return a;
     }
 
-    /// <summary>Captures one cursor image node - same draw-state filters and
-    /// transform handling as the plate icon capture, minus the nameplate's
-    /// alternate-part remap.</summary>
+    /// <summary>Captures one cursor image node - same filters/transform handling as plate icons, minus the alternate-part remap.</summary>
     private unsafe bool CaptureCursorNode(AtkImageNode* node, int slot)
     {
         var effA = node->Alpha_2 * (node->Color.A / 255f) * AncestorAlpha((AtkResNode*)node);
@@ -2790,9 +2473,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return true;
     }
 
-    /// <summary>Resolves a cursor node's drawn part to its kernel texture SRV
-    /// and authored texel rect - the shared shape of
-    /// <see cref="ResolveIconNodeSrv"/> without the plate-coupled state.</summary>
+    /// <summary>Resolves a cursor node's drawn part - the shared shape of ResolveIconNodeSrv without plate chrome.</summary>
     private static unsafe nint ResolveCursorSrv(AtkImageNode* node, out Vector4 uv,
         out uint texKey)
     {
@@ -2818,18 +2499,10 @@ internal sealed unsafe class NameplateReader : IDisposable
     }
 
     /// <summary>
-    /// Emits one mask quad sampling the plate's own bake region - the bake atlas
-    /// holds the exact pixels the game drew for this plate's text, so every
-    /// alpha texel is a real glyph pixel. The bake is rendered at fixed 2x
-    /// resolution and DrawBaked centers it on the plate anchor; TextYOffset
-    /// locates the text's top edge inside the bake region.
+    /// Emits one mask quad sampling the plate's bake region - every alpha texel is a real glyph pixel;
+    /// TextYOffset locates the text's top edge inside the bake.
     /// </summary>
-    /// <summary>
-    /// Hooks BakePlateRenderer.Draw once - the addon calls it for every plate's
-    /// text each frame, so the node state we read there is exactly what the
-    /// visible title was drawn with. That ends the frame-phase guessing the
-    /// number-array and text-node anchors kept losing.
-    /// </summary>
+    /// <summary>Emits one mask quad sampling the plate's bake region - every alpha texel is a real glyph pixel.</summary>
     private static readonly TimeSpan BakeHookRetryDelay = TimeSpan.FromSeconds(30);
     private DateTime _bakeDrawHookRetryAt = DateTime.MinValue;
     private DateTime _bakePrepareHookRetryAt = DateTime.MinValue;
@@ -2843,10 +2516,8 @@ internal sealed unsafe class NameplateReader : IDisposable
         var vtbl = *(nint*)renderer;
         if (vtbl == 0)
             return;
-        // Each hook is created independently with a retry cooldown: on
-        // heavily-hooked clients Reloaded can fail to place a trampoline
-        // inside the ±2GB rel32 window (BufferAllocationException). The
-        // bake capture path degrades - it must never throw into render.
+        // Each hook retries with a cooldown: Reloaded can fail to place a trampoline inside the +-2GB rel32 window -
+        // the bake path degrades, never throws into render.
         if (_bakeDrawHook == null && DateTime.UtcNow >= _bakeDrawHookRetryAt)
         {
             var addr = ((nint*)vtbl)[2];
@@ -2909,10 +2580,6 @@ internal sealed unsafe class NameplateReader : IDisposable
     private unsafe void BakeDrawDetour(AddonNamePlate.BakePlateRenderer* self, AtkTextNode* node)
     {
         _bakeDrawHook!.Original(self, node);
-        // capture AFTER the draw: PrepareNode mutates the node for this draw
-        // and the resolved ScreenX is written while it renders - reading
-        // before Original returned last frame's state. Bake passes run at
-        // scale 1 in bake-texture space, so those must not overwrite it.
         if (self->CurrentBakeData != null)
             return;
         try
@@ -2943,8 +2610,6 @@ internal sealed unsafe class NameplateReader : IDisposable
         AddonNamePlate.TextDrawArea* outArea, AtkFontManager.FontSet* fontSet, AtkTextNode* node)
     {
         _bakePrepareHook!.Original(self, outArea, fontSet, node);
-        // bake passes report the bake's atlas rect, not a screen area - only
-        // the direct-draw pass answers where text really lands
         if (self->CurrentBakeData != null)
             return;
         try
@@ -3025,10 +2690,6 @@ internal sealed unsafe class NameplateReader : IDisposable
 
         var collision = (AtkResNode*)plate->NameplateCollision;
         var text = plate->NameText;
-        // the nameplate-size option lives in the component's accumulated
-        // transform (verified: col tm = NamePlateSize × distance / 10000),
-        // not in the node's local scale or the number array's Scale field -
-        // the transform magnitude is the true rendered extent factor
         var cs = NodeTransformScale(collision);
         var ts = NodeTransformScale(textNode);
         var ps = cs.X > 0.01f ? cs.X
@@ -3048,9 +2709,6 @@ internal sealed unsafe class NameplateReader : IDisposable
                 ? text->FontSize * ts.Y
                 : collisionH * 0.5f;
             nameLineH = MathF.Min(nameLineH, collisionH);
-            // The game's own name-icon slot tracks the name line through any
-            // title layout; its center sits a touch above the visual text
-            // center, so nudge down by a fraction of the line height.
             var nameIcon = (AtkResNode*)plate->NameIcon;
             if (nameIcon != null && nameIcon->Height > 0)
             {
@@ -3076,11 +2734,10 @@ internal sealed unsafe class NameplateReader : IDisposable
         return new Vector2(endX, centerY);
     }
 
-    /// <summary>Measures one text line's byte range through the node's own
-    /// GetTextDrawSize so each line is fitted against its real draw width.
-    /// The range is copied into a NUL-terminated buffer and measured to the
-    /// end (end=-1): the native end parameter over-reads past the byte count
-    /// and lets a trailing line break grow the height into the next line.</summary>
+    /// <summary>
+    /// Measures one text line's byte range through GetTextDrawSize, copied into a NUL buffer -
+    /// the native end parameter over-reads into the next line.
+    /// </summary>
     private unsafe void MeasureLine(AtkTextNode* node, byte* text, int start, int end, int slot)
     {
         if (node == null || text == null || start < 0 || end <= start)
@@ -3097,12 +2754,10 @@ internal sealed unsafe class NameplateReader : IDisposable
         _plateLineSize[slot] = new Vector2(lw, lh);
     }
 
-    /// <summary>Recovers every payload element's true pen position through the
-    /// node's own GetTextDrawSize: measuring the suffix starting at element k
-    /// gives the draw width of everything after its pen, so
-    /// penX_k = lineWidth - suffixWidth_k - the game's own layout with all
-    /// kerning, spacing and icon advances already inside. Cells come out as
-    /// [pen_k, pen_k+1] line-relative pairs (-1 = unmeasured).</summary>
+    /// <summary>
+    /// Recovers every element's pen position via GetTextDrawSize: penX_k = lineWidth - suffixWidth_k.
+    /// Cells come out as [pen_k, pen_k+1] pairs (-1 = unmeasured).
+    /// </summary>
     private unsafe void BuildPenCells(AtkTextNode* node, byte* np, int index)
     {
         var seq = _plateGlyphSeq[index];
@@ -3131,9 +2786,8 @@ internal sealed unsafe class NameplateReader : IDisposable
             var lineW = _plateLineSize[index * 2 + lineNo].X;
             if (bs >= 0 && be > bs && lineW > 0.5f)
             {
-                // the line is copied into a NUL-terminated buffer once so every
-                // suffix measure stops at the real line end - the native end
-                // parameter over-reads into the next line (see MeasureLine)
+                // The line is copied into a NUL buffer so suffix measures stop at the real line end (native end over-reads -
+                // see MeasureLine).
                 var len = be - bs;
                 if (len <= 1024)
                 {
@@ -3143,9 +2797,7 @@ internal sealed unsafe class NameplateReader : IDisposable
                     {
                         var measureW = lineW;
                         var conv = 1f;
-                        // suffixes measure in the finer layout domain -
-                        // converting back through lineW/lw keeps most of the
-                        // sub-pixel precision scaled ushorts would quantize away
+                        // Suffixes measure in the finer layout domain - converting back keeps sub-pixel precision ushorts would quantize away.
                         ushort lw = 0, lh = 0;
                         node->GetTextDrawSize(&lw, &lh, bp, 0, -1, false);
                         var lineScaleless = lw > 0;
@@ -3179,11 +2831,10 @@ internal sealed unsafe class NameplateReader : IDisposable
         _plateCells[index] = cells;
     }
 
-    /// <summary>Decodes the color argument of a SetColor/EdgeColor/
-    /// UIForeground/UIGlow macro into an alpha byte. A stackcolor placeholder
-    /// pops the color back to the default (opaque); a bare 0 expression keeps
-    /// the current state and returns -1. UI color macros carry a UIColor
-    /// sheet row id that resolves through the module's color holder.</summary>
+    /// <summary>
+    /// Decodes a SetColor/EdgeColor/UIForeground/UIGlow macro's color argument into an alpha byte;
+    /// stackcolor pops to default, bare 0 returns -1.
+    /// </summary>
     private static unsafe int DecodeMacroAlpha(ReadOnlySpan<byte> text, int j, int plen, byte type)
     {
         var end = Math.Min(j + plen, text.Length);
@@ -3204,8 +2855,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return (int)(c >> 24 & 0xFF);
     }
 
-    /// <summary>SeString expression integer decode on a span - small ints
-    /// store value+1, 0xF0|n prefixes n big-endian payload bytes.</summary>
+    /// <summary>SeString expression integer decode - small ints store value+1, 0xF0|n prefixes n big-endian bytes.</summary>
     private static bool TryDecodeExprInt(ReadOnlySpan<byte> s, int i, int end, out uint value)
     {
         value = 0;
@@ -3249,17 +2899,7 @@ internal sealed unsafe class NameplateReader : IDisposable
         return -1;
     }
 
-    /// <summary>Decodes the node text into big-endian utf8 glyph keys plus
-    /// markers: -2 = unreadable icon payload, -3 = line break,
-    /// -1000-id = icon (0x12), -2000-id = icon2 (0x1E, remappable).
-    /// <paramref name="lineBytes"/> gets the byte ranges (start, end-exclusive)
-    /// of the first two text lines for per-line GetTextDrawSize calls.
-    /// <paramref name="elemEnds"/> gets the payload byte offset right after
-    /// each sequence element - the input for per-prefix measurements.
-    /// <paramref name="elemAlpha"/> gets a per-element ink alpha (0-255, min
-    /// of the current fg/edge macro color) once a color macro exists -
-    /// companion owner names ride in translucent colors the mask must not
-    /// cut at full strength.</summary>
+    /// <summary>Decodes node text into glyph keys + markers (icon payload, line break, icon/icon2 ids); outputs per-line ranges and ink alpha.</summary>
     private static unsafe int[]? DecodeGlyphSequence(ReadOnlySpan<byte> text, out Vector4 lineBytes,
         out int[]? elemEnds, out byte[]? elemAlpha)
     {
@@ -3294,8 +2934,7 @@ internal sealed unsafe class NameplateReader : IDisposable
                 {
                     var pj = j;
                     var iconId = ReadSeInt(text, ref pj);
-                    // icon2 (0x1E) goes through the controller remap table, a
-                    // plain icon (0x12) addresses the gfd sheet directly
+                    // icon2 (0x1E) goes through the controller remap table. Icon (0x12) addresses the gfd sheet directly.
                     seq.Add(iconId >= 0
                         ? (type == 0x1E ? -2000 - iconId : -1000 - iconId)
                         : -2);
@@ -3374,11 +3013,8 @@ internal sealed unsafe class NameplateReader : IDisposable
     }
 
     /// <summary>
-    /// Decodes a Color (0x13) / EdgeColor (0x14) macro RawPayload into an
-    /// RRGGBBAA color. The macro data is a single integer expression holding
-    /// a B8G8R8A8 value; a stackcolor placeholder pops the color (null out).
-    /// Returns false when the payload is not the requested macro, or when the
-    /// expression means "reuse current" (0) - the caller keeps its state.
+    /// Decodes a Color (0x13) / EdgeColor (0x14) macro RawPayload into RRGGBBAA; stackcolor pops to null,
+    /// bare 0 keeps current state (false).
     /// </summary>
     internal static bool TryDecodeMacroColor(RawPayload raw, byte macro, out uint? color)
     {
@@ -3401,7 +3037,6 @@ internal sealed unsafe class NameplateReader : IDisposable
         {
             return false;
         }
-        // B8G8R8A8 packed uint (0xAARRGGBB) → RRGGBBAA
         color = ((v & 0x00FF0000u) << 8) | (v & 0x0000FF00u)
             | ((v & 0x000000FFu) << 8) | (v >> 24);
         return true;

@@ -5,15 +5,8 @@ using System.Linq;
 namespace Sphene.Services.Gifs;
 
 /// <summary>
-/// Rolling 60-minute counter for outgoing GIF-provider traffic. API calls
-/// (search/trending/lookup/share) are counted separately from media-file
-/// downloads (preview/full rendition fetches against the CDN) - provider
-/// request quotas apply to API calls only.
-///
-/// Local-only instrumentation: counts reflect THIS installation's traffic,
-/// not global usage of a shared API key. Authoritative global usage lives
-/// in the provider's partner-panel analytics. No request payloads or search
-/// terms are retained - only (timestamp, call kind, outcome) tuples.
+/// Rolling 60-minute counter for GIF-provider traffic -
+/// API calls counted separately from downloads (quotas apply to calls). Local instrumentation only.
 /// </summary>
 public sealed class GifApiMetrics
 {
@@ -28,15 +21,13 @@ public sealed class GifApiMetrics
         Media = 5,
     }
 
-    /// <summary>Kinds that count against the provider's API request quota
-    /// (media downloads hit the CDN, not the request budget).</summary>
+    /// <summary>Kinds that count against the provider's API request quota (media downloads hit the CDN, not the request budget).</summary>
     private static readonly Kind[] ApiKinds = [Kind.Search, Kind.Trending, Kind.Lookup, Kind.Share];
 
     private const int WindowMinutes = 60;
     private const int MaxRetained = 8192;
 
-    /// <summary>Assumed test-key request budget per hour; shown as an
-    /// estimate only - the provider is authoritative.</summary>
+    /// <summary>Assumed test-key request budget per hour - shown as an estimate only, the provider is authoritative.</summary>
     public const int AssumedHourlyLimit = 100;
 
     [System.Runtime.InteropServices.StructLayout(
@@ -70,9 +61,7 @@ public sealed class GifApiMetrics
         public required int Throttled { get; init; }
         /// <summary>Quota-relevant API calls inside the rolling window.</summary>
         public required int ApiCalls { get; init; }
-        /// <summary>Configured assumed request budget the estimate is
-        /// calculated against (server-published; falls back to the KLIPY
-        /// test-key default).</summary>
+        /// <summary>Configured assumed request budget the estimate is calculated against (server-published; falls back to the KLIPY test-key default).</summary>
         public required int Limit { get; init; }
         /// <summary>Locally estimated remaining quota (never authoritative).</summary>
         public required int EstimatedRemaining { get; init; }
@@ -88,9 +77,10 @@ public sealed class GifApiMetrics
         _clock = clock ?? (() => DateTime.UtcNow);
     }
 
-    /// <summary>Records one outgoing call. <paramref name="failed"/> covers
-    /// transport/HTTP/parse failures; <paramref name="throttled"/> marks a
-    /// 429 rate-limit response (counted additionally, not instead).</summary>
+    /// <summary>
+    /// Records one outgoing call - failed covers transport/HTTP/parse failures;
+    /// throttled marks a 429 rate-limit response (counted additionally, not instead).
+    /// </summary>
     public void Record(Kind kind, bool failed = false, bool throttled = false)
     {
         _events.Enqueue(new Entry(_clock(), kind, failed, throttled));
@@ -100,9 +90,7 @@ public sealed class GifApiMetrics
         }
     }
 
-    /// <summary>Counts for the trailing 60 minutes. <paramref name="limit"/>
-    /// is the assumed request budget the remaining-quota estimate is
-    /// calculated against.</summary>
+    /// <summary>Counts for the trailing 60 minutes - limit is the assumed request budget the remaining-quota estimate is calculated against.</summary>
     public Snapshot GetSnapshot(int limit = AssumedHourlyLimit)
     {
         var cutoff = _clock().AddMinutes(-WindowMinutes);

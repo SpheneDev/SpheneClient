@@ -4,22 +4,15 @@ using System.Collections.Generic;
 namespace Sphene.Helpers.Emoji;
 
 /// <summary>
-/// Soft-wrap engine for the private-chat multiline composer. ImGui's
-/// InputTextMultiline only breaks on hard newlines, so the composer writes
-/// real '\n' characters into the edit buffer at the measured wrap points
-/// and remembers their positions. On the way back out those same positions
-/// are verified and stripped, so the model text never carries wrap noise
-/// into the sent message. Wrap is word-greedy at the given pixel width,
-/// matching the layout the widget renders.
+/// Soft-wrap engine for the private-chat composer:
+/// inserts real '\n' at measured wrap points and records their positions so the round trip can verify and strip them.
+/// Word-greedy at the given pixel width.
 /// </summary>
 public static class ChatComposerWrap
 {
     /// <summary>
-    /// Builds the buffer view of <paramref name="view"/> with soft '\n'
-    /// inserted at wrap boundaries for <paramref name="innerW"/>. Returns
-    /// the wrapped string and the sorted buffer positions of the inserted
-    /// breaks. <paramref name="measure"/> is the caller's text-measure hook
-    /// (<c>ImGui.CalcTextSize</c> in production, a stub in tests).
+    /// Builds the buffer view of view with soft '\n' at wrap boundaries for innerW;
+    /// returns the wrapped string and sorted break positions. measure is the text-measure hook.
     /// </summary>
     public static (string Buf, List<int> Soft) Wrap(string view, float innerW,
         Func<string, float> measure)
@@ -30,7 +23,6 @@ public static class ChatComposerWrap
             return (view, soft);
         }
         var sb = new System.Text.StringBuilder(view.Length + 16);
-        // position inside the produced buffer where a '\n' lands = sb.Length
         var src = 0;
         while (src <= view.Length)
         {
@@ -47,10 +39,10 @@ public static class ChatComposerWrap
         return (sb.ToString(), soft);
     }
 
-    /// <summary>Wraps one hard-line span [start,end) of the source text.
-    /// Breaks land at the last space; a space consumed by a break is
-    /// dropped (standard word-wrap behavior). A word longer than the line
-    /// splits mid-word.</summary>
+    /// <summary>
+    /// Wraps one hard-line span [start,end) of the source text - breaks land at the last space (a consumed space is dropped);
+    /// a word longer than the line splits mid-word.
+    /// </summary>
     private static void WrapSegment(string view, int start, int end, float innerW,
         Func<string, float> measure, System.Text.StringBuilder sb, List<int> soft)
     {
@@ -66,8 +58,6 @@ public static class ChatComposerWrap
             {
                 if (lastSpaceOut >= 0)
                 {
-                    // rewind to the space, drop it and everything after,
-                    // then continue that tail on the next line
                     sb.Remove(lastSpaceOut, sb.Length - lastSpaceOut);
                     soft.Add(sb.Length);
                     sb.Append('\n');
@@ -92,11 +82,8 @@ public static class ChatComposerWrap
     }
 
     /// <summary>
-    /// Recovers the unwrapped view from the edited buffer: the soft positions
-    /// recorded for the submitted buffer are verified against
-    /// <paramref name="buf"/> after locating the user's edit region via a
-    /// common prefix/suffix diff. Verified positions are stripped;
-    /// anything else (including user-typed newlines) survives.
+    /// Recovers the unwrapped view: locates the user's edit via prefix/suffix diff,
+    /// verifies the recorded soft positions against buf, strips the verified ones; everything else survives.
     /// </summary>
     public static string Unwrap(string submitted, string buf, IReadOnlyList<int> soft)
     {
@@ -104,7 +91,6 @@ public static class ChatComposerWrap
         {
             return buf;
         }
-        // find the edited span between common prefix and common suffix
         var p = 0;
         var pMax = Math.Min(submitted.Length, buf.Length);
         while (p < pMax && submitted[p] == buf[p])
@@ -119,9 +105,6 @@ public static class ChatComposerWrap
         }
         var delta = buf.Length - submitted.Length;
         var sb = new System.Text.StringBuilder(buf.Length);
-        // soft[i] maps to: unchanged when left of the edit, shifted by the
-        // length delta when right of it; inside the region it can only be
-        // checked at the naive shifted spot
         var drop = new HashSet<int>();
         foreach (var pos in soft)
         {
@@ -142,9 +125,8 @@ public static class ChatComposerWrap
     }
 
     /// <summary>
-    /// Remaps a caret offset from the old wrapped buffer into the new one so
-    /// the caret keeps pointing at the same logical character across a
-    /// rewrap. Offsets are buffer positions (ImWchar units = chars here).
+    /// Remaps a caret offset from the old wrapped buffer into the new one so the caret keeps pointing at the same logical
+    /// character across a rewrap - offsets are buffer positions (ImWchar units = chars here).
     /// </summary>
     public static int RemapCaret(int caretOld, IReadOnlyList<int> oldSoft,
         IReadOnlyList<int> newSoft)

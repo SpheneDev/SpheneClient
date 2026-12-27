@@ -38,7 +38,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     private readonly SpheneProfileManager _profiles;
     private readonly NotificationInboxService _notificationInbox;
     private readonly Sphene.PlayerData.Pairs.PairManager _pairManager;
-    // Built-in ShrinkU integration
     private readonly ShrinkU.Configuration.ShrinkUConfigService _shrinkuConfig;
     private readonly ShrinkU.UI.ConversionUI _shrinkuConversion;
     private readonly ShrinkU.UI.FirstRunSetupUI _shrinkuFirstRun;
@@ -60,10 +59,7 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     private const int DragStartDelayMs = 350; // delay (ms) before drag begins on hold
     private IDalamudTextureWrap? _spheneLogoTexture;
     
-    // Context menu state
-    // Removed _showContextMenu and _contextMenuPosition as they're no longer needed with BeginPopupContextItem
     
-    // Update indicator state
     private bool _updateAvailable = false;
     private UpdateInfo? _updateInfo = null;
     private bool _updateToastShown = false;
@@ -76,13 +72,11 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     private string _tooltipStatusText = string.Empty;
     private string _tooltipUpdateText = string.Empty;
 
-    // Event badge tracking
     private readonly List<IconEvent> _activeEvents = new();
     private readonly Lock _eventsLock = new();
     private DateTimeOffset _lastEventAcknowledgeTime = DateTimeOffset.MinValue;
     private bool _pulseActive = false;
 
-    // Tooltip cache for events
     private List<string> _cachedEventDescriptions = new();
     private int _lastEventCacheHash = 0;
 
@@ -117,17 +111,13 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         
         LoadIconPositionFromConfig();
         
-        // Load Sphene Logo Texture
         LoadSpheneLogoTexture();
         
-        // Set window flags for a draggable icon
         Flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse |
                 ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoMove;
 
-        // Visibility is owned by the ShowSpheneIcon setting only. WindowHost
-        // closes any focused window that respects the close hotkey on Escape
-        // - after an icon click focus sticks/reverts to the icon, so the next
-        // Escape would silently kill it until the setting is re-toggled.
+        // Visibility is owned by the ShowSpheneIcon setting only - WindowHost closes focused windows on Escape,
+        // and after an icon click focus sticks to the icon, so the next Escape would silently kill it.
         RespectCloseHotkey = false;
         
         if (_hasStoredIconPosition)
@@ -136,21 +126,16 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             PositionCondition = ImGuiCond.FirstUseEver;
         }
         
-        // Show icon based on configuration setting
         IsOpen = _configService.Current.ShowSpheneIcon;
         
-        // Subscribe to configuration changes
         _configService.ConfigSave += OnConfigurationChanged;
         
-        // Subscribe to update availability messages
         Mediator.Subscribe<ShowUpdateNotificationMessage>(this, OnUpdateAvailable);
 
-        // Subscribe to event badge messages
         Mediator.Subscribe<PenumbraModTransferAvailableMessage>(this, OnModTransferAvailable);
         Mediator.Subscribe<PenumbraModTransferCompletedMessage>(this, OnModTransferCompleted);
         Mediator.Subscribe<TestIconEventMessage>(this, OnTestIconEvent);
 
-        // Subscribe to GPose messages to properly hide/show icon
         Mediator.Subscribe<GposeStartMessage>(this, (_) =>
         {
             if (_configService.Current.HideSpheneIconInGpose)
@@ -173,18 +158,14 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     
     /// <summary>
     /// Right-click quick panel: status header, pending inbox shortcut,
-    /// app jump-off points (Hub / CompactUI / Settings / Downloads), the
-    /// compatible-plugin grid, icon options and community links - all in the
-    /// segmented design language instead of raw menu items.
+    /// app jump-off points (Hub / CompactUI / Settings / Downloads), the compatible-plugin grid,
+    /// icon options and community links.
     /// </summary>
     /// <summary>
-    /// Right-click regulator menu · a compact flyout that grows straight out
-    /// of the icon's right edge (the mark tilts away while open). Two-column
-    /// plugin grid keeps the panel short; app destinations are icon-only so
-    /// nothing clips.
+    /// Right-click regulator menu - a compact flyout growing out of the icon's right edge (the mark tilts away while open);
+    /// two-column plugin grid, icon-only app destinations.
     /// </summary>
-    /// Inbox mode inside the icon menu · click "pending" swaps the panel's
-    /// content instead of opening a second window; back shrinks it again.
+    /// Inbox mode inside the icon menu - click "pending" swaps the panel's content instead of opening a second window.
     private bool _menuShowsInbox;
 
     private void DrawContextMenu()
@@ -214,7 +195,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         else
         {
 
-        // Status strip · dot + name + server state, one line
         var statusColor = GetStatusColor(_apiController.ServerState);
         SpheneUI.Icons.Icon(FontAwesomeIcon.Circle, statusColor);
         ImGui.SameLine();
@@ -230,7 +210,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         }
         SpheneUI.Layout.Separator();
 
-        // App jump-off · one row of four icon buttons, tooltips carry names
         var appH = 30f * scale;
         var appW = (w - gap * 3f) * 0.25f;
         if (SpheneUI.Icons.Button(FontAwesomeIcon.Home, appH, null, null, appW))
@@ -264,8 +243,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         SpheneUI.Layout.Separator();
         SpheneUI.Text.SectionHeader("Quick Access");
 
-        // Two-column plugin grid · names only (the "Open" prefix stole ~35px),
-        // ellipsized to the cell so nothing overflows the panel edge
         var plugins = GetAvailablePlugins();
         var colW = (w - gap) * 0.5f;
         var cell = new Vector2(colW, 30f * scale);
@@ -313,7 +290,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             SpheneUI.Palette.SpheneGold, 3);
         }   // menu content
 
-        // pad the shorter view out to the fixed panel height
         ImGui.Dummy(new Vector2(0f, MathF.Max(0f,
             boundMin.Y + panelH * scale - ImGui.GetCursorScreenPos().Y)));
         SpheneUI.ContentBounds.Pop();
@@ -325,9 +301,8 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// One plugin cell in the Quick Access grid - the plugin's real logo
-    /// cover-fills the left icon zone (rounded on the leading edge), name
-    /// ellipsized next to it. Hover lifts the whole cell like the link cards.
+    /// One plugin cell in the Quick Access grid - the plugin's logo cover-fills the left icon zone (rounded leading edge),
+    /// name ellipsized; hover lifts the whole cell.
     /// </summary>
     private void DrawPluginCell(PluginInfo plugin, Vector2 cell, Vector4 accent,
         bool enabled, ref bool closeMenu)
@@ -352,21 +327,17 @@ public class SpheneIcon : WindowMediatorSubscriberBase
                 hovered ? accent : SpheneUI.Colors.Border,
                 hovered ? 0.55f : 0.3f)), radius);
 
-        // logo zone · square on the cell's left edge, logo cover-fills it
         var side = cell.Y;
         var logoMax = min + new Vector2(side, side);
         var wrap = SphenePluginIcons.Texture(plugin.InternalName);
         var alpha = enabled ? 1f : 0.45f;
         if (wrap != null)
         {
-            // logo conforms to the cell's rounding - rounded image with the
-            // square right corners masked by the cell clip.
+            // Logo conforms to the cell's rounding - square right corners masked by the cell clip.
             dl.PushClipRect(min, max, true);
             SpheneUI.Media.ImageRoundedInRect(dl, wrap, min, logoMax,
                 radius, new Vector4(1f, 1f, 1f, alpha));
             dl.PopClipRect();
-            // hairline frame around the logo zone · barely-there border,
-            // easing to a soft accent edge on hover
             var logoRim = SpheneUI.ColorUtils.WithAlpha(
                 hovered ? accent : SpheneUI.Colors.Border,
                 hovered ? 0.5f : 0.35f);
@@ -379,9 +350,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         }
         else
         {
-            // drawlist-level glyph render - NOT an ImGui item, so the 2-col
-            // SameLine pairing keeps the cell rect as "last item" (an item
-            // here would steal the same-line anchor and overlap the next cell).
             var glyph = SphenePluginIcons.FallbackGlyph(plugin.InternalName);
             var glyphStr = FontAwesomeExtensions.ToIconString(glyph);
             var gi = ImGui.CalcTextSize(glyphStr);
@@ -393,7 +361,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
                 glyphStr);
         }
 
-        // label · vertically centered next to the logo, ellipsized to fit
         var label = SpheneUI.Text.Ellipsize(
             plugin.Name, cell.X - side - 8f * scale);
         var th = ImGui.GetTextLineHeight();
@@ -417,10 +384,8 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     private List<PluginInfo> GetAvailablePlugins()
     {
         var compatiblePlugins = new List<PluginInfo>();
-        // Always expose built-in ShrinkU
         compatiblePlugins.Add(new PluginInfo("ShrinkU", "ShrinkU.Builtin"));
         
-        // Check for Penumbra
         if (_ipcManager.Penumbra.APIAvailable)
         {
             var penumbraPlugin = _pluginInterface.InstalledPlugins
@@ -431,7 +396,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             }
         }
         
-        // Check for Glamourer
         if (_ipcManager.Glamourer.APIAvailable)
         {
             var glamourerPlugin = _pluginInterface.InstalledPlugins
@@ -442,7 +406,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             }
         }
         
-        // Check for other compatible plugins
         if (_ipcManager.CustomizePlus.APIAvailable)
         {
             var customizePlusPlugin = _pluginInterface.InstalledPlugins
@@ -460,7 +423,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             if (heelsPlugin != null)
             {
                 compatiblePlugins.Add(new PluginInfo("Simple Heels", "SimpleHeels"));
-                // Add Livepose as a sub-feature of Simple Heels
                 compatiblePlugins.Add(new PluginInfo("Livepose", "Livepose"));
             }
         }
@@ -519,7 +481,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     {
         try
         {
-            // Map specific plugin internal names to their correct commands
             var command = internalName.ToLower() switch
             {
                 "customizeplus" => "/customize",
@@ -529,7 +490,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
                 _ => $"/{internalName.ToLower()}"
             };
             
-            // Built-in ShrinkU opens directly without chat commands
             if (string.Equals(internalName, "ShrinkU.Builtin", StringComparison.OrdinalIgnoreCase))
             {
                 _logger.LogDebug("Opening built-in ShrinkU UI");
@@ -582,7 +542,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     {
         var cfg = _configService.Current;
 
-        // Hide icon in GPose mode if configured
         if (cfg.HideSpheneIconInGpose && _dalamudUtilService.IsInGpose)
         {
             return;
@@ -594,11 +553,10 @@ public class SpheneIcon : WindowMediatorSubscriberBase
 
         var iconLocked = cfg.LockSpheneIcon;
 
-        // Get latest active event config to determine bounce and glow behavior
         var latestEventType = GetLatestUnacknowledgedEventType();
         var latestEventConfig = GetEventConfig(latestEventType, cfg);
 
-        // Determine bounce: use per-event settings if active, otherwise permanent settings
+        // Determine bounce: per-event settings if active, otherwise permanent settings.
         var bounceActive = cfg.IconPermEffectBounce || (latestEventType != IconEventType.None && latestEventConfig.EffectBounce);
         var bounceIntensity = latestEventType != IconEventType.None && latestEventConfig.EffectBounce
             ? latestEventConfig.BounceIntensity
@@ -612,20 +570,14 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         var scaledIconSize = iconSize * bounceScale;
         var scaledOffset = (iconSize - scaledIconSize) / 2f;
 
-        // Set window size to just the icon area (effects render on foreground drawlist outside window)
         ImGui.SetWindowSize(new Vector2(windowSize, windowSize), ImGuiCond.Always);
 
-        // Get current window position
         var currentPos = ImGui.GetWindowPos();
 
-        // Prune expired events before drawing
         PruneExpiredEvents();
 
-        // Use foreground drawlist for all visual elements so they overlay properly
-        // above the small transparent interaction window
         var drawList = ImGui.GetForegroundDrawList();
 
-        // Draw the Sphene logo/icon
         var baseIconPos = new Vector2(currentPos.X + padding, currentPos.Y + padding);
         var iconPos = new Vector2(baseIconPos.X + scaledOffset, baseIconPos.Y + scaledOffset);
         var iconAlpha = cfg.IconGlobalAlpha;
@@ -633,7 +585,7 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         iconColorVec.W *= iconAlpha;
         var iconColor = ImGui.ColorConvertFloat4ToU32(iconColorVec);
 
-        // Determine glow: use most recent event glow (or permanent if no events)
+        // Determine glow: most recent event glow, or permanent when no events.
         var glowActive = cfg.IconPermEffectGlow || (latestEventType != IconEventType.None && latestEventConfig.EffectGlow);
         var glowColor = latestEventType != IconEventType.None && latestEventConfig.EffectGlow
             ? latestEventConfig.Color
@@ -644,13 +596,11 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         var glowRadius = latestEventType != IconEventType.None && latestEventConfig.EffectGlow
             ? latestEventConfig.GlowRadius
             : cfg.IconPermGlowRadius;
-        // Draw effects (behind icon) on foreground drawlist so they are not clipped
         if (glowActive)
         {
             DrawGlow(drawList, iconPos, scaledIconSize, glowColor, glowIntensity, glowRadius, iconAlpha);
         }
 
-        // Draw permanent weak purple pulse
         if (cfg.IconPermEffectPulse)
         {
             DrawPermanentPurplePulse(drawList, baseIconPos, iconSize,
@@ -658,7 +608,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
                 cfg.IconPermColor, cfg.IconPermEffectRainbow, cfg.IconRainbowSpeed, iconAlpha);
         }
 
-        // Draw pulse ring behind icon if events are active (stronger pulse)
         if (_pulseActive && latestEventType != IconEventType.None && latestEventConfig.EffectPulse)
         {
             DrawPulseRing(drawList, baseIconPos, iconSize,
@@ -666,15 +615,10 @@ public class SpheneIcon : WindowMediatorSubscriberBase
                  latestEventConfig.PulseMinRadius, latestEventConfig.PulseMaxRadius), iconAlpha, cfg.IconRainbowSpeed);
         }
 
-        // Regulator menu tilt · while the quick menu grows out of the
-        // icon's right edge, the mark leans away from it (counterclockwise),
-        // like the regulator swivelling to project the panel.
         var menuOpen = SpheneUI.Popups.IsFlyoutOpen("icon-menu");
         var mdt = ImGui.GetIO().DeltaTime;
         _menuT = Math.Clamp(_menuT + (menuOpen ? mdt : -mdt) * 6f, 0f, 1f);
         var menuT = _menuT * _menuT * (3f - 2f * _menuT);
-        // the menu mirrors to the right when the icon sits near the left
-        // screen edge - the tilt follows the same direction.
         var menuOnRight = iconPos.X - 280f * SpheneUI.Scale < 4f;
         var tilt = (menuOnRight ? -0.28f : 0.28f) * menuT;
 
@@ -692,7 +636,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             drawList.AddCircleFilled(new Vector2(iconPos.X + scaledIconSize/2, iconPos.Y + scaledIconSize/2),
                 scaledIconSize/2 - 2, iconColor);
 
-            // Add "S" text in the center
             using (SpheneUI.UidFont.Push())
             {
                 var text = "S";
@@ -706,21 +649,15 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             }
         }
 
-        // Draw status indicator
         DrawStatusIndicator(drawList, iconPos, scaledIconSize, iconAlpha);
 
-        // Draw update indicator if available
         if (_updateAvailable)
         {
             DrawUpdateIndicator(drawList, iconPos, scaledIconSize, iconAlpha);
         }
 
-        // Draw event badges
         DrawEventBadges(drawList, iconPos, scaledIconSize, cfg);
 
-        // Notification bubble ("Sprechblase") · eases in top-right of the
-        // icon while inbox items or pair requests are pending. Click opens
-        // the inbox flyout anchored to the bubble.
         var pending = NotificationInbox.PendingCount(_notificationInbox, _pairManager);
         var bubbleOn = cfg.ShowIconNotificationBubble && pending > 0;
         var dt = ImGui.GetIO().DeltaTime;
@@ -745,7 +682,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
                 ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.5f * iconAlpha * bubbleT)),
                 bubbleH * 0.5f, ImDrawFlags.None, 1f);
 
-            // speech tail · little triangle pointing down-left at the icon
             var tailBase = new Vector2(bubbleMin.X + bubbleW * 0.25f, bubbleMax.Y);
             drawList.AddTriangleFilled(
                 tailBase, tailBase + new Vector2(9f, 0f), tailBase + new Vector2(2f, 6f),
@@ -776,17 +712,14 @@ public class SpheneIcon : WindowMediatorSubscriberBase
                     }
                     else
                     {
-                        // same anchor the quick menu uses · icon rect
                         SpheneUI.Popups.OpenFlyout("icon-inbox", iconPos);
                     }
                 }
             }
         }
 
-        // Inbox flyout · shared pending-items list (pair requests inline
-        // actions, transfers, updates, area-bound consents). EndFlyout only
-        // pairs with a successful BeginFlyout - an unmatched End pops style
-        // vars it never pushed (native crash).
+        // Inbox flyout - shared pending-items list. EndFlyout only pairs with a successful BeginFlyout -
+        // an unmatched End pops style vars it never pushed (native crash).
         if (SpheneUI.Popups.BeginFlyout("icon-inbox", NotificationInbox.Width))
         {
             NotificationInbox.DrawPanel("icon-inbox", _notificationInbox, _pairManager,
@@ -794,7 +727,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             SpheneUI.Popups.EndFlyout();
         }
 
-        // Draw hold-progress ring when mouse is held and drag is not locked
         if (!iconLocked && ImGui.IsMouseDown(ImGuiMouseButton.Left) && (_wasClicked || _isDragging))
         {
             var elapsedMs = (DateTime.UtcNow - _mouseDownAt).TotalMilliseconds;
@@ -809,10 +741,8 @@ public class SpheneIcon : WindowMediatorSubscriberBase
                 var ringColor = ImGui.ColorConvertFloat4ToU32(SpheneUI.Palette.EtherealPurple with { W = 0.9f * iconAlpha });
                 var bgRingColor = ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.12f * iconAlpha));
 
-                // Background ring
                 drawList.AddCircle(center, radius, bgRingColor, 64, 2f);
 
-                // Progress arc
                 var startAngle = -MathF.PI / 2; // Start at top
                 var endAngle = startAngle + (float)(progress * 2 * Math.PI);
 
@@ -821,7 +751,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             }
         }
 
-        // Fade out the ring after dragging ends
         if (_showDragRingFade)
         {
             var fadeElapsedMs = (DateTime.UtcNow - _dragRingFadeStart).TotalMilliseconds;
@@ -841,18 +770,13 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             }
         }
 
-        // Handle dragging and clicking only for the icon area (rest of window is click-through)
         ImGui.SetCursorPos(new Vector2(padding, padding));
         ImGui.InvisibleButton("##sphene_icon_window", new Vector2(iconSize, iconSize));
-        // Right-click · the regulator menu grows straight out of the icon's
-        // right edge via the flyout anchor (item rect = icon rect here).
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
         {
             SpheneUI.Popups.ToggleFlyout("icon-menu");
         }
 
-        // Handle mouse interactions (press-and-hold before dragging)
-        // Start tracking on left-press over the icon
         if (ImGui.IsItemActivated() && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
         {
             _wasClicked = true;
@@ -880,23 +804,18 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             {
                 var delta = new Vector2(currentMouse.X - _dragStartMousePos.X, currentMouse.Y - _dragStartMousePos.Y);
                 var newPos = new Vector2(_dragStartIconPos.X + delta.X, _dragStartIconPos.Y + delta.Y);
-                // Dalamud applies Position right before Begin · never
-                // mid-frame · so the window and its draw commands land
-                // at the new spot together
+                // Dalamud applies Position right before Begin - never mid-frame -
+                // so window and draw commands land at the new spot together.
                 Position = newPos;
                 PositionCondition = ImGuiCond.Always;
                 _iconPosition = newPos;
             }
         }
 
-        // Handle mouse release (using !IsMouseDown instead of IsItemDeactivated
-        // so the release is detected even if the cursor leaves the item area)
         if (_wasClicked && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
         {
             if (_isDragging)
             {
-                // Save position when drag ends · Position is the dragged
-                // target already applied before Begin
                 _isDragging = false;
                 _iconPosition = Position ?? ImGui.GetWindowPos();
                 _hasStoredIconPosition = true;
@@ -907,7 +826,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             }
             else
             {
-                // Handle click to toggle main window (only if not dragging)
                 var currentMousePos = ImGui.GetMousePos();
                 var dragDistance = Vector2.Distance(_clickStartPos, currentMousePos);
 
@@ -921,7 +839,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             _wasClicked = false;
         }
         
-        // Show tooltip
         if (ImGui.IsItemHovered())
         {
             RefreshTooltipCache(iconLocked);
@@ -948,13 +865,10 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             }
         }
         
-        // Draw context menu
         DrawContextMenu();
 
-        // WindowHost also closes any focused window on gamepad "FaceRight"
-        // regardless of RespectCloseHotkey. The icon needs mouse input only,
-        // so release ImGui focus whenever no click, drag or flyout is in
-        // flight - the icon can then never be closed by a hotkey path.
+        // WindowHost also closes focused windows on gamepad "FaceRight" regardless of RespectCloseHotkey -
+        // the icon needs mouse input only, so release ImGui focus whenever no click/drag/flyout is in flight.
         if (!_wasClicked && !_isDragging
             && !SpheneUI.Popups.IsFlyoutOpen("icon-menu")
             && !SpheneUI.Popups.IsFlyoutOpen("icon-inbox")
@@ -996,7 +910,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             ? $"Update available: {_updateInfo.CurrentVersion} -> {_updateInfo.LatestVersion}"
             : string.Empty;
 
-        // Build event descriptions for tooltip
         lock (_eventsLock)
         {
             _cachedEventDescriptions = _activeEvents
@@ -1062,8 +975,8 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     
     private static void LoadSpheneLogoTexture()
     {
-        // Texture resolves asynchronously through the media cache; the draw
-        // path renders the circle fallback until the wrap is available.
+        // Texture resolves asynchronously through the media cache. The draw path renders the circle fallback until the wrap
+        // lands.
         _ = SpheneBrandIcons.SpheneLogo();
     }
     
@@ -1081,7 +994,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         statusColor.W *= alpha;
         var indicatorColor = ImGui.ColorConvertFloat4ToU32(statusColor);
 
-        // Draw status indicator circle
         drawList.AddCircleFilled(indicatorPos, indicatorRadius, indicatorColor);
 
         // Draw white border around indicator for better visibility
@@ -1089,8 +1001,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         drawList.AddCircle(indicatorPos, indicatorRadius, ImGui.ColorConvertFloat4ToU32(borderColor), 0, 1f);
     }
 
-    // Draw a green arrow overlay indicating an available update - centered
-    // on the icon's bottom-right corner so half of it hangs outside.
     private static void DrawUpdateIndicator(ImDrawListPtr drawList, Vector2 iconPos, float iconSize, float alpha = 1.0f)
     {
         var arrowText = FontAwesomeIcon.Download.ToIconString();
@@ -1117,7 +1027,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
             var toastText = _updateInfo!.IsTestBuildUpdate
                 ? $"Testbuild update available: {_updateInfo.LatestVersion}"
                 : $"Update available: {_updateInfo.LatestVersion}";
-            // Publish a toast notification via NotificationService
             Mediator.Publish(new NotificationMessage(
                 "Sphene Update",
                 toastText,
@@ -1225,7 +1134,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
                 var effectExpired = effectDuration > 0 && (now - e.Timestamp > TimeSpan.FromSeconds(effectDuration));
                 var badgeAcknowledged = e.Timestamp <= _lastEventAcknowledgeTime;
                 var badgeExpired = !badgeAcknowledged && badgeDuration > 0 && (now - e.Timestamp > TimeSpan.FromSeconds(badgeDuration));
-                // Remove if effect expired AND (badge expired or badge acknowledged)
                 return effectExpired && (badgeExpired || badgeAcknowledged);
             });
             _pulseActive = _activeEvents.Any(IsEffectActive);
@@ -1259,7 +1167,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     {
         var center = new Vector2(iconPos.X + iconSize / 2, iconPos.Y + iconSize / 2);
 
-        // Outward ripple: ring expands from icon center and fades to nothing (~1.5s cycle)
         var cycleDuration = 1.5;
         var t = (float)((DateTimeOffset.UtcNow.Ticks % (long)(cycleDuration * 10_000_000L)) / (cycleDuration * 10_000_000L));
 
@@ -1267,10 +1174,8 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         var maxRadius = iconSize * eventConfig.MaxRadius;
         var radius = minRadius + (maxRadius - minRadius) * t;
 
-        // Alpha fades out quadratically as ring expands
         var alpha = eventConfig.Alpha * (1f - t * t) * globalAlpha;
 
-        // Determine color from per-event config (rainbow overrides)
         var color = eventConfig.EffectRainbow
             ? GetRainbowColor(rainbowSpeed, alpha)
             : ImGui.ColorConvertU32ToFloat4(eventConfig.Color);
@@ -1284,7 +1189,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
     {
         var center = new Vector2(iconPos.X + iconSize / 2, iconPos.Y + iconSize / 2);
 
-        // Outward ripple: ring expands from icon center and fades to nothing (~2.5s cycle)
         var cycleDuration = 2.5;
         var t = (float)((DateTimeOffset.UtcNow.Ticks % (long)(cycleDuration * 10_000_000L)) / (cycleDuration * 10_000_000L));
 
@@ -1292,7 +1196,6 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         var radiusMax = iconSize * maxRadius;
         var radius = radiusMin + (radiusMax - radiusMin) * t;
 
-        // Alpha fades out quadratically as ring expands · full at start, gone at outer edge
         var pulseAlpha = alpha * (1f - t * t) * globalAlpha;
 
         var rgb = rainbow
@@ -1483,8 +1386,7 @@ public class SpheneIcon : WindowMediatorSubscriberBase
 
     private void OnConfigurationChanged(object? sender, EventArgs e)
     {
-        // Update icon visibility when configuration changes
-        // If currently in GPose and hide-in-GPose is enabled, keep icon hidden
+        // Update icon visibility when configuration changes. If in GPose and hide-in-GPose is enabled, keep it hidden.
         if (_dalamudUtilService.IsInGpose && _configService.Current.HideSpheneIconInGpose)
         {
             IsOpen = false;

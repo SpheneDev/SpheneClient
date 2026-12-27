@@ -6,13 +6,8 @@ using System.Text.Json;
 namespace Sphene.Services;
 
 /// <summary>
-/// Release changelog document cache. The raw JSON persists under
-/// ConfigDirectory/changelog-cache.json together with the ETag, so restarts
-/// render instantly from the last-known payload while a conditional GET
-/// (If-None-Match) revalidates it - a 304 or identical body produces no
-/// re-parse and no UI swap; only real content changes land in a new list.
-/// Entry images resolve through <see cref="RemoteImageCache"/> (memory +
-/// disk) so banners survive restarts as well.
+/// Release changelog cache: raw JSON + ETag under ConfigDirectory/changelog-cache.json - instant render on restart,
+/// conditional GET revalidates.
 /// </summary>
 public sealed class ChangelogService
 {
@@ -21,8 +16,7 @@ public sealed class ChangelogService
     private readonly string _cacheFilePath;
     private readonly RemoteImageCache _imageCache;
     private const string DefaultUrl = "https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/changelogs/sphene.json";
-    /// <summary>Minimum gap between HTTP revalidations - opens within the
-    /// window serve from memory without a network roundtrip.</summary>
+    /// <summary>Minimum gap between HTTP revalidations - opens within the window serve from memory without a network roundtrip.</summary>
     private const double RevalidateMinIntervalSeconds = 30;
 
     private readonly Lock _docLock = new();
@@ -45,8 +39,7 @@ public sealed class ChangelogService
 
     private sealed record ChangelogDiskCache(string? ETag, string? Raw, DateTime FetchedUtc);
 
-    /// <summary>Last-known entries without any fetch - the UI renders them
-    /// instantly and lets the async path swap in fresher data.</summary>
+    /// <summary>Last-known entries without any fetch - the UI renders them instantly and lets the async path swap in fresher data.</summary>
     public bool TryGetCachedEntries(out List<ReleaseChangelogViewEntry> entries)
     {
         EnsureSeeded();
@@ -57,13 +50,7 @@ public sealed class ChangelogService
         }
     }
 
-    /// <summary>
-    /// Entries for the release list. Returns the cached list immediately
-    /// when present (the same instance when the revalidation found no
-    /// change - callers can ReferenceEquals-guard their swap); the first
-    /// cold call fetches. Every call revalidates once the minimum interval
-    /// passed, so changes propagate without a manual refresh.
-    /// </summary>
+    /// <summary>Entries for the release list - cached instance returned immediately (same instance when unchanged); first cold call fetches.</summary>
     public async Task<List<ReleaseChangelogViewEntry>> GetChangelogEntriesAsync(CancellationToken ct = default)
     {
         EnsureSeeded();
@@ -83,10 +70,7 @@ public sealed class ChangelogService
         return await FetchDocumentAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Changelog text for a single version (startup popup, update check).
-    /// Shares the cached document - no extra download.
-    /// </summary>
+    /// <summary>Changelog text for a single version (startup popup, update check) - shares the cached document, no extra download.</summary>
     public async Task<string?> GetChangelogTextForVersionAsync(string version,
         CancellationToken ct = default, bool requireExactVersion = false)
     {
@@ -107,17 +91,17 @@ public sealed class ChangelogService
         return BuildText(selected);
     }
 
-    /// <summary>Fetches an image referenced by a changelog field (banner,
-    /// gallery). Relative paths resolve against the changelog repo; a leading
-    /// "repo/" prefix (repo-folder style) is stripped. Cached per URL.</summary>
+    /// <summary>
+    /// Fetches an image referenced by a changelog field (banner, gallery) -
+    /// relative paths resolve against the changelog repo, a leading "repo/" prefix is stripped; cached per URL.
+    /// </summary>
     public byte[]? GetCachedImage(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return null;
         return _imageCache.Get(ResolveImageUrl(url));
     }
 
-    /// <summary>Base URL for repo-relative changelog assets - derived from
-    /// the changelog URL's directory (".../changelogs/" → repo root).</summary>
+    /// <summary>Base URL for repo-relative changelog assets - derived from the changelog URL's directory (".../changelogs/" -> repo root).</summary>
     private static string ResolveImageUrl(string path)
     {
         if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
@@ -135,8 +119,7 @@ public sealed class ChangelogService
         return baseUrl + p;
     }
 
-    /// <summary>Seeds the document cache from disk once per session -
-    /// synchronous file IO, cheap and only on the first call.</summary>
+    /// <summary>Seeds the document cache from disk once per session - cheap sync file IO on the first call.</summary>
     private void EnsureSeeded()
     {
         if (_seeded)
@@ -175,9 +158,10 @@ public sealed class ChangelogService
         }
     }
 
-    /// <summary>Conditional revalidation - skips the request inside the
-    /// throttle window, dedupes concurrent calls. A 304 or identical body
-    /// only refreshes the timestamp; changed bytes re-parse and persist.</summary>
+    /// <summary>
+    /// Conditional revalidation - skips inside the throttle window, dedupes concurrent calls;
+    /// 304/identical body refreshes only the timestamp.
+    /// </summary>
     private async Task RevalidateAsync(CancellationToken ct)
     {
         string? etag;
@@ -218,8 +202,7 @@ public sealed class ChangelogService
             _logger.LogDebug(ex, "Changelog revalidation failed - keeping cached entries");
             lock (_docLock)
             {
-                // push the next attempt out so a flaky link does not
-                // retry on every single open
+                // Push the next attempt out so a flaky link does not retry on every open.
                 _fetchedUtc = DateTime.UtcNow;
             }
         }
@@ -229,8 +212,7 @@ public sealed class ChangelogService
         }
     }
 
-    /// <summary>Cold fetch for the very first load - returns the last-known
-    /// list when the request fails so callers never see an empty feed.</summary>
+    /// <summary>Cold fetch for the very first load - returns the last-known list when the request fails so callers never see an empty feed.</summary>
     private async Task<List<ReleaseChangelogViewEntry>> FetchDocumentAsync(CancellationToken ct)
     {
         try
@@ -251,8 +233,7 @@ public sealed class ChangelogService
         }
     }
 
-    /// <summary>Swaps the document when the body actually changed - equal
-    /// bytes keep the parsed list (and its image keys) untouched.</summary>
+    /// <summary>Swaps the document when the body actually changed - equal bytes keep the parsed list (and its image keys) untouched.</summary>
     private void ApplyDocument(string raw, string? etag)
     {
         var changed = false;
@@ -292,8 +273,7 @@ public sealed class ChangelogService
         }
     }
 
-    /// <summary>Version matching shared by the text path - exact first,
-    /// then normalized equality, then same core version.</summary>
+    /// <summary>Version matching shared by the text path - exact first, then normalized equality, then same core version.</summary>
     private static ReleaseChangelogViewEntry? SelectEntry(List<ReleaseChangelogViewEntry> entries,
         string version, bool requireExactVersion)
     {
@@ -379,7 +359,7 @@ public sealed class ChangelogService
                 ? (dProp.GetString() ?? string.Empty).Trim()
                 : string.Empty;
             entry.IsPrerelease = item.TryGetProperty("isPrerelease", out var prProp) && prProp.ValueKind == JsonValueKind.True;
-            // structure v3 · optional presentation fields, all absent-tolerant
+            // Structure v3 - optional presentation fields, all absent-tolerant.
             if (item.TryGetProperty("banner", out var bProp) && bProp.ValueKind == JsonValueKind.String)
                 entry.Banner = bProp.GetString() ?? string.Empty;
             if (item.TryGetProperty("author", out var aProp) && aProp.ValueKind == JsonValueKind.String)
@@ -467,7 +447,6 @@ public sealed class ChangelogService
             result.Add(entry);
         }
 
-        // Sort descending by version
         result.Sort((a, b) => ParseVersionSafe(b.Version).CompareTo(ParseVersionSafe(a.Version)));
         return result;
     }
@@ -524,8 +503,8 @@ public sealed class ChangelogService
         return lines;
     }
 
-    // Legacy v1-era entries carry the date inside the title as "[YY-MM-DD]"
-    // or "[YYYY-MM-DD]" - move it into Date and keep only the trailing title.
+    // Legacy v1-era entries carry the date inside the title as "[YY-MM-DD]" or "[YYYY-MM-DD]" -
+    // move it into Date and keep only the trailing title.
     private static void ExtractLegacyTitleDate(ReleaseChangelogViewEntry entry)
     {
         if (!string.IsNullOrWhiteSpace(entry.Date) || string.IsNullOrWhiteSpace(entry.Title))

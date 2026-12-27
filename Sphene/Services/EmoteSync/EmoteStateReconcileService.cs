@@ -15,30 +15,13 @@ using EmoteController = FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteContro
 
 namespace Sphene.Services.EmoteSync;
 
-/// <summary>
-/// Receiver side of the live emote state synchronization. Tracks the desired emote/pose
-/// state of every visible pair partner (the sender's ground truth) and repairs divergence
-/// from the natively replicated state EVENT-DRIVEN, not continuously:
-///
-/// - a newly arrived desired state gets one grace-window check (covers bypassed emotes,
-///   which never replicate natively, and lost native events)
-/// - an object recreation (redraw) gets one settle-window restore check, because redraws
-///   destroy replicated emote state and the server never re-replicates it
-///
-/// Corrections always compare against the sender's CURRENT truth, never against a frozen
-/// past snapshot - so a person who stood up in the meantime can never have their sit
-/// resurrected. Cancellation only ever applies to emotes this service itself started
-/// (bypass-originated playback); natively replicated playback is owned by the game.
-///
-/// Exposes a per-pair debug view of desired vs. actual state for visual mismatch inspection.
-/// </summary>
+/// <summary>Receiver side of emote sync - tracks each visible pair's desired state and repairs divergence event-driven.</summary>
 public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBase, IHostedService
 {
     private static readonly TimeSpan SampleInterval = TimeSpan.FromMilliseconds(200);
-    // Native replication of a vanilla state change lands within a few hundred milliseconds.
-    // The grace window lets it win before the sync-driven correction evaluates divergence.
+    // Native replication lands within a few hundred ms -
+    // the grace window lets it win before the correction evaluates divergence.
     private static readonly TimeSpan ApplyGraceWindow = TimeSpan.FromMilliseconds(1200);
-    // A recreated object needs a few frames before playback state can be judged or written.
     private static readonly TimeSpan RecreateSettleWindow = TimeSpan.FromMilliseconds(750);
     private static readonly TimeSpan RetryBackoff = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan CancelConfirmWindow = TimeSpan.FromMilliseconds(2500);
@@ -56,26 +39,21 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
 
     public sealed class PairReconcileState
     {
-        // desired side (sender truth)
         public EmoteStateSnapshot? Desired { get; set; }
         public DateTime DesiredReceivedAtUtc { get; set; } = DateTime.MinValue;
-        // actual side (locally observed, continuously sampled)
         public EmoteStateSnapshot Actual { get; set; }
         public DateTime ActualSampledAtUtc { get; set; } = DateTime.MinValue;
         public nint Address { get; set; }
         public nint DrawObject { get; set; }
         public DateTime ActualEmoteFirstSeenUtc { get; set; } = DateTime.MinValue;
         public DateTime RestartedForFirstSeenUtc { get; set; } = DateTime.MinValue;
-        // event-driven correction scheduling
         public DateTime? PendingApplyCheckUtc { get; set; }
         public DateTime? PendingRestoreCheckUtc { get; set; }
         public DateTime? PendingRestartUtc { get; set; }
         public int RetryCount { get; set; }
         public DateTime? NextRetryUtc { get; set; }
         public DateTime? PendingCancelConfirmUtc { get; set; }
-        // ownership: only emotes this service started may be cancelled or replaced by it
         public ushort? ReconcilerStartedEmoteId { get; set; }
-        // debug surface
         public DateTime LastCorrectionUtc { get; set; } = DateTime.MinValue;
         public string? LastCorrectionDescription { get; set; }
         public int CorrectionCount { get; set; }
@@ -152,9 +130,7 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    /// <summary>
-    /// Entry point for received emote state updates, routed from PairManager.
-    /// </summary>
+    /// <summary>Entry point for received emote state updates, routed from PairManager.</summary>
     public void ReceiveEmoteState(UserData sender, EmoteStateUpdateDto dto)
     {
         var state = _states.GetOrAdd(sender.UID, _ => new PairReconcileState());
@@ -166,10 +142,8 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
 
         if (!changed)
         {
-            // Heartbeat of the same truth: re-arm exactly one verification check when a live
-            // divergence is currently visible. This bounds silent replication loss (neither a
-            // redraw nor a state change happened, yet actual drifted) to the heartbeat cadence
-            // without turning correction into continuous application.
+            // Heartbeat of the same truth: re-arm one verification check when a live divergence is visible -
+            // bounds silent replication loss to the heartbeat cadence without turning correction continuous.
             if (state.ActualSampledAtUtc != DateTime.MinValue
                 && !state.PendingApplyCheckUtc.HasValue
                 && !state.PendingRestoreCheckUtc.HasValue
@@ -189,9 +163,8 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
             "Emote state received from {user}: emote={emote} poseType={pose} cpose={cpose} mode={mode}/{modeParam} idle={idle} latency={latency:F0}ms",
             sender.AliasOrUID, snapshot.EmoteId, snapshot.PoseType, snapshot.CPoseState, snapshot.Mode, snapshot.ModeParam, snapshot.IsIdle, latency);
 
-        // Event-driven correction: exactly one grace-window check per state change.
-        // Vanilla states replicate natively within this window and the check then no-ops -
-        // bypassed states never replicate and get applied when the window expires.
+        // Event-driven correction: one grace-window check per state change -
+        // vanilla states replicate natively within the window, bypassed states get applied when it expires.
         state.PendingApplyCheckUtc = DateTime.UtcNow + ApplyGraceWindow;
         state.RetryCount = 0;
     }
@@ -247,9 +220,8 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
 
     private unsafe void RefreshLiveAddresses()
     {
-        // PairHandler addresses can be stale for the frames in which a redraw destroys the
-        // object. Unsafe reads from such an address kill the process before any catch runs,
-        // so every sampling pass resolves the object table slot and content-id identity fresh.
+        // PairHandler addresses can be stale for the frames a redraw destroys the object - unsafe reads kill the process,
+        // so every pass resolves the object-table slot and identity fresh.
         _liveAddresses.Clear();
         for (var index = 0; index < 200; index += 2)
         {
@@ -318,8 +290,8 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
             state.ActualSampledAtUtc = now;
         }
 
-        // Recreation detection: address or draw object identity changed since the last
-        // sample while the pair stayed visible - the signature of a redraw respawn.
+        // Recreation detection: address or draw-object identity changed since the last sample while the pair stayed visible -
+        // the signature of a redraw respawn.
         var hadObject = state.Address != nint.Zero && state.DrawObject != nint.Zero;
         var hasObject = address != nint.Zero && drawObject != nint.Zero;
         var objectRecreated = (hadObject && !hasObject)
@@ -354,9 +326,8 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
             EvaluateCorrection(pair, uid, state, desired, address, now, "redraw-restore");
         }
 
-        // Event: forced playback restart after mod data completion - fires even when
-        // desired and actual already match, because the running instance plays with
-        // incomplete data (loop/sound timeline events already fired into nothing).
+        // Event: forced playback restart after mod data completion - fires even when desired and actual match,
+        // because the running instance plays with incomplete data.
         if (state.PendingRestartUtc.HasValue && now >= state.PendingRestartUtc.Value)
         {
             state.PendingRestartUtc = null;
@@ -402,8 +373,7 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
             return;
         }
 
-        // Divergence: desired is active and actual differs. Correct exactly once per event,
-        // with bounded retries only when the game rejects the correction.
+        // Divergence: desired is active and actual differs - correct exactly once per event, bounded retries only on rejection.
         if (state.RetryCount >= MaxCorrectionRetries)
         {
             _logger.LogInformation("Emote state correction for {uid} gave up after {retries} retries (emote={emote}, context={context})",
@@ -424,9 +394,6 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
         bool outcome;
         if (emoteId == 0)
         {
-            // Mode-only persistent states (furniture positions, some pose loops) carry no
-            // emote timeline at all - playing emote 0 would be meaningless. They are entered
-            // by pinning the mode directly.
             outcome = _nativeGuard.InvokeGuarded($"apply-mode:{desired.Mode}:{desired.ModeParam}:addr={address:X}", () =>
             {
                 character->SetMode((CharacterModes)desired.Mode, desired.ModeParam);
@@ -458,8 +425,7 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
                 "Corrected emote state for {user}: playing {emote} (desired mode={mode}/{modeParam} pose={pose}/{cpose}, context={context})",
                 pair.UserData.AliasOrUID, emoteId, desired.Mode, desired.ModeParam, desired.PoseType, desired.CPoseState, context);
 
-            // Persistent mode states carry their variant in Mode/ModeParam - re-pin them so
-            // pose resolution cannot drift to a different variant than the sender's.
+            // Persistent mode states carry their variant in Mode/ModeParam - re-pin them so pose resolution cannot drift.
             var desiredMode = (CharacterModes)desired.Mode;
             var modeMismatch = character->Mode != desiredMode || character->ModeParam != desired.ModeParam;
             if (emoteId != 0
@@ -473,10 +439,9 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
                 });
             }
 
-            // Pose variants: the sender transmits the RESOLVED timeline id, which already
-            // pins most of the variant resolution. Residual cpose drift within a pose family
-            // cannot be pinned client-side (no public primitive in the pinned ClientStructs)
-            // and is surfaced as a visible mismatch in the debug UI instead of being hidden.
+            // Pose variants:
+            // the sender transmits the resolved timeline id. Residual cpose drift cannot be pinned client-side and is surfaced as a
+            // visible mismatch instead.
         }
         else
         {
@@ -489,8 +454,6 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
 
     private unsafe void ForcePlaybackRestart(string uid, PairReconcileState state, EmoteStateSnapshot desired, nint address, DateTime now)
     {
-        // Only meaningful when the desired emote is still the live one: anything else is
-        // handled by ordinary divergence correction or is already correct.
         if (desired.IsIdle) return;
         var actual = EmoteStateSnapshotNative.ReadFrom(address);
         if (!desired.Equals(actual)) return;
@@ -530,20 +493,16 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
             return;
         }
 
-        // One-shot playback terminates client-side on its own; only persistent states
-        // (sit/doze/loop modes, settled poses) can actually get stuck.
+        // One-shot playback terminates on its own. Only persistent states can actually get stuck.
         if (!actual.IsPersistentState)
         {
             state.PendingCancelConfirmUtc = null;
             return;
         }
 
-        // A persistent state while the sender is idle means the stand-up/end replication
-        // either is still in flight or was lost (typically consumed during a redraw window).
-        // Reconciler-started playback has no native end event at all and is cancelled
-        // immediately; natively replicated playback gets exactly one confirmation round -
-        // if the divergence persists past it, the end was lost and the native path will
-        // never correct itself.
+        // A persistent state while the sender is idle means the stand-up/end replication is in flight or lost -
+        // reconciler-started playback is cancelled immediately. Native playback gets exactly one confirmation round before the
+        // end is declared lost.
         var confirmed = string.Equals(context, "cancel-confirm", StringComparison.Ordinal);
         if (state.ReconcilerStartedEmoteId == null && !confirmed)
         {
@@ -613,18 +572,13 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
     }
 
     /// <summary>
-    /// Mod data finished applying: when the desired state is an active emote whose current
-    /// playback started BEFORE the data completed, the running instance plays with incomplete
-    /// mod data (the loop and its sound may never have started correctly). Restarting it once
-    /// against the CURRENT desired truth is safe: if the sender has since stopped, desired
-    /// says idle and nothing happens.
+    /// Mod data finished applying: when playback started before the data completed, the instance runs with incomplete data -
+    /// restart it once against current truth.
     /// </summary>
     private void OnCharacterDataApplied(PairCharacterDataAppliedMessage msg)
     {
-        // the restart exists for playback-time resources (emote sound/animation/vfx) whose one
-        // natural trigger has already passed. that happens when lazy mod content arrives during an
-        // active playback, and it also happens on every player redraw because the redraw destroys
-        // the running sound emitter even when the redirect set itself did not change.
+        // The restart exists for playback-time resources (sound/animation/vfx) whose one natural trigger already passed -
+        // lazy mod content during active playback, and every redraw destroying the running emitter.
         if (!msg.PlayerObjectRedrawn && (!msg.IsModDataChange || !msg.LazyPlaybackContentChanged)) return;
         if (string.IsNullOrEmpty(msg.Uid)) return;
         if (!_states.TryGetValue(msg.Uid, out var state)) return;
@@ -650,11 +604,8 @@ public sealed class EmoteStateReconcileService : DisposableMediatorSubscriberBas
             return;
         }
 
-        // at most one restart per playback instance while that instance lives. a player redraw
-        // invalidates the running playback even when the native emote id survives the redraw:
-        // the sound emitter/timeline execution does not resume by itself, so the cap must not
-        // carry across that boundary. without the in-instance cap, load-state churn in incoming
-        // data re-arms the restart every application and continually disturbs look-at healing.
+        // At most one restart per playback instance - a redraw invalidates running playback even when the emote id survives,
+        // so the cap must not carry across that boundary. Without it, load-state churn re-arms the restart every application.
         state.PendingRestartUtc = DateTime.UtcNow + PlaybackRestartPolicy.GetRestartDelay(msg.PlayerObjectRedrawn);
         _logger.LogInformation(
             "Mod data application for {uid} completed while emote {emote} is active - playback restart scheduled (firstSeen={firstSeen:HH:mm:ss} redraw={redraw})",

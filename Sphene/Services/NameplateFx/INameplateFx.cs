@@ -1,10 +1,6 @@
 namespace Sphene.Services;
 
-/// <summary>
-/// One animated nameplate effect. Registered in <see cref="NameplateFx.All"/>
-/// and addressed by a stable string <see cref="Id"/> so supporter styles can
-/// name effects once the server ships per-tier assignments.
-/// </summary>
+/// <summary>One animated nameplate effect - registered in NameplateFx.All, addressed by a stable string Id.</summary>
 public interface INameplateFx
 {
     /// <summary>Stable lowercase dot id, e.g. <c>"bat.orbit"</c>.</summary>

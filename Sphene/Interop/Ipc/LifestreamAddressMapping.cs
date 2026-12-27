@@ -1,6 +1,5 @@
-// Mirrors Lifestream's `AddressBookEntryTuple` field order exactly
-// (Lifestream/Data/AddressBookEntry.cs) - the IPC boundary is the ValueTuple
-// shape, never the field names.
+// Mirrors Lifestream's AddressBookEntryTuple field order exactly (Lifestream/Data/AddressBookEntry.cs) -
+// the IPC boundary is the ValueTuple shape, never the field names.
 global using LifestreamAddressTuple = (string Name, int World, int City, int Ward,
     int PropertyType, int Plot, int Apartment, bool ApartmentSubdivision,
     bool AliasEnabled, string Alias);
@@ -12,15 +11,12 @@ using Sphene.API.Dto.Group;
 namespace Sphene.Interop.Ipc;
 
 /// <summary>
-/// Pure conversion between Sphene location data and Lifestream's
-/// <c>AddressBookEntryTuple</c>. Fails closed: unknown districts, incomplete
-/// addresses and non-housing destinations produce null, never guessed values.
-/// No Dalamud dependencies - the unit tests exercise this file directly.
+/// Pure conversion between Sphene location data and Lifestream's AddressBookEntryTuple - fails closed (null),
+/// never guesses. No Dalamud dependencies.
 /// </summary>
 public static class LifestreamAddressMapping
 {
-    /// <summary>Lifestream <c>ResidentialAetheryteKind</c> int values
-    /// (aetheryte row ids, not a sequential district index).</summary>
+    /// <summary>Lifestream ResidentialAetheryteKind int values (aetheryte row ids, not a sequential district index).</summary>
     public static int CityCodeFor(ResidentialDistrict district) => district switch
     {
         ResidentialDistrict.LavenderBeds => 2,
@@ -38,10 +34,7 @@ public static class LifestreamAddressMapping
     /// <summary>Sphene's apartment-building marker in <see cref="LocationInfo.HouseId"/>.</summary>
     public const uint ApartmentHouseId = 100;
 
-    /// <summary>
-    /// Converts a normalized <see cref="HousingDestinationAddress"/> to the
-    /// IPC tuple - null when the district is unmapped.
-    /// </summary>
+    /// <summary>Converts a normalized HousingDestinationAddress to the IPC tuple - null when the district is unmapped.</summary>
     public static LifestreamAddressTuple? ToTuple(HousingDestinationAddress address,
         string? name = null)
     {
@@ -59,10 +52,7 @@ public static class LifestreamAddressMapping
             false, name ?? "");
     }
 
-    /// <summary>
-    /// Converts a validated <see cref="EventDestinationDto"/> to the IPC
-    /// tuple - null for non-housing kinds or invalid data.
-    /// </summary>
+    /// <summary>Converts a validated EventDestinationDto to the IPC tuple - null for non-housing kinds or invalid data.</summary>
     public static LifestreamAddressTuple? ToTuple(EventDestinationDto? destination,
         string? name = null)
         => EventDestinationValidator.TryResolveHousingAddress(destination, out var address)
@@ -70,12 +60,8 @@ public static class LifestreamAddressMapping
             : null;
 
     /// <summary>
-    /// Builds a structured destination snapshot from a game-side
-    /// <see cref="LocationInfo"/> (e.g. a bound-area row or the current map
-    /// read). Returns null for non-housing locations (WardId == 0), unknown
-    /// districts or addresses without a resolvable plot/room.
-    /// FC-chamber/interior rooms keep their room number - travel only reaches
-    /// the plot, the room is display metadata.
+    /// Builds a destination snapshot from a LocationInfo - null for non-housing, unknown districts or unresolvable plot/room.
+    /// Interior rooms keep their number as display metadata.
     /// </summary>
     public static EventDestinationDto? FromLocationInfo(LocationInfo location)
     {
@@ -94,9 +80,8 @@ public static class LifestreamAddressMapping
                 Ward = checked((int)location.WardId),
                 IsApartment = true,
                 Room = checked((int)location.RoomId),
-                // LocationInfo.DivisionId holds HouseId.ApartmentDivision for
-                // apartments - Lifestream treats division 1 as the
-                // subdivision wing.
+                // LocationInfo.DivisionId holds HouseId.ApartmentDivision for apartments -
+                // Lifestream treats division 1 as the subdivision wing.
                 ApartmentSubdivision = location.DivisionId == 1,
             });
         }
@@ -109,9 +94,7 @@ public static class LifestreamAddressMapping
             DistrictTerritoryId = location.TerritoryId,
             Ward = checked((int)location.WardId),
             Plot = checked((int)location.HouseId),
-            // Interior room (FC chambers) is display-only - clamp instead of
-            // rejecting the whole plot address when the game reports a
-            // surprising value.
+            // Interior room (FC chambers) is display-only - clamp instead of rejecting the whole plot address on a surprising value.
             Room = location.RoomId > EventDestinationValidator.MaxRoom
                 ? 0 : checked((int)location.RoomId),
         });

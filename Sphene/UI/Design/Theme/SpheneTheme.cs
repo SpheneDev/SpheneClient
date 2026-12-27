@@ -3,10 +3,8 @@ using System;
 namespace Sphene.UI.Design;
 
 /// <summary>
-/// Holds the currently active <see cref="ThemeConfiguration"/> for the Sphene
-/// design system. Every token, scope and helper resolves against
-/// <see cref="Current"/> · this is the single source of truth for theme state.
-/// Replaces the former <c>SpheneTheme.Current</c> static.
+/// Holds the active ThemeConfiguration for the Sphene design system - every token,
+/// scope and helper resolves against Current; the single source of truth for theme state.
 /// </summary>
 public static class SpheneTheme
 {
@@ -19,12 +17,8 @@ public static class SpheneTheme
         get => _current;
         set
         {
-            // Development builds render window surfaces opaque: translucent
-            // surfaces composite over the game scene in production, which makes
-            // any pixel comparison against the workbench state non-deterministic
-            // (the scene behind the window is unknowable downstream). The stored
-            // theme configuration instance is not mutated - comparisons and the
-            // synced ThemeJson see the same opaque copy the dev client draws.
+            // Development builds render window surfaces opaque: translucent surfaces composite over the game scene in production,
+            // which would make pixel comparison against workbench state non-deterministic. The stored theme instance is not mutated.
             var clone = value.Clone();
             clone.WindowBg = Opaque(clone.WindowBg);
             clone.CompactWindowBg = Opaque(clone.CompactWindowBg);

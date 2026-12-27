@@ -73,7 +73,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
         _visibilityGateService = visibilityGateService;
         _dalamudUtilService = dalamudUtilService;
         
-        // Subscribe to character data application completion messages
         Mediator.Subscribe<CharacterDataApplicationCompletedMessage>(this, message => { _ = OnCharacterDataApplicationCompleted(message); });
         Mediator.Subscribe<GposeStartMessage>(this, _ => { WasMutuallyVisibleInGpose = IsMutuallyVisible; });
         Mediator.Subscribe<GposeEndMessage>(this, _ => { WasMutuallyVisibleInGpose = false; });
@@ -235,7 +234,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
         return true;
     }
     
-    // Data synchronization status properties
     public bool? LastAcknowledgmentSuccess { get; private set; } = null;
     public DateTimeOffset? LastAcknowledgmentTime { get; private set; } = null;
     public string? LastAcknowledgmentId { get; private set; } = null;
@@ -423,7 +421,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
         }
     }
 
-    // Queue for pending acknowledgment data to handle multiple rapid requests
     private readonly ConcurrentQueue<OnlineUserCharaDataDto> _pendingAcknowledgmentQueue = new();
     private volatile int _acknowledgmentSequence = 0;
 
@@ -584,10 +581,9 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
 
             if (!isProximityVisible && IsMutuallyVisible)
             {
-                // Losing proximity always revokes locally, for every pair type: a character that
-                // left the render range cannot be displayed anyway, and revocation can never
-                // violate the mutual invariant. The positive direction must only ever come from
-                // the server-confirmed handshake, never from a unilateral local decision.
+                // Losing proximity always revokes locally, for every pair type:
+                // a character out of render range cannot be displayed anyway and revocation can never violate the mutual invariant -
+                // the positive direction must come from the server-confirmed handshake only.
                 SetMutualVisibility(false);
             }
         }
@@ -611,7 +607,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
         var cyclePauseState = seStringBuilder3.AddText("Cycle pause state").Build();
         var changePermissions = seStringBuilder4.AddText("Change Permissions").Build();
         
-        // Performance whitelist functionality
         var config = _playerPerformanceConfigService.Current;
         var userIdentifier = !string.IsNullOrEmpty(UserPair.User.Alias) ? UserPair.User.Alias : UserData.UID;
         var isWhitelisted = System.Linq.Enumerable.Contains(config.UIDsToIgnore, UserData.UID, StringComparer.Ordinal);
@@ -654,20 +649,17 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             PrefixColor = 500
         });
         
-        // Add performance whitelist menu item
         args.AddMenuItem(new MenuItem()
         {
             Name = performanceWhitelistSeString,
             OnClicked = (a) => {
                 if (isWhitelisted)
                 {
-                    // Remove from whitelist
                     config.UIDsToIgnore.Remove(UserData.UID);
                     Logger.LogInformation("Removed {identifier} ({uid}) from performance whitelist", userIdentifier, UserData.UID);
                 }
                 else
                 {
-                    // Add to whitelist with identifier for reference
                     config.UIDsToIgnore.Add(UserData.UID);
                     Logger.LogInformation("Added {identifier} ({uid}) to performance whitelist", userIdentifier, UserData.UID);
                 }
@@ -711,7 +703,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             return;
         }
 
-        // Assign sequence number for tracking order
         var currentSequence = Interlocked.Increment(ref _acknowledgmentSequence);
         
         if (CachedPlayer == null)
@@ -964,13 +955,11 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             if (wait)
                 _creationSemaphore.Wait();
             
-            // If entering grace period, just keep CachedPlayer and return
             if (!endGracePeriod)
             {
                 return;
             }
             
-            // Grace period ended - perform full offline cleanup
             SetMutualVisibility(false);
             WasMutuallyVisibleInGpose = false;
             ResetApplyRetry();
@@ -1095,11 +1084,9 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             ackSuccess = LastAcknowledgmentSuccess;
             ackTime = LastAcknowledgmentTime;
 
-            // Increment version counter for UI update coordination
             currentVersion = Interlocked.Increment(ref _acknowledgmentVersion);
         }
         
-        // Publish specific pair acknowledgment status change event with version
         Mediator.Publish(new PairAcknowledgmentStatusChangedMessage(
             UserData,
             acknowledgmentId,
@@ -1109,11 +1096,9 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             currentVersion
         ));
         
-        // Publish optimized icon update for acknowledgment status
         var ackData = new AcknowledgmentStatusData(hasPending, ackSuccess, ackTime);
         Mediator.Publish(new UserPairIconUpdateMessage(UserData, IconUpdateType.AcknowledgmentStatus, ackData));
         
-        // Publish granular UI refresh for this specific acknowledgment
         Mediator.Publish(new AcknowledgmentUiRefreshMessage(
             AcknowledgmentId: acknowledgmentId,
             User: UserData
@@ -1142,11 +1127,9 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             ackSuccess = LastAcknowledgmentSuccess;
             ackTime = LastAcknowledgmentTime;
             
-            // Increment version counter for UI update coordination
             currentVersion = Interlocked.Increment(ref _acknowledgmentVersion);
         }
         
-        // Publish specific pair acknowledgment status change event with version
         Mediator.Publish(new PairAcknowledgmentStatusChangedMessage(
             UserData,
             acknowledgmentId,
@@ -1156,11 +1139,9 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             currentVersion
         ));
         
-        // Publish optimized icon update for acknowledgment status
         var ackData = new AcknowledgmentStatusData(hasPending, ackSuccess, ackTime);
         Mediator.Publish(new UserPairIconUpdateMessage(UserData, IconUpdateType.AcknowledgmentStatus, ackData));
         
-        // Publish acknowledgment pending event
         Mediator.Publish(new AcknowledgmentPendingMessage(
             new AcknowledgmentEventDto(
                 acknowledgmentId,
@@ -1169,7 +1150,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
                 DateTime.UtcNow)
         ));
         
-        // Publish granular UI refresh for this specific acknowledgment
         Mediator.Publish(new AcknowledgmentUiRefreshMessage(
             AcknowledgmentId: acknowledgmentId,
             User: UserData
@@ -1215,7 +1195,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
                 LastAcknowledgmentTime = null;
                 shouldClear = true;
                 
-                // Increment version counter for UI update coordination
                 currentVersion = Interlocked.Increment(ref _acknowledgmentVersion);
             }
         }
@@ -1244,7 +1223,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
         
         lock (_ackStateLock)
         {
-            // Only clear if this is the acknowledgment we're waiting for
             if (string.Equals(LastAcknowledgmentId, acknowledgmentId, StringComparison.Ordinal))
             {
                 Logger.LogDebug("Clearing pending acknowledgment: {acknowledgmentId} for user {user}", acknowledgmentId, UserData.AliasOrUID);
@@ -1252,7 +1230,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
                 LastAcknowledgmentId = null;
                 shouldClear = true;
                 
-                // Increment version counter for UI update coordination
                 currentVersion = Interlocked.Increment(ref _acknowledgmentVersion);
             }
             else
@@ -1265,7 +1242,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
 
         if (!shouldClear) return;
         
-        // Add notification if MessageService is available
         messageService?.AddTaggedMessage(
             $"pair_clear_{acknowledgmentId}_{UserData.UID}",
             $"Cleared pending acknowledgment for {UserData.AliasOrUID}",
@@ -1274,7 +1250,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             TimeSpan.FromSeconds(2)
         );
         
-        // Publish specific pair acknowledgment status change event with version
         Mediator.Publish(new PairAcknowledgmentStatusChangedMessage(
             UserData,
             acknowledgmentId,
@@ -1284,13 +1259,11 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             currentVersion
         ));
         
-        // Publish granular UI refresh for this specific acknowledgment
         Mediator.Publish(new AcknowledgmentUiRefreshMessage(
             AcknowledgmentId: acknowledgmentId,
             User: UserData
         ));
         
-        // Publish acknowledgment status change event
         Mediator.Publish(new AcknowledgmentStatusChangedMessage(
             new AcknowledgmentEventDto(
                 acknowledgmentId,
@@ -1319,11 +1292,9 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             ackSuccess = LastAcknowledgmentSuccess;
             ackTime = LastAcknowledgmentTime;
             
-            // Increment version counter for UI update coordination
             currentVersion = Interlocked.Increment(ref _acknowledgmentVersion);
         }
         
-        // Add notification if MessageService is available
         messageService?.AddTaggedMessage(
             $"pair_force_clear_{previousAckId}_{UserData.UID}",
             $"Force cleared pending acknowledgment for {UserData.AliasOrUID}",
@@ -1332,7 +1303,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             TimeSpan.FromSeconds(3)
         );
         
-        // Publish specific pair acknowledgment status change event with version
         Mediator.Publish(new PairAcknowledgmentStatusChangedMessage(
             UserData,
             previousAckId,
@@ -1342,7 +1312,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             currentVersion
         ));
         
-        // Publish granular UI refresh for this user
         if (previousAckId != null)
         {
             Mediator.Publish(new AcknowledgmentUiRefreshMessage(
@@ -1357,7 +1326,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             ));
         }
         
-        // Publish acknowledgment status change event if we had a pending acknowledgment
         if (previousAckId != null)
         {
             Mediator.Publish(new AcknowledgmentStatusChangedMessage(
@@ -1427,7 +1395,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             Logger.LogDebug("Sending acknowledgment to server - Hash: {hash}, User: {user}, Success: {success}, ErrorCode: {errorCode}", 
                 data.DataHash[..Math.Min(8, data.DataHash.Length)], UserData.AliasOrUID, finalSuccess, errorCode);
 
-            // Send acknowledgment through the mediator
              Mediator.Publish(new SendCharacterDataAcknowledgmentMessage(acknowledgmentDto));
             Mediator.Publish(new DebugLogEventMessage(
                 finalSuccess ? LogLevel.Information : LogLevel.Warning,
@@ -1468,7 +1435,6 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
     // Handles character data application completion and sends delayed acknowledgment if needed
     private async Task OnCharacterDataApplicationCompleted(CharacterDataApplicationCompletedMessage message)
     {
-        // Check if this message is for this pair
         if (string.Equals(message.UserUID, UserPair.User.UID, StringComparison.Ordinal))
         {
             Logger.LogDebug("{tag} Apply completed: user={user} success={success} hash={hash} appId={appId}",

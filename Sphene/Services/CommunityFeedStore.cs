@@ -4,15 +4,8 @@ using Sphene.API.Dto.Group;
 namespace Sphene.Services;
 
 /// <summary>
-/// Dependency-free state machine behind <see cref="CommunityFeedService"/> -
-/// owns the item list, cursor, generation and failure flags for the community
-/// feed session cache.
-///
-/// Request lifetimes bind to the generation that issued them
-/// (<see cref="FeedRequest.Generation"/>): a page completing after
-/// <see cref="Invalidate"/> is discarded instead of repopulating a stale
-/// cache. Item lists are published as snapshots and never mutated in place,
-/// so readers always hold a stable view while a page append lands.
+/// Dependency-free state machine for the community feed cache - items, cursor, generation, failure flags.
+/// Requests bind to the issuing generation; lists publish as snapshots.
 /// </summary>
 public sealed class CommunityFeedStore
 {
@@ -22,8 +15,7 @@ public sealed class CommunityFeedStore
         public bool IsFirstPage => Cursor == null;
     }
 
-    /// <summary>Minimum pause between auto-retries after a failed first-page fetch ·
-    /// keeps a persistent outage from firing a request every frame.</summary>
+    /// <summary>Minimum pause between auto-retries after a failed first-page fetch - keeps a persistent outage from firing a request every frame.</summary>
     public static readonly TimeSpan RetryBackoff = TimeSpan.FromSeconds(5);
 
     private readonly Lock _lock = new();
@@ -59,32 +51,28 @@ public sealed class CommunityFeedStore
         get { lock (_lock) { return _nextCursor != null; } }
     }
 
-    /// <summary>The last first-page fetch failed - the visible items (if any)
-    /// stayed up and a manual retry is the next step once the backoff passes.</summary>
+    /// <summary>The last first-page fetch failed - visible items stayed up; a manual retry is next once the backoff passes.</summary>
     public bool RefreshFailed
     {
         get { lock (_lock) { return _refreshFailed; } }
     }
 
-    /// <summary>The last page-append failed - items and cursor are untouched,
-    /// so the same page can be retried.</summary>
+    /// <summary>The last page-append failed - items and cursor are untouched, so the same page can retry.</summary>
     public bool PageFailed
     {
         get { lock (_lock) { return _pageFailed; } }
     }
 
-    /// <summary>The earliest eligible upcoming event for the highlight tile -
-    /// resolved server-side, so feed paging can never substitute a later one.
-    /// Null until the dedicated lookup lands.</summary>
+    /// <summary>The earliest eligible upcoming event for the highlight tile - resolved server-side; null until the lookup lands.</summary>
     public SyncshellCommunityFeedItemDto? NextEvent
     {
         get { lock (_lock) { return _nextEvent; } }
     }
 
-    /// <summary>Whether the next-event lookup may start - same request/backoff
-    /// discipline as the feed fetch. A cached event whose start has passed is
-    /// expired here: it stops rendering and unlatches the request flag so the
-    /// next eligible event resolves on its own.</summary>
+    /// <summary>
+    /// Whether the next-event lookup may start - same request/backoff discipline;
+    /// a cached event whose start passed expires here so the next eligible event resolves on its own.
+    /// </summary>
     public bool ShouldRequestNextEvent(DateTime utcNow)
     {
         lock (_lock)
@@ -105,8 +93,7 @@ public sealed class CommunityFeedStore
         lock (_lock) { _nextEventRequested = true; }
     }
 
-    /// <summary>Starts the next-event lookup; the returned generation binds
-    /// the response - a stale completion is discarded by the apply guards.</summary>
+    /// <summary>Starts the next-event lookup; the returned generation binds the response - stale completions are discarded.</summary>
     public bool TryBeginNextEvent(out int generation)
     {
         lock (_lock)
@@ -122,8 +109,7 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Applies the next-event response - no-op when a profile switch
-    /// bumped the generation while the request was in flight.</summary>
+    /// <summary>Applies the next-event response - no-op when a profile switch bumped the generation in flight.</summary>
     public void ApplyNextEvent(int generation, SyncshellCommunityFeedItemDto? item)
     {
         lock (_lock)
@@ -134,8 +120,7 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Unlatches the next-event request behind the retry backoff so a
-    /// transient failure recovers without per-frame calls.</summary>
+    /// <summary>Unlatches the next-event request behind the retry backoff so transient failures recover.</summary>
     public void ApplyNextEventFailure(int generation, DateTime utcNow)
     {
         lock (_lock)
@@ -146,10 +131,10 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Releases the next-event in-flight slot - only while the
-    /// finishing request still owns the generation. <see cref="Invalidate"/>
-    /// frees the slot early so the new generation can request immediately;
-    /// a stale request's finally then must not evict the new owner.</summary>
+    /// <summary>
+    /// Releases the next-event in-flight slot - only while the finishing request still owns the generation;
+    /// Invalidate frees it early so a stale finally must not evict the new owner.
+    /// </summary>
     public void EndNextEventRequest(int generation)
     {
         lock (_lock)
@@ -159,8 +144,7 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Whether a first-page fetch may start: nothing requested or in
-    /// flight and the failure backoff has passed.</summary>
+    /// <summary>Whether a first-page fetch may start - nothing in flight and the failure backoff passed.</summary>
     public bool ShouldRequest(DateTime utcNow)
     {
         lock (_lock)
@@ -169,15 +153,13 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Latches the request flag so renders don't re-fire while the
-    /// async fetch path spins up.</summary>
+    /// <summary>Latches the request flag so renders don't re-fire while the async path spins up.</summary>
     public void MarkRequested()
     {
         lock (_lock) { _requested = true; }
     }
 
-    /// <summary>Schedule a quiet refresh of the loaded part of the stream. A push
-    /// received during a fetch stays pending after that fetch completes.</summary>
+    /// <summary>Schedules a quiet refresh of the loaded stream - a push received during a fetch stays pending until it completes.</summary>
     public void ActivityChanged(DateTime now)
     {
         lock (_lock)
@@ -209,8 +191,7 @@ public sealed class CommunityFeedStore
         ApplyPage(request, items, cursor);
     }
 
-    /// <summary>Development-only workbench seed for already-authorized live
-    /// presentation state. The production client never calls this path.</summary>
+    /// <summary>Development-only workbench seed for already-authorized live presentation state - production never calls this.</summary>
     internal void DevSeed(IReadOnlyList<SyncshellCommunityFeedItemDto> items,
         bool hasMore, bool refreshFailed, bool pageFailed,
         SyncshellCommunityFeedItemDto? nextEvent)
@@ -229,10 +210,10 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Marks the cached page stale without dropping visible items -
-    /// the next request refetches in the background and the completion swaps
-    /// the page atomically, so a change push never flashes an empty feed.
-    /// Responses bound to older generations are still discarded.</summary>
+    /// <summary>
+    /// Marks the cached page stale without dropping visible items -
+    /// the next request refetches in the background and swaps atomically, so a change push never flashes an empty feed.
+    /// </summary>
     public void Refresh()
     {
         lock (_lock)
@@ -248,16 +229,15 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Drops the cache and bumps the generation - responses bound to
-    /// older generations are discarded on arrival.</summary>
+    /// <summary>Drops the cache and bumps the generation - stale responses are discarded on arrival.</summary>
     public void Invalidate()
     {
         lock (_lock)
         {
             _generation++;
             _requested = false;
-            // Free the slot so the new generation requests immediately; the
-            // old request's finally is generation-bound and can't evict it.
+            // Free the slot so the new generation requests immediately. The old request's finally is generation-bound and cannot
+            // evict it.
             _loading = false;
             _items = [];
             _nextCursor = null;
@@ -271,8 +251,7 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Starts a first-page request; the returned
-    /// <see cref="FeedRequest"/> binds the completion to this generation.</summary>
+    /// <summary>Starts a first-page request; the returned FeedRequest binds the completion to this generation.</summary>
     public bool TryBeginRefresh(out FeedRequest request)
     {
         lock (_lock)
@@ -288,8 +267,7 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Starts a page-append request on the current cursor; the
-    /// returned <see cref="FeedRequest"/> carries the cursor to send.</summary>
+    /// <summary>Starts a page-append request on the current cursor; the returned FeedRequest carries the cursor to send.</summary>
     public bool TryBeginPage(out FeedRequest request)
     {
         lock (_lock)
@@ -305,8 +283,7 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Applies a successful response - no-op when the request's
-    /// generation went stale while it was in flight.</summary>
+    /// <summary>Applies a successful response - no-op when the request's generation went stale in flight.</summary>
     public void ApplyPage(FeedRequest request, List<SyncshellCommunityFeedItemDto> items,
         string? nextCursor)
     {
@@ -322,8 +299,6 @@ public sealed class CommunityFeedStore
             }
             else
             {
-                // Merge onto a NEW list - the published snapshot stays stable
-                // for whoever still holds the previous Items reference.
                 var merged = new List<SyncshellCommunityFeedItemDto>(_items);
                 var seen = new HashSet<string>(_items.Select(KeyOf), StringComparer.Ordinal);
                 foreach (var item in items)
@@ -337,9 +312,10 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Marks a failed response - no-op for stale generations. First-page
-    /// failures unlatch the request flag behind the backoff; page failures keep
-    /// items + cursor so the same page can be retried.</summary>
+    /// <summary>
+    /// Marks a failed response - no-op for stale generations; first-page failures unlatch behind the backoff,
+    /// page failures keep items+cursor for retry.
+    /// </summary>
     public void ApplyFailure(FeedRequest request, DateTime utcNow)
     {
         lock (_lock)
@@ -347,8 +323,7 @@ public sealed class CommunityFeedStore
             if (request.Generation != _generation) return;
             if (request.IsFirstPage)
             {
-                // Unlatch so the next render retries - throttled by the
-                // backoff so a persistent outage doesn't request per frame.
+                // Unlatch so the next render retries - throttled by the backoff.
                 _requested = false;
                 _nextRetryUtc = utcNow + RetryBackoff;
                 _refreshFailed = true;
@@ -360,10 +335,10 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Releases the in-flight slot - only while the finishing
-    /// request still owns the generation. <see cref="Invalidate"/> frees the
-    /// slot early so the new generation can request immediately; a stale
-    /// request's finally then must not evict the new owner.</summary>
+    /// <summary>
+    /// Releases the in-flight slot - only while the finishing request still owns the generation;
+    /// a stale finally must not evict the new owner after Invalidate freed it early.
+    /// </summary>
     public void EndRequest(FeedRequest request)
     {
         lock (_lock)
@@ -373,18 +348,17 @@ public sealed class CommunityFeedStore
         }
     }
 
-    /// <summary>Dedupe identity - activity rows can repeat (kind,id) pairs
-    /// across actors, and insert races can resend a row across a cursor move.
-    /// The row key keeps legitimately-distinct rows (same actor, same tick)
-    /// from collapsing into one another.</summary>
+    /// <summary>
+    /// Dedupe identity -
+    /// activity rows can repeat (kind,id) pairs across actors and insert races can resend a row across a cursor move;
+    /// the row key keeps distinct rows from collapsing.
+    /// </summary>
     private static string KeyOf(SyncshellCommunityFeedItemDto i)
         => $"{i.Kind}:{i.Id}:{i.ActorUid}:{i.TimestampUtc.Ticks}:{i.FeedRowKey}";
-    /// <summary>Single mapping from a reaction summary onto a feed row -
-    /// thumbs variants count as likes, everything else groups into chips
-    /// with the viewer's own state. Every reaction patch path (toggle
-    /// responses, live refetches) funnels through here so the row shape can
-    /// never diverge between write paths. Rows from older servers lack the
-    /// emoji breakdown - the int fallbacks keep their prior state then.</summary>
+    /// <summary>
+    /// Maps a reaction summary onto a feed row: thumbs = likes, else chips with the viewer's state -
+    /// every patch path funnels here. Old-server rows fall back to int kinds.
+    /// </summary>
     internal static SyncshellCommunityFeedItemDto WithReactionSummary(
         SyncshellCommunityFeedItemDto item, ReactionSummaryDto summary)
     {

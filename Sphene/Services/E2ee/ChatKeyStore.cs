@@ -6,12 +6,9 @@ using System.Text.Json.Serialization;
 namespace Sphene.Services.E2ee;
 
 /// <summary>
-/// Persists the client's E2EE device keys under
-/// {configDir}/chat-e2ee/. Private scalars are stored DPAPI-protected
-/// (CurrentUser scope) when the platform supports it; on platforms without
-/// DPAPI the file falls back to raw storage and the flag is recorded.
-/// Old device keys are kept on rotation so history addressed to them stays
-/// decryptable.
+/// Persists device keys under {configDir}/chat-e2ee/ -
+/// private scalars DPAPI-protected where supported (fallback recorded).
+/// Old keys survive rotation so history stays decryptable.
 /// </summary>
 public sealed class ChatKeyStore
 {
@@ -53,8 +50,7 @@ public sealed class ChatKeyStore
                     return material;
                 }
             }
-            // No marker or marker pointing at a deleted key - prefer the most
-            // recent existing key, else create a fresh identity.
+            // No marker or marker pointing at a deleted key - prefer the most recent existing key, else create a fresh identity.
             var existing = LoadAll().OrderByDescending(k => k.CreatedUtc).FirstOrDefault();
             if (existing != null)
             {
@@ -67,8 +63,7 @@ public sealed class ChatKeyStore
         }
     }
 
-    /// <summary>Every device key ever created on this install - old keys stay
-    /// so messages addressed to rotated devices remain decryptable.</summary>
+    /// <summary>Every device key ever created on this install - old keys stay so messages addressed to rotated devices remain decryptable.</summary>
     public IReadOnlyList<ChatDeviceKeyMaterial> GetAll()
     {
         lock (_ioLock)
@@ -77,10 +72,10 @@ public sealed class ChatKeyStore
         }
     }
 
-    /// <summary>Persists a foreign-installation device identity (restored from
-    /// the encrypted key backup) without making it current - imported keys
-    /// exist purely so ciphertexts addressed to them still open. Returns
-    /// false when the device id is already stored.</summary>
+    /// <summary>
+    /// Persists a foreign-installation device identity without making it current -
+    /// imported keys exist so ciphertexts addressed to them still open.
+    /// </summary>
     public bool ImportDevice(ChatDeviceKeyMaterial material)
     {
         lock (_ioLock)
@@ -95,8 +90,7 @@ public sealed class ChatKeyStore
         }
     }
 
-    /// <summary>Creates a new identity and makes it current. The previous key
-    /// is kept for decryption; the caller revokes it server-side.</summary>
+    /// <summary>Creates a new identity and makes it current - the previous key is kept for decryption; the caller revokes it server-side.</summary>
     public ChatDeviceKeyMaterial Rotate()
     {
         lock (_ioLock)
@@ -202,8 +196,7 @@ public sealed class ChatKeyStore
         File.Move(tmp, CurrentPath, overwrite: true);
     }
 
-    /// <summary>DPAPI-protects the private scalar when supported. Windows is
-    /// the only supported runtime for the plugin; anything else stores raw.</summary>
+    /// <summary>DPAPI-protects the private scalar when supported - Windows is the only supported runtime; anything else stores raw.</summary>
     private static (byte[] Stored, bool Protected) ProtectPrivateKey(byte[] privateKey)
     {
         try

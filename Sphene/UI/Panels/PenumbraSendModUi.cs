@@ -60,11 +60,8 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
     private int _reloadPenumbraModsRequested = 1;
     private DateTime _nextPenumbraModListValidationUtc = DateTime.MinValue;
     private readonly Dictionary<string, string> _lastKnownPenumbraModMap = new(StringComparer.OrdinalIgnoreCase);
-    // Lazily resolved per visible mod row: meta.json details + optional artwork.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<ShrinkU.Services.PenumbraIpc.ModMetadata?>> _modMetaTasks
         = new(StringComparer.OrdinalIgnoreCase);
-    // Last decoded avatar bytes per user · a new array instance means the
-    // profile was (re)fetched and the cached texture must be evicted.
     private float _sendTailReserve = -1f;
     private float _debugHostScroll;
     private float _debugHostScrollMax = -1f;
@@ -107,7 +104,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         _shrinkuPenumbraIpc.ModPathChanged += OnPenumbraModPathChanged;
     }
 
-    // AlwaysAutoResize fights the fold animation · the window would not shrink.
+    // AlwaysAutoResize fights the fold animation - the window would not shrink.
     protected override bool ChromeCollapsible => false;
 
     private void OnOpenMessage(OpenSendPenumbraModWindow message)
@@ -164,8 +161,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
 
         var style = ImGui.GetStyle();
         var navAvail = ImGui.GetContentRegionAvail().Y - ImGui.GetScrollY();
-        // Diagnostics: a nonzero host scroll range here is the residual scroll
-        // behind the wheel jitter · logged on change so /xllog shows it.
+        // Diagnostics: a nonzero host scroll range here is the residual scroll behind the wheel jitter - logged on change.
         var hostScroll = ImGui.GetScrollY();
         var hostMax = ImGui.GetScrollMaxY();
         if (MathF.Abs(hostScroll - _debugHostScroll) > 0.5f
@@ -176,9 +172,9 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
             _logger.LogDebug("SendMods host scroll {Scroll:F1}/{Max:F1} navAvail {Avail:F1} tailReserve {Reserve:F1}",
                 hostScroll, hostMax, navAvail, _sendTailReserve);
         }
-        // The bottom reserve is measured, not estimated: after the first frame
-        // _sendTailReserve holds the real footer chrome height plus the host
-        // scroll area's trailing inset, so no residual scrollMax can survive.
+        // The bottom reserve is measured, not estimated:
+        // after the first frame _sendTailReserve holds the real footer chrome height plus the host's trailing inset,
+        // so no residual scrollMax survives.
         var footerReserve = _sendTailReserve > 0f
             ? _sendTailReserve
             : ImGui.GetFrameHeightWithSpacing() * 2f
@@ -186,9 +182,9 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
                 + SpheneUI.Layout.ScrollAreaContentInset * scale;
         var regionH = MathF.Max(ImGui.GetTextLineHeightWithSpacing() * 2f,
             navAvail - footerReserve);
-        // The page is a fixed clip region, not a scroll area: the cards fill it
-        // exactly and their inner lists own the scrolling. NoScrollWithMouse
-        // keeps stray wheel deltas from jittering the host for a frame.
+        // The page is a fixed clip region, not a scroll area:
+        // the cards fill it and their inner lists own the scrolling. NoScrollWithMouse keeps stray wheel deltas from jittering
+        // the host.
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         var regionBegun = ImGui.BeginChild("SendModsRegion" + idSuffix,
             new Vector2(0f, regionH), false,
@@ -197,9 +193,6 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         ImGui.PopStyleVar();
         if (regionBegun)
         {
-            // EndTable appends ItemSpacing after the last row · keep the bound
-            // that far inside the clip edge or the region's own scrollMax
-            // stays a few px positive and chaining can nudge it.
             var colBottom = ImGui.GetCursorScreenPos().Y + regionH - style.ItemSpacing.Y - scale;
 
             if (!isEmbedded)
@@ -211,8 +204,6 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
             }
             else
             {
-                // Embedded: the page title already lives in the hub breadcrumb  · 
-                // the uniform page intro is a single muted line.
                 SpheneUI.Text.PageIntro(
                     "Pick the Penumbra mods to package, choose the recipients, then share.");
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
@@ -234,9 +225,8 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         DrawSendFooterBar(scale, accent, idSuffix);
 
-        // Self-calibrating reserve: the leftover under the last row must cover
-        // the host scroll area's trailing inset · anything less leaves a few
-        // px of scrollMax that shows as a scroll/snap jitter on wheel input.
+        // Self-calibrating reserve: the leftover under the last row must cover the host's trailing inset -
+        // anything less leaves px of scrollMax that shows as scroll/snap jitter.
         var leftover = ImGui.GetContentRegionAvail().Y - ImGui.GetScrollY();
         var targetTail = style.ItemSpacing.Y
             + SpheneUI.Layout.ScrollAreaContentInset * scale + 2f * scale;
@@ -326,9 +316,8 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The user's Sphene profile picture as a cached texture · null while the
-    /// profile or texture is still loading. Evicts the cache entry when the
-    /// profile data instance changes (avatar updated/refetched).
+    /// The user's Sphene profile picture as a cached texture - null while loading;
+    /// evicts the cache entry when the profile data instance changes.
     /// </summary>
     private IDalamudTextureWrap? AvatarFor(UserData userData)
     {

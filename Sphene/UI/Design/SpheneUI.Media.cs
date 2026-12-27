@@ -20,39 +20,30 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Image primitives of the design system: async texture cache (never
-    /// blocks the UI thread), fit/cover/stretch placement, rounded corners,
-    /// tinting, borders, avatars, placeholders and image backgrounds.
-    /// Replaces all raw <c>ImGui.Image</c>/<c>AddImage</c> usage and the
-    /// duplicated aspect-fit logic scattered across windows.
+    /// Image primitives of the design system: async texture cache, fit/cover/stretch placement, rounding, tinting, avatars,
+    /// placeholders and image backgrounds - replaces all raw ImGui.Image/AddImage usage.
     /// </summary>
     public static class Media
     {
         private sealed class TextureEntry
         {
             public Task<IDalamudTextureWrap>? Task;
-            /// <summary>Swap decode in flight - <see cref="Task"/> keeps
-            /// serving until this lands, so updated content never flashes
-            /// the placeholder. Replaces the old eviction+recreate pattern:
-            /// byte[] callers carry their content, so a warm entry survives
-            /// identical bytes and only changed bytes trigger a re-decode.</summary>
+            /// <summary>
+            /// Swap decode in flight - the current Task keeps serving until this lands,
+            /// so updated content never flashes the placeholder; only changed bytes trigger a re-decode.
+            /// </summary>
             public Task<IDalamudTextureWrap>? Pending;
             /// <summary>Bytes the current task/pending decode was started for.</summary>
             public byte[]? Data;
             public bool Failed;
-            /// <summary>Next allowed swap attempt after a failed swap decode -
-            /// corrupt payloads must not burn a decode every frame.</summary>
+            /// <summary>Next allowed swap attempt after a failed decode - corrupt payloads must not burn a decode per frame.</summary>
             public long SwapRetryTicks;
-            /// <summary>Set once the entry left the dictionary - a prewarm
-            /// arriving late must not attach a swap to a dead entry.</summary>
+            /// <summary>Set once the entry left the dictionary - a late prewarm must not attach a swap to a dead entry.</summary>
             public bool Retired;
             public long LastUsedTicks;
         }
 
-        /// <summary>Animated-atlas cache slot - mirrors <see cref="TextureEntry"/>:
-        /// the current task keeps serving while a changed-byte swap decodes
-        /// into <see cref="Pending"/>, so row strips/GIFs never fall back to
-        /// a placeholder on content updates.</summary>
+        /// <summary>Animated-atlas cache slot - mirrors TextureEntry: the current task serves while a changed-byte swap decodes into Pending.</summary>
         private sealed class AnimatedEntry
         {
             public Task<AnimatedImage?>? Task;
@@ -60,7 +51,7 @@ public static partial class SpheneUI
             /// <summary>Bytes the current task/pending decode was started for.</summary>
             public byte[]? Data;
             public bool Failed;
-            /// <summary>Next allowed swap attempt after a failed swap decode.</summary>
+            /// <summary>Next allowed swap attempt after a failed decode.</summary>
             public long SwapRetryTicks;
             /// <summary>Set once the entry left the dictionary.</summary>
             public bool Retired;
@@ -69,23 +60,17 @@ public static partial class SpheneUI
 
         private static readonly ConcurrentDictionary<string, TextureEntry> _textures = new(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, long> _pendingEvict = new(StringComparer.Ordinal);
-        /// <summary>Wraps retired by content swaps - disposed after
-        /// <see cref="EvictDelayMs"/> like evicted wraps, since a frame in
-        /// flight may still reference them.</summary>
+        /// <summary>Wraps retired by content swaps - disposed after EvictDelayMs since a frame in flight may still reference them.</summary>
         private static readonly List<(Task<IDalamudTextureWrap> Task, long Ticks)> _superseded = new();
-        /// <summary>Animated atlases retired by content swaps - flushed under
-        /// the same lock and delay as <see cref="_superseded"/>.</summary>
+        /// <summary>Animated atlases retired by swaps - flushed under the same lock and delay as _superseded.</summary>
         private static readonly List<(Task<AnimatedImage?> Task, long Ticks)> _supersededAnimated = new();
         private static readonly Lock _supersededLock = new();
         private const long SwapRetryDelayMs = 3000;
         private static long _animatedDrawCount;
-        /// <summary>Monotonic count of animated draws executed by
-        /// <see cref="AnimatedInRect"/>; hosts diff it per frame to detect
-        /// whether time-dependent image content was emitted.</summary>
+        /// <summary>Monotonic count of animated draws - hosts diff it per frame to detect time-dependent image content.</summary>
         internal static long AnimatedDrawCount => Interlocked.Read(ref _animatedDrawCount);
         internal static void NoteAnimatedDraw() => Interlocked.Increment(ref _animatedDrawCount);
-        /// <summary>Number of texture decodes or uploads still in flight;
-        /// nonzero means a later frame will show new content.</summary>
+        /// <summary>Number of texture decodes/uploads still in flight; nonzero means a later frame will show new content.</summary>
         internal static int PendingTextureCount
         {
             get
@@ -105,22 +90,14 @@ public static partial class SpheneUI
             }
         }
         private const long EvictDelayMs = 100;
-        /// <summary>Soft cap on cached textures · beyond it the least-recently
-        /// used entries ride the same deferred eviction as explicit
-        /// <see cref="Evict"/> calls, so GPU memory stays bounded over a
-        /// session without churning textures still on screen.</summary>
+        /// <summary>Soft cap on cached textures - beyond it LRU entries ride the same deferred eviction as explicit Evict calls.</summary>
         private const int MaxCachedTextures = 256;
         private static ITextureProvider? _provider;
 
         /// <summary>Wires the texture provider. Called once from UiSharedService init.</summary>
         internal static void SetTextureProvider(ITextureProvider provider) => _provider = provider;
 
-        /// <summary>
-        /// Shared in-game UI icon (job icons, action icons, ...) resolved via
-        /// <see cref="ITextureProvider.GetFromGameIcon"/> · Dalamud owns the
-        /// cache, so this is safe to call every frame. Returns null until the
-        /// wrap resolves; render a placeholder or leave the slot empty.
-        /// </summary>
+        /// <summary>Shared in-game UI icon resolved via ITextureProvider.GetFromGameIcon - safe to call every frame; null until the wrap resolves.</summary>
         public static IDalamudTextureWrap? GameIcon(uint iconId, bool hiRes = false)
         {
             if (_provider == null)
@@ -141,12 +118,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Cache-owned texture for <paramref name="data"/>, keyed by
-        /// <paramref name="key"/>. Returns null while the texture is still
-        /// decoding · render <see cref="Placeholder"/> meanwhile. The cache
-        /// owns the wrap: callers must not dispose it. Content-aware: changed
-        /// bytes re-decode inside the entry and the previous wrap keeps
-        /// serving until the swap lands - no <see cref="Evict"/> needed.
+        /// Cache-owned texture for data keyed by key - null while decoding; content-aware:
+        /// changed bytes re-decode while the previous wrap keeps serving.
         /// </summary>
         public static IDalamudTextureWrap? Texture(string key, byte[] data)
         {
@@ -169,11 +142,7 @@ public static partial class SpheneUI
             return data.Length == 0 || _provider == null ? null : CreateEntry(key, data);
         }
 
-        /// <summary>
-        /// Cache-owned texture resolved lazily: <paramref name="dataSource"/>
-        /// only runs on a cache miss, so callers can pass the byte-producing
-        /// code inline without per-frame cost.
-        /// </summary>
+        /// <summary>Cache-owned texture resolved lazily - dataSource only runs on a cache miss.</summary>
         public static IDalamudTextureWrap? Texture(string key, Func<byte[]?> dataSource)
         {
             FlushEvictions();
@@ -199,11 +168,10 @@ public static partial class SpheneUI
             return CreateEntry(key, data);
         }
 
-        /// <summary>Warms a decode ahead of the draw path so the first real
-        /// frame resolves instantly. Safe from any thread - it only inserts
-        /// or queues a pending swap; wrap disposal stays on the draw-time
-        /// flush. Existing entries keep their content unless the bytes
-        /// differ, in which case a background swap re-decodes.</summary>
+        /// <summary>
+        /// Warms a decode ahead of the draw path so the first real frame resolves instantly; thread-safe,
+        /// only inserts or queues a pending swap.
+        /// </summary>
         internal static void Prewarm(string key, byte[] data)
         {
             if (_provider == null || data.Length == 0)
@@ -277,10 +245,7 @@ public static partial class SpheneUI
             return TryResolve(entry, key);
         }
 
-        /// <summary>Content swap on a live key - the new bytes decode as
-        /// <see cref="TextureEntry.Pending"/> while the previous wrap keeps
-        /// serving; an updated avatar swaps seamlessly instead of falling
-        /// back to the placeholder.</summary>
+        /// <summary>Content swap on a live key - new bytes decode as Pending while the previous wrap keeps serving.</summary>
         private static IDalamudTextureWrap? SwapData(string key, TextureEntry entry, byte[] data)
         {
             Task<IDalamudTextureWrap> next;
@@ -297,9 +262,7 @@ public static partial class SpheneUI
             {
                 if (entry.Retired)
                 {
-                    // eviction won the race - park the fresh decode so its
-                    // wrap still gets disposed, the next call creates a
-                    // brand-new entry for the key
+                    // Eviction won the race - park the fresh decode so its wrap still gets disposed.
                     Supersede(next);
                     return null;
                 }
@@ -325,16 +288,13 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>RIFF/WEBP magic check - the provider's stb decoder can't
-        /// read WebP, but community uploads encode exactly that.</summary>
+        /// <summary>RIFF/WEBP magic check - the provider's stb decoder cannot read WebP but community uploads encode exactly that.</summary>
         private static bool IsWebP(byte[] data)
             => data.Length > 12
                 && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F'
                 && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P';
 
-        /// <summary>ImageSharp decodes WebP - re-encode to PNG once and let
-        /// the provider decode that. Runs inside the cache-owned task so the
-        /// transcode cost is paid once per key, never per frame.</summary>
+        /// <summary>ImageSharp decodes WebP - re-encode to PNG once inside the cache-owned task so the transcode cost is paid once per key.</summary>
         private static async Task<IDalamudTextureWrap> TranscodeToPngAsync(byte[] data)
         {
             using var image = SixLabors.ImageSharp.Image.Load<Rgba32>(data);
@@ -349,8 +309,7 @@ public static partial class SpheneUI
             {
                 if (entry.Retired)
                 {
-                    // entry left the dictionary and its wrap may already be
-                    // disposed - never serve a stale/disposed handle
+                    // Entry left the dictionary - never serve a stale/disposed handle.
                     return null;
                 }
                 var pending = entry.Pending;
@@ -392,9 +351,10 @@ public static partial class SpheneUI
             return null;
         }
 
-        /// <summary>Drops the oldest entries past <see cref="MaxCachedTextures"/>
-        /// via the deferred-eviction path - queued wraps are disposed by
-        /// <see cref="FlushEvictions"/> after the delay, never mid-draw.</summary>
+        /// <summary>
+        /// Drops the oldest entries past MaxCachedTextures via deferred eviction - queued wraps are disposed by FlushEvictions,
+        /// never mid-draw.
+        /// </summary>
         private static void TrimCapacity()
         {
             var excess = _textures.Count - MaxCachedTextures;
@@ -409,21 +369,16 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Evicts a cached texture so it reloads. Disposal is deferred by a
-        /// short delay: a wrap already recorded into the current frame's draw
-        /// lists must stay alive until the renderer consumed it - disposing
-        /// it mid-frame leaves a dangling D3D texture and crashes the game.
-        /// Timestamp-based (not <c>ImGui.GetFrameCount</c>) because callers may
-        /// evict off the UI thread, where touching the ImGui context crashes.
+        /// Evicts a cached texture -
+        /// disposal deferred since a wrap recorded into the current frame must stay alive until the renderer consumed it;
+        /// timestamp-based because callers may evict off the UI thread.
         /// </summary>
         public static void Evict(string key)
         {
             _pendingEvict[key] = Environment.TickCount64;
         }
 
-        /// <summary>Disposes wraps whose eviction delay elapsed · called
-        /// lazily from the texture entry points on the UI thread. Swap-
-        /// retired wraps ride the same delay.</summary>
+        /// <summary>Disposes wraps whose eviction delay elapsed - called lazily from the texture entry points; swap-retired wraps ride the same delay.</summary>
         private static void FlushEvictions()
         {
             FlushSuperseded();
@@ -451,8 +406,7 @@ public static partial class SpheneUI
                     {
                         t.Result.Dispose();
                     }
-                    // a swap decode abandoned mid-flight still finishes -
-                    // park it on the deferred list so its wrap gets disposed
+                    // A swap decode abandoned mid-flight still finishes - park it on the deferred list.
                     Supersede(orphan);
                 }
                 if (_animated.TryRemove(kv.Key, out var anim))
@@ -473,9 +427,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>Disposes swap-retired wraps and atlases once their delay
-        /// elapsed and the decode finished - incomplete tasks stay parked
-        /// until then.</summary>
+        /// <summary>Disposes swap-retired wraps and atlases once their delay elapsed and the decode finished.</summary>
         private static void FlushSuperseded()
         {
             if (_superseded.Count == 0 && _supersededAnimated.Count == 0)
@@ -514,20 +466,14 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Animated image stored as a horizontal frame atlas in a single
-        /// texture wrap. <see cref="FrameIndexAt"/> picks the frame for a
-        /// timestamp; use with <see cref="AnimatedInRect"/> which maps the
-        /// atlas UVs automatically.
-        /// </summary>
+        /// <summary>Animated image stored as a frame atlas in a single wrap - FrameIndexAt picks the frame; use with AnimatedInRect for UV mapping.</summary>
         public sealed class AnimatedImage : IDisposable
         {
             public required IDalamudTextureWrap Atlas { get; init; }
             public required int FrameCount { get; init; }
             public required int FrameWidth { get; init; }
             public required int FrameHeight { get; init; }
-            /// <summary>Atlas grid layout - frames tile column-major inside a
-            /// texture that must stay under the GPU's max-dimension bound.</summary>
+            /// <summary>Atlas grid layout - frames tile column-major to stay under the GPU max-dimension bound.</summary>
             public required int AtlasColumns { get; init; }
             public required int AtlasRows { get; init; }
             public required IReadOnlyList<float> Durations { get; init; }
@@ -536,7 +482,7 @@ public static partial class SpheneUI
             /// <summary>Whether more than one frame exists (false = static image).</summary>
             public bool IsAnimated => FrameCount > 1;
 
-            /// <summary>Frame index for <paramref name="time"/> seconds, looping.</summary>
+            /// <summary>Frame index for time seconds, looping.</summary>
             public int FrameIndexAt(double time)
             {
                 if (!IsAnimated || TotalDuration <= 0f)
@@ -561,26 +507,17 @@ public static partial class SpheneUI
 
         private static readonly ConcurrentDictionary<string, AnimatedEntry> _animated
             = new(StringComparer.Ordinal);
-        /// <summary>Animated decode (ImageSharp + atlas composite + PNG
-        /// encode + texture upload) saturates a whole core per job - a full
-        /// picker grid decodes in waves instead of hitching the render
-        /// thread's neighbors.</summary>
+        /// <summary>Animated decode saturates a whole core per job - a full picker grid decodes in waves instead of hitching the render thread.</summary>
         private static readonly SemaphoreSlim _decodeSlots = new(2, 2);
         private const int MaxAnimatedFrames = 48;
         private const int MaxAnimatedDimension = 512;
-        /// <summary>D3D11 hard texture bound - a horizontal frame strip of
-        /// 48 × ~400px frames overflows it and the upload throws, so the
-        /// atlas tiles frames into a grid that stays inside both axes.</summary>
+        /// <summary>D3D11 hard texture bound - a horizontal strip of 48 x ~400px frames overflows it, so the atlas tiles into a grid.</summary>
         private const int MaxAtlasDimension = 16384;
         private const int GradientCornerSegments = 8;
 
         /// <summary>
-        /// Fills the rounded rect [min,max] with a four-corner bilinear
-        /// gradient by emitting a vertex-colored triangle fan (plus a 1px
-        /// alpha fringe for smooth edges). Unlike the 2×2 texture +
-        /// <c>AddImageRounded</c> path this bakes the colors straight into the
-        /// vertices, so the blend always spans the rect exactly and cannot be
-        /// offset by texture sampling/UV shading quirks.
+        /// Fills the rounded rect with a four-corner bilinear gradient via a vertex-colored triangle fan (+1px alpha fringe) -
+        /// unlike the 2x2 texture path the blend spans the rect exactly.
         /// </summary>
         public static void FillRoundedGradient(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             Vector4 topLeft, Vector4 topRight, Vector4 bottomRight, Vector4 bottomLeft,
@@ -667,13 +604,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Cache-owned animated texture for <paramref name="data"/> (GIF/WebP,
-        /// static images decode to a single frame). Frames are composited into
-        /// an atlas grid off the UI thread; returns null while decoding.
-        /// The cache owns the atlas · callers must not dispose it.
-        /// Content-aware like <see cref="Texture(string, byte[])"/>: changed
-        /// bytes re-decode as a pending swap while the previous atlas keeps
-        /// animating - no <see cref="Evict"/> needed for content updates.
+        /// Cache-owned animated texture for data (GIF/WebP;
+        /// static images decode to one frame) composited into an atlas grid off the UI thread. Content-aware like Texture:
+        /// changed bytes decode as a pending swap.
         /// </summary>
         public static AnimatedImage? Animated(string key, byte[] data)
         {
@@ -696,10 +629,7 @@ public static partial class SpheneUI
             return data.Length == 0 || _provider == null ? null : CreateAnimatedEntry(key, data);
         }
 
-        /// <summary>Warms an animated decode ahead of the draw path so the
-        /// first real frame already has an atlas. Off-thread safe like
-        /// <see cref="Prewarm"/>; identical bytes are a no-op, changed bytes
-        /// queue a background swap.</summary>
+        /// <summary>Warms an animated decode ahead of the draw path - off-thread safe like Prewarm; identical bytes no-op.</summary>
         internal static void PrewarmAnimated(string key, byte[] data)
         {
             if (_provider == null || data.Length == 0)
@@ -772,10 +702,7 @@ public static partial class SpheneUI
             return TryResolveAnimated(entry, key);
         }
 
-        /// <summary>Content swap on a live animated key - the new bytes
-        /// decode as <see cref="AnimatedEntry.Pending"/> while the previous
-        /// atlas keeps animating; a changed row strip swaps seamlessly
-        /// instead of dropping the backdrop.</summary>
+        /// <summary>Content swap on a live animated key - new bytes decode as Pending while the previous atlas keeps animating.</summary>
         private static AnimatedImage? SwapAnimatedData(string key, AnimatedEntry entry, byte[] data)
         {
             Task<AnimatedImage?> next;
@@ -859,11 +786,7 @@ public static partial class SpheneUI
             return null;
         }
 
-        /// <summary>
-        /// Draws the current animation frame into the rect [min,max] with the
-        /// given fit mode, tint and corner rounding. <paramref name="time"/>
-        /// defaults to <see cref="ImGui.GetTime"/>.
-        /// </summary>
+        /// <summary>Draws the current animation frame into [min,max] with fit mode, tint and rounding; time defaults to ImGui.GetTime.</summary>
         public static void AnimatedInRect(ImDrawListPtr drawList, AnimatedImage anim,
             Vector2 min, Vector2 max, ImageFit fit = ImageFit.Cover, Vector4? tint = null,
             float rounding = 0f, double? time = null,
@@ -891,16 +814,12 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>Composites all frames (GIF disposal applied by the decoder) into one atlas.</summary>
+        /// <summary>Composites all frames (GIF disposal applied) into one atlas.</summary>
         private static async Task<AnimatedImage?> DecodeAnimatedAsync(byte[] data)
         {
             await _decodeSlots.WaitAsync().ConfigureAwait(false);
             try
             {
-                // animated WebP (KLIPY stickers) declares a canvas background
-                // color in its ANIM chunk - often opaque white. The default
-                // handling paints every frame onto it, so deltas render as a
-                // moving white box; Ignore starts each canvas transparent.
                 using var image = IsWebp(data)
                     ? await SixLabors.ImageSharp.Formats.Webp.WebpDecoder.Instance
                         .DecodeAsync<Rgba32>(
@@ -922,8 +841,7 @@ public static partial class SpheneUI
 
                 var frameCount = Math.Clamp(image.Frames.Count, 1, MaxAnimatedFrames);
                 var durations = new float[frameCount];
-                // a horizontal strip overflows the 16384px texture bound for
-                // wide media x many frames - tile into a grid instead
+                // A horizontal strip overflows the 16384px bound for wide media x many frames - tile into a grid.
                 var columns = Math.Min(frameCount,
                     Math.Max(1, MaxAtlasDimension / frameWidth));
                 var rows = (frameCount + columns - 1) / columns;
@@ -976,8 +894,6 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>RIFF+WEBP magic check - decides whether the
-        /// background-ignoring WebP decoder path applies.</summary>
         private static bool IsWebp(byte[] d)
             => d.Length >= 12
                && d[0] == (byte)'R' && d[1] == (byte)'I'
@@ -1000,11 +916,7 @@ public static partial class SpheneUI
             return 0.1f;
         }
 
-        /// <summary>
-        /// Computes the destination rect and UV range for
-        /// <paramref name="imageSize"/> inside the box defined by
-        /// <paramref name="boxMin"/>/<paramref name="boxMax"/>.
-        /// </summary>
+        /// <summary>Computes the destination rect and UV range for imageSize inside the boxMin/boxMax box.</summary>
         public static void FitRect(Vector2 boxMin, Vector2 boxMax, Vector2 imageSize, ImageFit fit,
             out Vector2 rectMin, out Vector2 rectMax, out Vector2 uv0, out Vector2 uv1)
         {
@@ -1030,7 +942,6 @@ public static partial class SpheneUI
 
             if (fit == ImageFit.Fit)
             {
-                // Letterbox: shrink the rect so the full image stays visible.
                 var drawn = imageAspect > boxAspect
                     ? new Vector2(boxSize.X, boxSize.X / imageAspect)
                     : new Vector2(boxSize.Y * imageAspect, boxSize.Y);
@@ -1060,12 +971,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Draws <paramref name="wrap"/> into the rect [min,max] with the given
-        /// fit mode, optional tint, corner rounding and border.
-        /// <paramref name="corners"/> selects which corners
-        /// <paramref name="rounding"/> applies to. <paramref name="zoom"/>
-        /// scales the sampled texture region toward its center · the output
-        /// rect and rounding stay fixed, so hover zooms never touch layout.
+        /// Draws wrap into [min,max] with fit mode, optional tint, rounding and border;
+        /// corners selects which corners rounding applies to; zoom scales the sampled region without touching layout.
         /// </summary>
         public static void ImageInRect(ImDrawListPtr drawList, IDalamudTextureWrap wrap,
             Vector2 min, Vector2 max, ImageFit fit = ImageFit.Fit, Vector4? tint = null,
@@ -1100,11 +1007,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Inline image at the cursor, reserving <paramref name="size"/> in the
-        /// layout. Renders <see cref="Placeholder"/> while
-        /// <paramref name="wrap"/> is null (e.g. texture still decoding).
-        /// </summary>
+        /// <summary>Inline image at the cursor reserving size - renders Placeholder while wrap is null.</summary>
         public static void Image(IDalamudTextureWrap? wrap, Vector2 size, ImageFit fit = ImageFit.Fit,
             Vector4? tint = null, Space? rounding = null, bool border = false)
         {
@@ -1121,9 +1024,7 @@ public static partial class SpheneUI
             Lint.CheckBounds("Media.Image");
         }
 
-        /// <summary>
-        /// Atlas/sprite image with explicit UVs (e.g. animated icon frames).
-        /// </summary>
+        /// <summary>Atlas/sprite image with explicit UVs.</summary>
         public static void Sprite(ImTextureID handle, Vector2 size, Vector2 uv0, Vector2 uv1,
             Vector4? tint = null)
         {
@@ -1134,11 +1035,7 @@ public static partial class SpheneUI
             Lint.CheckBounds("Media.Sprite");
         }
 
-        /// <summary>
-        /// Atlas/sprite image with explicit UVs drawn into a caller-owned rect  · 
-        /// the drawList counterpart of <see cref="Sprite"/> for manual layouts
-        /// (previews, composed rows) that position content themselves.
-        /// </summary>
+        /// <summary>Atlas/sprite image with explicit UVs drawn into a caller-owned rect - the drawList counterpart of Sprite.</summary>
         public static void SpriteInRect(ImDrawListPtr drawList, ImTextureID handle,
             Vector2 min, Vector2 max, Vector2 uv0, Vector2 uv1, Vector4? tint = null)
         {
@@ -1146,11 +1043,7 @@ public static partial class SpheneUI
             drawList.AddImage(handle, min, max, uv0, uv1, tintU32);
         }
 
-        /// <summary>
-        /// Rounded-corner variant of <see cref="ImageInRect"/> for tile
-        /// cells where a logo must conform to the cell shape instead of
-        /// bleeding past the rounding.
-        /// </summary>
+        /// <summary>Rounded-corner variant of ImageInRect for tile cells.</summary>
         public static void ImageRoundedInRect(ImDrawListPtr drawList, IDalamudTextureWrap wrap,
             Vector2 min, Vector2 max, float rounding, Vector4? tint = null)
         {
@@ -1160,9 +1053,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Texture drawn as a quad rotated <paramref name="radians"/> around
-        /// the rect's center - the icon-tilt for surfaces that grow out of a
-        /// brand mark (e.g. the icon menu). Angle 0 renders a regular rect.
+        /// Texture drawn as a quad rotated radians around the rect's center - the icon-tilt for brand-mark surfaces;
+        /// angle 0 renders a regular rect.
         /// </summary>
         public static void ImageQuadInRect(ImDrawListPtr drawList, IDalamudTextureWrap wrap,
             Vector2 min, Vector2 max, float radians, Vector4? tint = null)
@@ -1181,10 +1073,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Circular avatar image: cover-cropped, bordered, with a centered
-        /// placeholder glyph while the texture is unavailable. Avatars are
-        /// always circles so decorations (presence dots, rings) can rely on
-        /// fixed edge positions.
+        /// Circular avatar image - cover-cropped, bordered, centered placeholder glyph while unavailable;
+        /// always circles so decorations rely on fixed edge positions.
         /// </summary>
         public static void Avatar(IDalamudTextureWrap? wrap, float size, Vector4? tint = null,
             FontAwesomeIcon placeholderIcon = FontAwesomeIcon.User)
@@ -1204,11 +1094,7 @@ public static partial class SpheneUI
             Lint.CheckBounds("Media.Avatar");
         }
 
-        /// <summary>
-        /// Discord-style presence badge on a circular avatar's lower-right
-        /// edge: dark backdrop ring plus a colored core so it reads over any
-        /// avatar art. Fixed 45° position · only valid for circle avatars.
-        /// </summary>
+        /// <summary>Discord-style presence badge on a circular avatar's lower-right edge - dark ring plus colored core; fixed 45-degree position.</summary>
         public static void PresenceDot(ImDrawListPtr drawList, Vector2 avatarPos,
             float avatarSize, Vector4 color)
         {
@@ -1219,10 +1105,7 @@ public static partial class SpheneUI
             drawList.AddCircleFilled(center, dotR, ColorUtils.ToU32(color));
         }
 
-        /// <summary>
-        /// Themed placeholder block for a missing or still-loading image:
-        /// muted fill, subtle border, centered image glyph.
-        /// </summary>
+        /// <summary>Themed placeholder block for a missing or still-loading image.</summary>
         public static void Placeholder(Vector2 size, FontAwesomeIcon icon = FontAwesomeIcon.Image)
         {
             var pos = ImGui.GetCursorScreenPos();
@@ -1253,11 +1136,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Image background behind <paramref name="content"/>: reserves
-        /// <paramref name="size"/> (or the remaining content width with
-        /// <paramref name="height"/>), paints the image on the backdrop channel
-        /// with optional <paramref name="scrim"/> darkening for readability,
-        /// then renders the content on top with <paramref name="padding"/>.
+        /// Image background behind content - reserves size (or content width with height), paints the image with optional scrim,
+        /// then renders the content on top.
         /// </summary>
         public static void ImageBackground(IDalamudTextureWrap? wrap, Action content,
             float height, ImageFit fit = ImageFit.Cover, Vector4? tint = null,

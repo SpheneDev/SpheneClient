@@ -28,10 +28,9 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
     private ConcurrentDictionary<IntPtr, ObjectKind> _cachedFrameAddresses = [];
     private ConcurrentDictionary<ObjectKind, HashSet<string>>? _semiTransientResources = null;
     private uint _lastClassJobId = uint.MaxValue;
-    // Collects the burst of files an emote or appearance change loads before triggering
-    // the data rebuild. Emote file bursts complete within fractions of a second (measured:
-    // animation and sound load ~0.1s apart); late stragglers produce their own follow-up
-    // change and the receiver-side retrigger debounce tolerates staged arrivals.
+    // Collects the burst of files an emote or appearance change loads before triggering the data rebuild -
+    // bursts complete within fractions of a second. Late stragglers produce their own follow-up change and the receiver-side
+    // retrigger debounce tolerates staged arrivals.
     private static readonly TimeSpan TransientSendDebounceDelay = TimeSpan.FromSeconds(2);
 
     public bool IsTransientRecording { get; private set; } = false;
@@ -282,10 +281,9 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         return transientResource.Add(item.ToLowerInvariant());
     }
 
-    // Static resolution only sees lazy resources while the game keeps them loaded. Capturing
-    // them here makes a single observation permanent: once persisted as semi-transient, the
-    // build resolves them through penumbra regardless of current load state, so unloaded
-    // sounds/vfx keep flowing to the receivers.
+    // Static resolution only sees lazy resources while the game keeps them loaded -
+    // capturing them here makes a single observation permanent: once persisted as semi-transient,
+    // the build resolves them through penumbra regardless of load state.
     internal int CaptureLazyPathsAsTransient(ObjectKind objectKind, IEnumerable<string> gamePaths)
     {
         int captured = 0;
@@ -305,17 +303,15 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
 
     internal void ClearTransientPaths(ObjectKind objectKind, List<string> list)
     {
-        // ignore all recording only datatypes
         int recordingOnlyRemoved = list.RemoveAll(entry => _handledRecordingFileTypes.Any(ext => entry.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
         if (recordingOnlyRemoved > 0)
         {
             Logger.LogTrace("Ignored {0} game paths when clearing transients", recordingOnlyRemoved);
         }
 
-        // lazy datatypes (scd/avfx/atex/tmb/pap/...) must never be purged on static coverage:
-        // their static resolution only exists while the game keeps the resource loaded. Entries
-        // that resolve pass-through in the current object context can belong to another job,
-        // appearance or minion type, so pass-through alone is not evidence of a removed mod.
+        // Lazy datatypes (scd/avfx/atex/tmb/pap/...) must never be purged on static coverage:
+        // their static resolution only exists while loaded,
+        // and entries that resolve pass-through in the current context can belong to another job/appearance/minion type.
         int lazyRemoved = list.RemoveAll(entry => _handledFileTypes.Any(ext => entry.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
         if (lazyRemoved > 0)
         {
@@ -385,7 +381,6 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
                 value?.Clear();
             }
 
-            // reload config for current new classjob
             PlayerConfig.JobSpecificCache.TryGetValue(_dalamudUtil.ClassJobId, out var jobSpecificData);
             SemiTransientResources[ObjectKind.Player] = PlayerConfig.GlobalPersistentCache.Concat(jobSpecificData ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
             PlayerConfig.JobSpecificPetCache.TryGetValue(_dalamudUtil.ClassJobId, out var petSpecificData);
@@ -397,9 +392,9 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             if (_cachedFrameAddresses.Any(k => k.Value == (ObjectKind)kind))
                 continue;
 
-            // promote before wiping: lazily loaded files (vfx/sound) are rarely re-detected because
-            // the game caches loaded resources, so losing the detection here means losing them for
-            // the rest of the session even though nothing about the mod actually changed.
+            // Promote before wiping:
+            // lazily loaded files (vfx/sound) are rarely re-detected because the game caches loaded resources -
+            // losing the detection here means losing them for the rest of the session.
             if (TransientResources.TryGetValue((ObjectKind)kind, out var pending) && pending.Count > 0)
             {
                 Logger.LogDebug("Persisting {count} transient resources for {kind} before absence wipe", pending.Count, kind.ToString());
@@ -417,14 +412,12 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         RefreshCompanionModelAttribution();
     }
 
-    // the stable union's expected companion model is only re-established during data builds,
-    // which lag a type switch by seconds while the new model's resources stream in immediately.
-    // reading the type identity here keeps the attribution expectation within a frame of the
-    // truth, and re-evaluates deferred mismatches against it: matches enter the capture pipeline
-    // late instead of never, non-matches expire as the genuinely foreign residue they are.
-    // deferred releases skip the stable union observe on purpose: the union context is keyed by
-    // type and may still belong to the previous type at this point, while the build-time observe
-    // picks the same paths up from the transient capture with correct context attribution.
+    // The stable union's expected companion model is only re-established during data builds,
+    // which lag a type switch by seconds while the new model's resources stream in immediately -
+    // reading the type identity here keeps the attribution expectation within a frame of the truth and re-evaluates deferred
+    // mismatches against it. Deferred releases skip the stable union observe on purpose:
+    // the union context may still belong to the previous type,
+    // while the build-time observe picks the same paths up from the transient capture with correct attribution.
     private void RefreshCompanionModelAttribution()
     {
         if (!_cachedFrameAddresses.Any(kvp => kvp.Value == ObjectKind.MinionOrMount))
@@ -432,7 +425,7 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             return;
         }
 
-        // a failure here must never propagate into the framework update chain; the next tick retries.
+        // A failure here must never propagate into the framework update chain. The next tick retries.
         try
         {
             var playerPtr = _dalamudUtil.GetPlayerPtr();
@@ -497,7 +490,6 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         var gameObjectAddress = msg.GameObject;
         var filePath = msg.FilePath;
 
-        // ignore files already processed this frame
         if (_cachedHandledPaths.Contains(gamePath)) return;
 
         _cacheAdditionLock.Enter();
@@ -510,23 +502,20 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             _cacheAdditionLock.Exit();
         }
 
-        // replace individual mtrl stuff
         if (filePath.StartsWith("|", StringComparison.OrdinalIgnoreCase))
         {
             filePath = filePath.Split("|")[2];
         }
-        // replace filepath
         filePath = filePath.ToLowerInvariant().Replace("\\", "/", StringComparison.OrdinalIgnoreCase);
 
-        // ignore files that are the same
         var replacedGamePath = gamePath.ToLowerInvariant().Replace("\\", "/", StringComparison.OrdinalIgnoreCase);
         if (string.Equals(filePath, replacedGamePath, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        // ignore files not belonging to anything player related - resolved before the type
-        // filter because the handled type set depends on the owning object kind.
+        // Ignore files not belonging to anything player related -
+        // resolved before the type filter because the handled type set depends on the owning object kind.
         if (!_cachedFrameAddresses.TryGetValue(gameObjectAddress, out var objectKind))
         {
             _cacheAdditionLock.Enter();
@@ -547,10 +536,9 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             return;
         }
 
-        // a mismatch against the expected model is not proof of foreign provenance: during a type
-        // switch the stable identity lags behind the object while the new model's resources already
-        // stream in, and lazy one-shot loads (avfx/scd) never re-request once dropped. deferring
-        // re-evaluates them against the eagerly refreshed identity instead of deciding on stale data.
+        // A mismatch against the expected model is not proof of foreign provenance:
+        // during a type switch the stable identity lags behind the object while new resources stream in,
+        // and lazy one-shot loads never re-request once dropped - deferring re-evaluates them against the refreshed identity.
         if (objectKind == ObjectKind.MinionOrMount
             && _stableUnionMonsterModelIds.TryGetValue(objectKind, out var expectedMonsterModelId)
             && SenderResourceProvenance.IsForeignMonsterModelGamePath(replacedGamePath, expectedMonsterModelId))
@@ -579,12 +567,10 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             }
         }
 
-        // recording types (tex/mdl/mtrl) are captured outside recordings only for companion
-        // objects: their models stream in late and unload aggressively, so static enumeration
-        // alone misses them in the exact window where a fresh summon needs them in the data,
-        // and once captured they persist semi-transiently and future summons carry them from
-        // the start. player equipment stays recording-only - static enumeration covers it
-        // continuously and capturing it here would leak every worn item into the persistent cache.
+        // Recording types (tex/mdl/mtrl) are captured outside recordings only for companion objects:
+        // their models stream in late and unload aggressively, so static enumeration alone misses them exactly when a fresh summon needs them. Once captured they persist semi-transiently.
+        // Player equipment stays recording-only -
+        // static enumeration covers it continuously and capturing it here would leak every worn item into the persistent cache.
         var captureRecordingTypes = IsTransientRecording || objectKind != ObjectKind.Player;
         var handledTypes = captureRecordingTypes ? _handledRecordingFileTypes.Concat(_handledFileTypes) : _handledFileTypes;
         if (!handledTypes.Any(type => gamePath.EndsWith(type, StringComparison.OrdinalIgnoreCase)))
@@ -601,7 +587,6 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
             return;
         }
 
-        // ^ all of the code above is just to sanitize the data
 
         CaptureTransientObservation(objectKind, gameObjectAddress, replacedGamePath, filePath);
     }

@@ -36,11 +36,9 @@ public static class SupporterNameplateOptionBlock
 
     public static void DrawSupporterIconLabelOption(SpheneConfigService configService, UiSharedService uiShared, string blockId = "SupporterIconLabel")
     {
-        // The icon label text option is disabled for now - the feature stays
-        // implemented but dormant, nobody can enable it. If it is ever
-        // reactivated, this toggle AND the server-side transmission strip in
-        // SpheneHub.User.cs (UserUpdateSupporterStyle) must be re-enabled
-        // together - one must not go live without the other.
+        // The icon label text option is disabled for now - the feature stays implemented but dormant. If it is ever reactivated,
+        // this toggle AND the server-side transmission strip in SpheneHub.User.cs (UserUpdateSupporterStyle) must be re-enabled
+        // together.
 #if false
         var enabled = configService.Current.SupporterIconLabelEnabled;
         if (SpheneUI.Controls.Toggle("Show label text next to the Sphene icon##" + blockId, ref enabled))

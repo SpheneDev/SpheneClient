@@ -3,12 +3,10 @@ using System.Text;
 
 namespace Sphene.Services;
 
-/// <summary>Time-bounded curated ring of diagnostics events for support reports.
-/// Independent of the user-configured log level and of any UI: every debug-level
-/// log statement in the plugin flows through here. Noise control happens at ingress -
-/// pure echo categories are dropped at debug level, repetitive templates are rate
-/// limited per minute with a visible suppression summary, and entries expire by age
-/// rather than by count so the covered time window stays meaningful even in busy phases.</summary>
+/// <summary>
+/// Time-bounded curated diagnostics ring for support reports - sees every debug statement regardless of user log level.
+/// Noise control at ingress: echo dropped, templates rate-limited.
+/// </summary>
 public sealed class SupportDiagnosticsRing
 {
     private const int MaxMessageChars = 2048;
@@ -18,8 +16,6 @@ public sealed class SupportDiagnosticsRing
 
     private static readonly string[] DebugDropCategoryFragments =
     [
-        // Pure UI interaction noise with no sync-diagnostics value. Warning and above
-        // still pass so genuine failures stay visible.
         "TextureConversionUi",
     ];
 
@@ -72,22 +68,20 @@ public sealed class SupportDiagnosticsRing
         public long Suppressed;
     }
 
-    /// <summary>Cheap accounting-only path for trace-level statements, which are never
-    /// admitted. Lets the logger skip template extraction on the hottest level.</summary>
+    /// <summary>
+    /// Cheap accounting-only path for trace-level statements, which are never admitted -
+    /// lets the logger skip template extraction on the hottest level.
+    /// </summary>
     public void RecordTraceDrop()
     {
         System.Threading.Interlocked.Increment(ref _totalReceived);
         System.Threading.Interlocked.Increment(ref _totalDroppedTrace);
     }
 
-    /// <summary>Filter + rate-limit decision without rendering the message. Cheap enough
-    /// for the hot logging path; only admitted entries pay for formatting. The instance key
-    /// distinguishes occurrences of high-cardinality templates (one template covering hundreds
-    /// of semantically distinct lines, e.g. per-file resolution output): the first occurrence of
-    /// each instance per session always passes - rare informative lines must not be sacrificed
-    /// to arbitrary arrival order - while repeats of the same instance stay minute-capped. A
-    /// generous per-minute first-pass backstop bounds pathological templates with rotating
-    /// instances; instance key 0 (unstructured messages) falls back to pure template capping.</summary>
+    /// <summary>
+    /// Filter + rate-limit decision without rendering - cheap for the hot path. First occurrence of each instance key passes;
+    /// repeats stay minute-capped; instance key 0 falls back to template capping.
+    /// </summary>
     public bool ShouldAdmit(LogLevel level, string category, string template, ulong instanceKey, out string signature, out string shortCategory)
     {
         signature = string.Empty;
@@ -295,9 +289,10 @@ public sealed class SupportDiagnosticsRing
         return ComputeSignatureHash(category, template).ToString("x16");
     }
 
-    /// <summary>FNV-1a 64-bit over category + template. Deliberately not string.GetHashCode -
-    /// signatures must stay stable across processes so they can later be matched against
-    /// known-issue catalogs.</summary>
+    /// <summary>
+    /// FNV-1a 64-bit over category + template - deliberately not string.GetHashCode:
+    /// signatures must stay stable across processes so they can be matched against known-issue catalogs.
+    /// </summary>
     private static ulong ComputeSignatureHash(string category, string template)
     {
         const ulong offsetBasis = 14695981039346656037;

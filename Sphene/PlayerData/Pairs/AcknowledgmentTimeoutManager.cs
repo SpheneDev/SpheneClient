@@ -119,7 +119,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
 
         var now = DateTimeOffset.Now;
         
-        // Check regular acknowledgment timeouts
         var expiredEntries = _pendingTimeouts.Values
             .Where(entry => now - entry.StartTime >= TimeSpan.FromSeconds(Math.Clamp(_configService.Current.AcknowledgmentTimeoutSeconds, 5, 600)))
             .ToList();
@@ -137,7 +136,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
             }
         }
 
-        // Check invalid hash timeouts
         var expiredInvalidHashEntries = _invalidHashTimeouts.Values
             .Where(entry => now - entry.StartTime >= TimeSpan.FromMilliseconds(InvalidHashTimeoutMs))
             .ToList();
@@ -161,7 +159,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
             entry.AcknowledgmentId, entry.UserData.AliasOrUID, 
             (DateTimeOffset.Now - entry.StartTime).TotalMilliseconds);
 
-        // Get the pair to check if it still has pending acknowledgment
         var pair = _pairManager.Value.GetPairByUID(entry.UserData.UID);
         if (pair == null || !pair.HasPendingAcknowledgment || !string.Equals(pair.LastAcknowledgmentId, entry.AcknowledgmentId, StringComparison.Ordinal))
         {
@@ -200,7 +197,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
             Logger.LogError(ex, "Failed to handle expired acknowledgment {ackId} for user {user}", 
                 entry.AcknowledgmentId, entry.UserData.AliasOrUID);
             
-            // Remove from timeout tracking on error
             _pendingTimeouts.TryRemove(entry.Key, out _);
         }
     }
@@ -216,7 +212,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
         Logger.LogDebug("Handling expired invalid hash for user {user} after {elapsed}ms", 
             entry.UserUID, (DateTimeOffset.Now - entry.StartTime).TotalMilliseconds);
 
-        // Get the pair to trigger reapply
         var pair = _pairManager.Value.GetPairByUID(entry.UserUID);
         if (pair == null)
         {
@@ -225,7 +220,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
             return Task.CompletedTask;
         }
 
-        // Check if the pair still has a yellow eye (pending acknowledgment)
         if (!pair.HasPendingAcknowledgment)
         {
             Logger.LogDebug("Pair for user {user} no longer has pending acknowledgment - removing invalid hash timeout", entry.UserUID);
@@ -274,10 +268,8 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
         DateTimeOffset StartTime);
 
     /// <summary>
-    /// Active self-healing for timed-out acknowledgments: re-pushes the current
-    /// character data to the affected user instead of only erroring out.
-    /// Bounded per failure chain so a genuinely offline partner does not cause
-    /// an infinite re-push loop; the chain resets when the pair disappears.
+    /// Active self-healing for timed-out acknowledgments: re-pushes current character data to the affected user -
+    /// bounded per failure chain, resets when the pair disappears.
     /// </summary>
     private Task TryHealAcknowledgmentFailureAsync(AcknowledgmentTimeoutEntry entry)
     {
@@ -332,10 +324,8 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
             return true;
         }
 
-        // Check disconnect timeout threshold - only pause if disconnect started recently (default 30s)
         if (apiController.IsTransientDisconnectInProgress)
         {
-            // Track disconnect start time if not already set
             if (_disconnectStartTime == DateTime.MinValue)
             {
                 _disconnectStartTime = DateTime.UtcNow;
@@ -351,7 +341,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
                 return true;
             }
             
-            // Disconnect has exceeded threshold, allow timeout processing despite disconnect
             if (_lastPauseLogUtc.AddSeconds(30) < DateTime.UtcNow)
             {
                 _lastPauseLogUtc = DateTime.UtcNow;
@@ -375,13 +364,11 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
 
         foreach (var entry in _pendingTimeouts.ToArray())
         {
-            // Cap deferral time to prevent indefinite accumulation during duty/combat
             var newStartTime = entry.Value.StartTime.Add(delay);
             var maxAllowedStartTime = entry.Value.OriginalStartTime.Add(maxDeferredTimeout);
             
             if (newStartTime > maxAllowedStartTime)
             {
-                // Don't defer beyond max allowed time
                 Logger.LogDebug("Capping timeout deferral for ack {ackId} - would exceed max deferred timeout", entry.Value.AcknowledgmentId);
                 newStartTime = maxAllowedStartTime;
             }
@@ -391,7 +378,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
 
         foreach (var entry in _invalidHashTimeouts.ToArray())
         {
-            // Invalid hash timeouts also need deferral capping
             var newStartTime = entry.Value.StartTime.Add(delay);
             var maxAllowedStartTime = entry.Value.StartTime.Add(maxDeferredTimeout);
             
@@ -414,10 +400,8 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
             return;
         }
 
-        // Check circuit breaker - disable auto-reconnect after too many failures
         if (_autoReconnectFailures >= CircuitBreakerMaxFailures)
         {
-            // Check if cooldown period has elapsed
             if (_circuitBreakerResetUtc != DateTime.MinValue && DateTime.UtcNow < _circuitBreakerResetUtc)
             {
                 Logger.LogDebug("Circuit breaker active, skipping auto-reconnect. Resets at {resetTime}", _circuitBreakerResetUtc);
@@ -425,14 +409,12 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
             }
             else if (_circuitBreakerResetUtc != DateTime.MinValue && DateTime.UtcNow >= _circuitBreakerResetUtc)
             {
-                // Cooldown elapsed, reset circuit breaker
                 _autoReconnectFailures = 0;
                 _circuitBreakerResetUtc = DateTime.MinValue;
                 Logger.LogInformation("Circuit breaker cooldown elapsed, auto-reconnect re-enabled");
             }
             else
             {
-                // Circuit breaker just triggered, set cooldown
                 _circuitBreakerResetUtc = DateTime.UtcNow + CircuitBreakerCooldown;
                 Logger.LogWarning("Circuit breaker triggered due to {failures} auto-reconnect failures. Cooldown until {resetTime}", 
                     _autoReconnectFailures, _circuitBreakerResetUtc);
@@ -485,7 +467,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
         {
             await apiController.CreateConnectionsAsync(forceCharacterDataReload: true).ConfigureAwait(false);
             
-            // Track successful reconnect
             _autoReconnectFailures = 0;
             _circuitBreakerResetUtc = DateTime.MinValue;
             
@@ -496,7 +477,6 @@ public class AcknowledgmentTimeoutManager : DisposableMediatorSubscriberBase
             Logger.LogError(ex, "Auto-reconnect failed");
             _autoReconnectFailures++;
             
-            // If we've hit the max failures, set circuit breaker cooldown
             if (_autoReconnectFailures >= CircuitBreakerMaxFailures)
             {
                 _circuitBreakerResetUtc = DateTime.UtcNow + CircuitBreakerCooldown;

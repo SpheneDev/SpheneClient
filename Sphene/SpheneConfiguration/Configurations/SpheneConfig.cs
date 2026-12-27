@@ -28,10 +28,10 @@ public class SpheneConfig : ISpheneConfiguration
     public bool FileScanPaused { get; set; } = false;
     public NotificationLocation InfoNotification { get; set; } = NotificationLocation.Toast;
     public bool InitialScanComplete { get; set; } = false;
-    /// <summary>Preferred BypassEmote bypass mode - mirrors upstream
-    /// <c>SelfBypassMode</c> values (0 = DirectPlay, 1 = EmoteSwap). Sphene
-    /// recommends DirectPlay; an out-of-band change detected on the plugin
-    /// surfaces the mode prompt once per session.</summary>
+    /// <summary>
+    /// Preferred BypassEmote bypass mode - mirrors upstream SelfBypassMode values (0 = DirectPlay, 1 = EmoteSwap);
+    /// Sphene recommends DirectPlay. An out-of-band change surfaces the mode prompt once per session.
+    /// </summary>
     public int BypassEmoteModePreference { get; set; }
     public LogLevel LogLevel { get; set; } = LogLevel.Information;
     public bool LogPerformance { get; set; } = false;
@@ -58,17 +58,16 @@ public class SpheneConfig : ISpheneConfiguration
     public bool ShowOnlineNotificationsOnlyForIndividualPairs { get; set; } = true;
     public bool ShowOnlineNotificationsOnlyForNamedPairs { get; set; } = false;
     
-    // Area-bound syncshell notification settings
     public bool ShowAreaBoundSyncshellNotifications { get; set; } = true;
     public NotificationLocation AreaBoundSyncshellNotification { get; set; } = NotificationLocation.Toast;
     public bool ShowAreaBoundSyncshellWelcomeMessages { get; set; } = true;
     public bool AutoShowAreaBoundSyncshellConsent { get; set; } = true;
-    /// <summary>Area-bound syncshells this client paused automatically while
-    /// the user was outside their bounds. Persisted so the pause can be lifted
-    /// again after a restart once the user re-enters the area.</summary>
+    /// <summary>
+    /// Area-bound syncshells this client paused automatically while the user was outside their bounds -
+    /// persisted so the pause can be lifted after a restart once the user re-enters.
+    /// </summary>
     public HashSet<string> AreaBoundAutoPausedSyncshells { get; set; } = [];
     
-    // City syncshell settings
     public bool EnableCitySyncshellJoinRequests { get; set; } = true;
     public bool HasSeenCitySyncshellExplanation { get; set; } = false;
     public bool HasSeenSyncshellSettings { get; set; } = false;
@@ -97,14 +96,10 @@ public class SpheneConfig : ISpheneConfiguration
     public bool ShowSpheneIcon { get; set; } = true;
     public bool HideSpheneIconInGpose { get; set; } = true;
     public bool LockSpheneIcon { get; set; } = false;
-    /// <summary>Show the notification bubble next to the floating icon when
-    /// requests, transfers or updates are pending.</summary>
+    /// <summary>Show the notification bubble next to the floating icon when requests, transfers or updates are pending.</summary>
     public bool ShowIconNotificationBubble { get; set; } = true;
 
-    /// <summary>
-    /// One-shot notification ids the user already saw · server info /
-    /// seasonal notices land in the inbox once, not on every restart.
-    /// </summary>
+    /// <summary>One-shot notification ids the user already saw - server info / seasonal notices land in the inbox once, not on every restart.</summary>
     public List<string> SeenInboxNotificationIds { get; set; } = new();
     public int IconEventExpirySeconds { get; set; } = 60;
 
@@ -116,10 +111,7 @@ public class SpheneConfig : ISpheneConfiguration
     public int IconPairRequestBadgeDurationSeconds { get; set; } = 60;
     public int IconNotificationBadgeDurationSeconds { get; set; } = 60;
 
-    // Icon Theme Settings - Per-Event-Type Configuration (Flexible Effect System)
-    // Each notification type can have its own color, alpha, and combination of effects
 
-    // Global Settings (only rainbow speed is truly global)
     public float IconGlobalAlpha { get; set; } = 1.0f;
     public float IconRainbowSpeed { get; set; } = 1.0f;
 
@@ -128,8 +120,6 @@ public class SpheneConfig : ISpheneConfiguration
     public bool IconShowPairRequestBadge { get; set; } = true;
     public bool IconShowNotificationBadge { get; set; } = true;
 
-    // === PER-EVENT-TYPE CONFIGURATION ===
-    // Format: Prefix = EventType, Suffix = Property
 
     // PERMANENT (Background) Event
     public uint IconPermColor { get; set; } = 0xFFE86699u; // Purple (#9966E8)
@@ -145,7 +135,6 @@ public class SpheneConfig : ISpheneConfiguration
     public float IconPermBounceIntensity { get; set; } = 0.12f;
     public float IconPermBounceSpeed { get; set; } = 1.5f;
 
-    // MOD TRANSFER Event
     public uint IconModTransferColor { get; set; } = 0xFFE00060u; // Blue (#0060E0)
     public float IconModTransferAlpha { get; set; } = 0.6f;
     public bool IconModTransferEffectPulse { get; set; } = true;
@@ -159,7 +148,6 @@ public class SpheneConfig : ISpheneConfiguration
     public float IconModTransferBounceIntensity { get; set; } = 0.12f;
     public float IconModTransferBounceSpeed { get; set; } = 1.5f;
 
-    // PAIR REQUEST Event
     public uint IconPairRequestColor { get; set; } = 0xFFB469FFu; // Pink (#FF69B4)
     public float IconPairRequestAlpha { get; set; } = 0.6f;
     public bool IconPairRequestEffectPulse { get; set; } = true;
@@ -173,7 +161,6 @@ public class SpheneConfig : ISpheneConfiguration
     public float IconPairRequestBounceIntensity { get; set; } = 0.12f;
     public float IconPairRequestBounceSpeed { get; set; } = 1.5f;
 
-    // NOTIFICATION (General) Event
     public uint IconNotificationColor { get; set; } = 0xFF0099FFu; // Orange (#FF9900)
     public float IconNotificationAlpha { get; set; } = 0.6f;
     public bool IconNotificationEffectPulse { get; set; } = true;
@@ -193,13 +180,11 @@ public class SpheneConfig : ISpheneConfiguration
     public float PenumbraReceivePopupPosX { get; set; } = 0f;
     public float PenumbraReceivePopupPosY { get; set; } = 0f;
     public bool PenumbraReceivePopupUseCustomPosition { get; set; } = false;
-    // Enable or disable integration of ShrinkU UI inside Sphene
     public bool EnableShrinkUIntegration { get; set; } = true;
     public string PenumbraModDownloadFolder { get; set; } = string.Empty;
     public bool DeletePenumbraModAfterInstall { get; set; } = false;
     public List<FileTransferNotificationDto> PendingPenumbraModTransfers { get; set; } = new();
 
-    // Acknowledgment System Settings
     public bool ShowAcknowledgmentPopups { get; set; } = false;
     public bool ShowWaitingForAcknowledgmentPopups { get; set; } = false;
     public bool EnableAcknowledgmentBatching { get; set; } = true;
@@ -212,24 +197,20 @@ public class SpheneConfig : ISpheneConfiguration
     public int AcknowledgmentTimeoutSeconds { get; set; } = 30;
     public NotificationLocation AcknowledgmentNotification { get; set; } = NotificationLocation.Toast;
     
-    // Incognito Mode Settings
     public bool IsIncognitoModeActive { get; set; } = false;
     public HashSet<string> PrePausedPairs { get; set; } = new(StringComparer.Ordinal);
     public HashSet<string> PrePausedSyncshells { get; set; } = new(StringComparer.Ordinal);
     
-    // Housing Ownership Settings
     public List<LocationInfo> OwnedHousingProperties { get; set; } = new();
     public List<VerifiedHousingProperty> VerifiedOwnedHousingProperties { get; set; } = new();
     public Dictionary<string, Dictionary<string, List<AreaBoundLocationDto>>> SuspendedAreaBoundLocationsByGroupAndProperty { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, List<byte>> HousingPlotSizesByTerritoryId { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, HousingInteriorFloorMapIds> HousingInteriorFloorMapIdsByTerritoryAndSize { get; set; } = new(StringComparer.Ordinal);
     
-    // Theme Settings
     public string SelectedThemeName { get; set; } = "Default Sphene";
     public string SelectedTheme { get; set; } = "Default Sphene";
     public bool AutoLoadThemeOnStartup { get; set; } = true;
 
-    // Notification Sound Settings
     public NotificationSoundConfig InfoNotificationSound { get; set; } = new();
     public NotificationSoundConfig WarningNotificationSound { get; set; } = new() { SelectedSpheneDefaultSound = "Error", Volume = 0.0f };
     public NotificationSoundConfig ErrorNotificationSound { get; set; } = new() { SelectedSpheneDefaultSound = "Error", Volume = 0.3f };
@@ -238,7 +219,6 @@ public class SpheneConfig : ISpheneConfiguration
     public NotificationSoundConfig FileTransferNotificationSound { get; set; } = new() { SelectedSpheneDefaultSound = "Attention", Volume = 0.3f };
     public NotificationSoundConfig ChatNotificationSound { get; set; } = new() { SelectedSpheneDefaultSound = "Wind Bells", Volume = 0.3f };
 
-    // Release Changelog
     public string LastSeenVersionChangelog { get; set; } = string.Empty;
     public string LastSeenNewOptionsTag { get; set; } = string.Empty;
     public List<string> SeenNewOptionsTags { get; set; } = new();
@@ -260,7 +240,6 @@ public class SpheneConfig : ISpheneConfiguration
     public bool MismatchTrackerTrackSkpFiles { get; set; } = true;
     public bool MismatchTrackerTrackPbdFiles { get; set; } = true;
 
-    // Supporter Nameplate Settings
     public bool ShowSupporterNameplate { get; set; } = true;
     public string SupporterSymbolChar { get; set; } = string.Empty;
     public bool AutoLodestoneAvatarApplied { get; set; } = false;
@@ -312,48 +291,38 @@ public class SpheneConfig : ISpheneConfiguration
     public int SupporterNameplateGfdMaskOffsetY { get; set; } = 1;
     public bool SupporterNameplateIconOverlay { get; set; } = true;
     public float SupporterNameplateAnchorExtrapolate { get; set; } = 0f;
-    // the supporter's chosen nameplate effect - published inside the synced
-    // supporter style; empty disables it
     public string SupporterNameplateFxId { get; set; } = string.Empty;
-    // gates every recurring nameplate diagnostic log (tick trace, icon node
-    // captures, inline icon outcomes, startup gate signatures)
+    // Gates every recurring nameplate diagnostic log (tick trace, icon node captures, inline icon outcomes,
+    // startup gate signatures).
     public bool SupporterNameplateDebugLog { get; set; } = false;
-    // writes sampled icon texture pages and per-icon regions as PNGs into the
-    // plugin config dir - off by default, it is a disk-writing diagnostic
     public bool SupporterNameplateIconDump { get; set; } = false;
-    // captures HUD nodes against the whole screen instead of the element
-    // bound - debug-only view of every emitted window/overlay mask
+    // Captures HUD nodes against the whole screen instead of the element bound - debug-only view of every emitted mask.
     public bool SupporterNameplateHudFullBound { get; set; } = false;
-    // multi-part nine-grid cell mapping candidate - 0 row-major, 1 corners
-    // first, 2 corners then sides, 3 column-major; diagnostic switch
     public int SupporterNameplateHudNineOrder { get; set; } = 0;
-    // bitmask of HUD depth layers included in the capture - bits 0-12 are the
-    // game's draw layers (each drawn in a different debug-quad color), bit 13
-    // the docked/hosted linked-unit group; all on by default
+    // Bitmask of HUD depth layers included in the capture -
+    // bits 0-12 are the game's draw layers, bit 13 the docked linked-unit group. All on by default.
     public int SupporterNameplateHudLayerMask { get; set; } = 0x3FFF;
     public bool SupporterNameplateEdgeMask { get; set; } = false;
     public int SupporterIconSizePercent { get; set; } = 150;
 
-    // Emoji picker - recently used sequences (UTF-16 text, most recent first)
-    // and the preferred skin-tone modifier index (-1 = none).
+    // Emoji picker - recently used sequences (UTF-16,
+    // most recent first) and the preferred skin-tone modifier index (-1 = none).
     public List<string> RecentEmojis { get; set; } = new();
     public int EmojiSkinTone { get; set; } = -1;
 
-    // Private-chat GIFs: consent gate for contacting the external GIF
-    // provider. Default ON - users who opt out keep the disclosure card in
-    // the picker and an inline "Enable" button on received GIF bubbles.
-    // GifApiKey is a developer/test fallback key used only when the
-    // connected server publishes none - intentionally not exposed in the
-    // settings UI (provider keys are operator-managed, not user-managed).
-    // GifCustomerId is a random per-installation id KLIPY uses for result
-    // personalization; it deliberately does not carry the Sphene identity.
+    // Private-chat GIFs: consent gate for contacting the external GIF provider -
+    // default ON.Opt-outs keep the disclosure card and an inline "Enable" on received GIF bubbles.
+    // GifApiKey is a developer/test fallback used only when the connected server publishes none -
+    // not exposed in settings (operator-managed).
+    // GifCustomerId is a random per-installation id for KLIPY personalization. It deliberately does not carry the Sphene
+    // identity.
     public bool ChatExternalMediaEnabled { get; set; } = true;
     public bool ChatGifAnimation { get; set; } = true;
     public bool ChatToastNotificationsEnabled { get; set; } = true;
     public string GifApiKey { get; set; } = string.Empty;
     public string GifCustomerId { get; set; } = string.Empty;
-    // Pinned GIF references for the picker's Favorites tab (newest first,
-    // bounded - see GifFavorites.MaxFavorites). Metadata only, no media.
+    // Pinned GIF references for the picker's Favorites tab (newest first, bounded - see GifFavorites.MaxFavorites).
+    // Metadata only, no media.
     public List<GifFavorite> GifFavorites { get; set; } = new();
 
 }

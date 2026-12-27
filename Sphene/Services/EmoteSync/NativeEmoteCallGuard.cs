@@ -4,11 +4,8 @@ using Microsoft.Extensions.Logging;
 namespace Sphene.Services.EmoteSync;
 
 /// <summary>
-/// Crash circuit breaker for native emote calls. PlayEmote/SetMode are native functions
-/// whose access violations kill the process before any managed catch can run. Before every
-/// call the attempt is persisted to a sentinel file which is deleted only when the call
-/// returns - if the process dies inside the native call, the file survives and the next
-/// startup permanently disables native emote correction for this client version.
+/// Crash circuit breaker for native emote calls - every attempt persisted to a sentinel deleted on return;
+/// a crash disables correction on next start.
 /// </summary>
 public sealed class NativeEmoteCallGuard
 {
@@ -64,11 +61,7 @@ public sealed class NativeEmoteCallGuard
         }
     }
 
-    /// <summary>
-    /// Runs a native emote call guarded by the crash sentinel. Returns false without
-    /// invoking when correction is disabled or the sentinel cannot be written -
-    /// an unguarded native call is never executed.
-    /// </summary>
+    /// <summary>Runs a native emote call guarded by the sentinel - false without invoking when disabled or unwritable.</summary>
     public bool InvokeGuarded(string context, Func<bool> nativeCall)
     {
         if (_nativeCallsDisabled) return false;

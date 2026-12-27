@@ -24,10 +24,7 @@ namespace Sphene.UI.Panels;
 
 public class DataAnalysisUi : WindowMediatorSubscriberBase
 {
-    /// <summary>
-    /// The pages of the character data analysis surface · shared between the
-    /// standalone window rail and the embedded Sphene Hub rail.
-    /// </summary>
+    /// <summary>The pages of the character data analysis surface - shared between the standalone window rail and the embedded Hub rail.</summary>
     public enum DataAnalysisPage
     {
         Overview,
@@ -184,10 +181,13 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         _shrinkuConversionService.OnModProgress += _onShrinkuModProgress;
     }
 
-    /// <summary>Raised when the active analysis page changes through user navigation · args are (previous, next, embedded). The hub folds embedded-surface changes into its own breadcrumb/history.</summary>
+    /// <summary>
+    /// Raised when the active analysis page changes - args (previous, next, embedded);
+    /// the hub folds embedded changes into its breadcrumb.
+    /// </summary>
     internal event Action<DataAnalysisPage, DataAnalysisPage, bool>? SubPageChanged;
 
-    /// <summary>The page the Hub-embedded analysis shows · read by the hub for its crumb. The standalone window has its own page state.</summary>
+    /// <summary>The page the Hub-embedded analysis shows - read by the hub for its crumb.</summary>
     internal DataAnalysisPage ActiveSubPageValue => _embeddedPage;
 
     /// <summary>Label of the embedded analysis page for the hub breadcrumb.</summary>
@@ -199,11 +199,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         _embeddedPage = page;
     }
 
-    /// <summary>
-    /// Fresh entry into the Hub-embedded analysis lands on the overview · the
-    /// embedded surface doesn't resurrect its last tab on a new visit.
-    /// History restores (SubPage on the hub location) bypass this.
-    /// </summary>
+    /// <summary>Fresh entry into the Hub-embedded analysis lands on the overview - no last-tab resurrection; history restores bypass this.</summary>
     internal void ResetEmbeddedNavigation()
     {
         _embeddedPage = DataAnalysisPage.Overview;
@@ -257,15 +253,10 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             (FontAwesomeIcon.Cog, "Appearance Settings")
         ]);
         SpheneUI.Layout.BeginNavRail("dataanalysis", railWidth, backdropPattern: true);
-        // Same top offset as the hub rail so the first button sits at the
-        // same height in both surfaces.
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         DrawNavItems(null, 0f);
         SpheneUI.Layout.EndNavRail();
-        // Non-scrollable content: every page owns its scrolling (the roster
-        // scroll area and the fill-to-bottom ScrollY tables). An outer page
-        // scroll would slide frozen table headers away and let the page fade
-        // paint over them.
+        // Non-scrollable content: every page owns its scrolling - an outer scroll would slide frozen table headers away.
         if (SpheneUI.Layout.BeginNavContent("dataanalysis", scrollable: false))
         {
             DrawPageContent();
@@ -281,8 +272,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
 
         void SidebarButton(string label, FontAwesomeIcon icon, DataAnalysisPage page, Vector4 accent)
         {
-            // one shared flyout id · only the active row may show it, or a
-            // visited sibling would display the wrong page's intro.
+            // One shared flyout id - only the active row may show it.
             var helpId = _activePage == page ? "dataanalysis" : null;
             if (SpheneUI.Layout.NavRailSegmentItem(label, icon, _activePage == page, accent,
                     helpId: helpId))
@@ -310,9 +300,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         SidebarButton("Settings", FontAwesomeIcon.Cog, DataAnalysisPage.AppearanceSettings, accentAnalysis);
     }
 
-    /// <summary>
-    /// The analysis nav rendered inside the Sphene Hub rail.
-    /// </summary>
+    /// <summary>The analysis nav rendered inside the Hub rail.</summary>
     internal void DrawEmbeddedRail(
         List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories = null,
         float pinnedCenterY = 0f)
@@ -329,11 +317,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// The active analysis page rendered inside the Hub's nav content child.
-    /// The Hub hosts this page non-scrollable · the pages own their scrolling
-    /// (the roster scroll area and the fill-to-bottom ScrollY tables).
-    /// </summary>
+    /// <summary>The active analysis page rendered inside the Hub's nav content child - hosted non-scrollable, pages own their scrolling.</summary>
     internal void DrawEmbeddedContent()
     {
         var previousScope = _embeddedScope;
@@ -352,8 +336,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
 
     private void UpdateSharedState()
     {
-        // _cachedAnalysis == null covers first draw of the Hub-embedded view,
-        // which never receives an OnOpen call.
+        // _cachedAnalysis == null covers the first draw of the Hub-embedded view, which never receives OnOpen.
         if (_hasUpdate || _cachedAnalysis == null)
         {
             _cachedAnalysis = _characterAnalyzer.LastAnalysis.DeepClone();
@@ -362,15 +345,9 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Uniform page opener for every analysis page: both surfaces draw the
-    /// compact one-line intro since the rail selection and window/hub
-    /// chrome already carry the page title.
-    /// </summary>
+    /// <summary>Uniform page opener for every analysis page - both surfaces draw the compact one-line intro.</summary>
     private static void DrawPageTitle(string intro)
     {
-        // Both surfaces: the rail selection and window/hub chrome already
-        // carry the title, so the page opens straight with its intro line.
         SpheneUI.Layout.RegisterPageHelp("dataanalysis", () =>
         {
             SpheneUI.Text.MutedWrapped(intro, ImGui.GetCursorPosX() + 320f * SpheneUI.Scale);
@@ -384,11 +361,8 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
 
     private void DrawPageContent()
     {
-        // Both surfaces share one scroll child each · switching pages keeps a
-        // stale scroll offset that shifts fresh content and leaves an empty
-        // tail. Snap back to the top so each page starts from its header.
-        // Tracked per surface so a standalone window and the embedded hub view
-        // open at the same time don't reset each other every frame.
+        // One shared scroll child per surface -
+        // switching pages keeps a stale offset, so snap back to top. Tracked per surface so both views don't reset each other.
         if (_embeddedScope)
         {
             if (_lastDrawnEmbeddedPage != _activePage)
@@ -436,10 +410,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>MCDF subpage - Apply and Export live side by side; the rest
-    /// of the legacy hub pages are not offered here. The draws run through
-    /// <see cref="Sphene.UI.CharaDataHub.CharaDataHubUi"/>, so there is still
-    /// exactly one implementation of each.</summary>
+    /// <summary>MCDF subpage - Apply and Export only; draws run through CharaDataHubUi so there is exactly one implementation of each.</summary>
     private int _mcdfSubTab;
 
     private void DrawMcdfPage()
@@ -530,7 +501,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         }
         else if (_conversionTask != null && _conversionTask.IsCompleted)
         {
-            // Ensure the progress modal always closes when conversion finishes
             _conversionTask = null;
             if (_texturesToConvert.Count > 0)
                 _texturesToConvert.Clear();
@@ -595,8 +565,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             MathF.Max(1f, SpheneUI.Scale * 0.75f));
         ImGui.Dummy(new Vector2(rosterW, ImGui.GetTextLineHeight()));
 
-        // The roster owns its scroll · the hero bar and section label stay
-        // pinned above while entity frames scroll under it.
+        // The roster owns its scroll - hero bar and section label stay pinned while frames scroll under.
         if (SpheneUI.Layout.BeginFillToBottomScrollArea("dataanalysis-overview-roster"))
         {
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
@@ -610,11 +579,9 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The audit command bar: status icon plate, title, live status line and
-    /// the analyzer actions on the right · styled like a mission banner, not
-    /// a settings card.
+    /// The audit command bar: status icon plate, title, live status line and analyzer actions on the right -
+    /// styled like a mission banner.
     /// </summary>
-    /// <summary>The local player's profile avatar, cached by content.</summary>
     private IDalamudTextureWrap? GetProfileAvatar()
     {
         var uid = _apiController.UID;
@@ -629,9 +596,8 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
     private string ProfileAvatarKey => $"dataanalysis:avatar:{_apiController.UID}";
 
     /// <summary>
-    /// The audit banner: the player's portrait plate with a live status badge,
-    /// audit title + state, actions on the right, a cast bar while scanning
-    /// and the totals ledger as a stat strip along the card's foot.
+    /// The audit banner: portrait plate with live status badge, title + state, actions right, cast bar while scanning,
+    /// totals as a stat strip along the foot.
     /// </summary>
     private void DrawAuditCommandBar(bool isAnalyzing, bool hasMissing, Vector4 statusAccent)
     {
@@ -641,7 +607,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             var drawList = ImGui.GetWindowDrawList();
             var lineH = ImGui.GetTextLineHeight();
 
-            // Portrait plate · the character's avatar, FFXIV-style double rim.
+            // Portrait plate - the character's avatar, FFXIV-style double rim.
             var plate = 38f * scale;
             var plateMin = ImGui.GetCursorScreenPos();
             var plateMax = plateMin + new Vector2(plate);
@@ -673,7 +639,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(Vector4.One, 0.07f)),
                 MathF.Max(1f, plateRadius - 1.5f * scale), ImDrawFlags.None, MathF.Max(1f, scale));
 
-            // Status badge over the portrait's bottom-right corner.
             var badge = 11f * scale;
             var badgeMin = new Vector2(plateMax.X - badge * 0.72f - 1f * scale,
                 plateMax.Y - badge * 0.72f - 1f * scale);
@@ -693,8 +658,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                     SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.FrameBg), glyph);
             }
 
-            // Row bounds BEFORE any content · button docking must anchor to
-            // the card's inner right edge, not the cursor after the text group.
             var rowRightEdge = plateMin.X + ImGui.GetContentRegionAvail().X;
 
             ImGui.Dummy(new Vector2(plate, plate));
@@ -709,9 +672,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                         : "All entries measured · audit complete");
             }
 
-            // Action buttons dock right, vertically centered against the
-            // plate row. Widths are measured per icon · an icon button is
-            // glyph + FramePadding wide, not a frame-height square.
+            // Action buttons dock right, vertically centered. Widths measured per icon (glyph + padding, not a frame square).
             var buttonSize = ImGui.GetFrameHeight();
             var gap = SpheneUI.Spacing.X4.Scaled;
             var stopW = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.StopCircle).X;
@@ -754,7 +715,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 SpheneUI.AttachTooltip("Recalculate all entries");
             }
 
-            // Scan progress as a thin cast bar under the header row.
             if (isAnalyzing && _characterAnalyzer.TotalFiles > 0)
             {
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
@@ -766,7 +726,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                     ImGuiColors.DalamudYellow);
             }
 
-            // Totals as an inspect-panel stat strip along the card's foot.
             if (_cachedAnalysis is { Count: > 0 })
             {
                 var totalFiles = _cachedAnalysis.Values.Sum(c => c.Values.Count);
@@ -816,30 +775,20 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         }, accentColor: statusAccent);
     }
 
-    /// <summary>Roster order · the player frame always leads, entities follow.</summary>
+    /// <summary>Roster order - the player frame always leads, entities follow.</summary>
     private static readonly ObjectKind[] EntityOrder =
         [ObjectKind.Player, ObjectKind.MinionOrMount, ObjectKind.Companion, ObjectKind.Pet];
 
-    // Minion/mount model ids live in the replaced game paths
-    // (chara/minion/m####, chara/mount/m####) · the id doubles as the
-    // Companion/Mount sheet row, so names and game icons resolve from it.
     private const string MinionPathMarker = "chara/minion/m";
     private const string MountPathMarker = "chara/mount/m";
 
-    /// <summary>Sheet lookups are static per entity id · resolved once.</summary>
     private readonly Dictionary<(bool Mount, uint Id), (string? Name, uint Icon)> _entityIdentityCache = new();
 
-    /// <summary>One roster row · an entity (or a single minion/mount model)
-    /// with the files it contributes.</summary>
     private sealed record EntityRosterEntry(ObjectKind Kind, string Label, string? SubLabel,
         uint IconId, FontAwesomeIcon Glyph, bool Summoned,
         Dictionary<string, CharacterAnalyzer.FileDataEntry> Files);
 
-    /// <summary>
-    /// Builds the roster: entity kinds in fixed order, empty buckets skipped
-    /// (no minion out → no minion frame), the MinionOrMount bucket split per
-    /// model id so multiple minions/mounts show as their own entries.
-    /// </summary>
+    /// <summary>Builds the roster: entity kinds in fixed order, empty buckets skipped, MinionOrMount split per model id.</summary>
     private List<EntityRosterEntry> BuildEntityRoster(
         Dictionary<ObjectKind, Dictionary<string, CharacterAnalyzer.FileDataEntry>> analysis)
     {
@@ -857,8 +806,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 continue;
             }
 
-            // Split the bucket per game entity so distinct minions/mounts
-            // get their own frame with a resolved name and icon.
             var groups = new Dictionary<(bool Mount, uint Id), Dictionary<string, CharacterAnalyzer.FileDataEntry>>();
             var unclassified = new Dictionary<string, CharacterAnalyzer.FileDataEntry>(StringComparer.OrdinalIgnoreCase);
             foreach (var file in files)
@@ -888,8 +835,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             }
             if (unclassified.Count > 0)
             {
-                // Game paths didn't carry a model id · fall back to the live
-                // spawned entity so the frame still shows the real name+icon.
                 var label = live.Name ?? "Minion / Mount";
                 var sub = live.Mount == null ? null : live.Mount.Value ? "Mount" : "Minion";
                 roster.Add(new EntityRosterEntry(kind, label, sub, live.Icon,
@@ -918,7 +863,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         return null;
     }
 
-    /// <summary>Reads the digits after a ".../m" marker in a game path.</summary>
     private static uint? ModelIdAfter(string path, string marker)
     {
         var start = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
@@ -938,10 +882,10 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         return digits > 0 ? id : null;
     }
 
-    /// <summary>The minion or mount currently summoned on the local player  · 
-    /// the object table exposes the sheet row reference directly, so name and
-    /// icon resolve through the same cached lookup as path-derived ids.
-    /// <c>Id</c> is the sheet row id, matching the m#### model id in paths.</summary>
+    /// <summary>
+    /// The minion or mount currently summoned - the object table exposes the sheet row reference (Id = the m#### model id),
+    /// so name/icon resolve through the same cached lookup.
+    /// </summary>
     private (bool? Mount, uint Id, string? Name, uint Icon) GetLiveEntityIdentity()
     {
         try
@@ -969,7 +913,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         return (null, 0, null, 0);
     }
 
-    /// <summary>Companion/Mount sheet row → display name + game icon id.</summary>
     private (string? Name, uint Icon) ResolveEntityIdentity(bool mount, uint id)
     {
         if (_entityIdentityCache.TryGetValue((mount, id), out var cached))
@@ -1014,11 +957,8 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// One roster entry · a unit frame in standard surface chrome (tonal
-    /// panel + top accent seam in the entity's class color): portrait plate
-    /// (the real game icon for minions/mounts), name + stats, debuff icons
-    /// for warnings and resource bars (VRAM / triangles) against the
-    /// configured thresholds. Click opens the entity's file list.
+    /// One roster entry - a unit frame (tonal panel + class-colored top seam): portrait plate, name + stats,
+    /// warning debuff icons, resource bars against thresholds. Click opens the file list.
     /// </summary>
     private void DrawEntityUnitFrame(EntityRosterEntry entry)
     {
@@ -1054,8 +994,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         var rowGap = 4f * scale;
         var frameH = pad * 2f + lineH + rowGap + lineH + rowGap + lowerH + rowGap;
 
-        // Right-side navigation: two stacked icon buttons (Files / Textures),
-        // each tinted · Files carries the entity class color like the seam.
         var navBtnH = ImGui.GetFrameHeight();
         var navGap = 4f * scale;
         var navW = MathF.Max(
@@ -1064,13 +1002,8 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 ? SpheneUI.Controls.SegAutoWidth("Textures", FontAwesomeIcon.Images, navBtnH)
                 : 0f);
 
-        // The frame body is one invisible button · full-row hit zone, except
-        // the nav reserve on the right - submitted first it would claim the
-        // hover id and swallow every click meant for Files/Textures. The
-        // painted frame still spans the full row: fMax comes from frameW, not
-        // from the shrunken hit zone, so the card reaches the content's right
-        // edge and the nav buttons dock there without overlapping the hit
-        // zone (an overlap would let the frame swallow their clicks).
+        // The frame body is one invisible button minus the nav reserve -
+        // submitted first it would swallow nav clicks. The painted frame still spans the full row via frameW.
         var frameW = MathF.Max(120f * scale, SpheneUI.Controls.BoundedAvailX());
         ImGui.PushID(entry.Label + entry.SubLabel);
         var fMin = ImGui.GetCursorScreenPos();
@@ -1079,12 +1012,9 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             new Vector2(MathF.Max(0f, frameW - navW - pad - 6f * scale), frameH));
         var frameHovered = ImGui.IsItemHovered();
         var drawList = ImGui.GetWindowDrawList();
-        // SetCursorScreenPos for the nav buttons moves the layout cursor into
-        // the frame · restore it afterwards so the next row doesn't overlap.
+        // SetCursorScreenPos moved the layout cursor into the frame - restore it afterwards.
         var resumePos = ImGui.GetCursorScreenPos();
 
-        // Standard section surface: tonal panel + accent seam along the top,
-        // the seam carries the entity's class color like a party frame.
         var radius = SpheneUI.Layout.AccentCardRounding * scale;
         drawList.AddRectFilled(fMin, fMax, SpheneUI.ColorUtils.ToU32(
             SpheneUI.Layout.NavRailBandColor()), radius);
@@ -1107,8 +1037,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             new Vector2(fMax.X - seamInset, seamMin.Y + seamH),
             seamCol, seamFade, seamFade, seamCol);
 
-        // Portrait plate · the player's avatar, the entity's real game icon
-        // (minions/mounts), else a class-colored glyph. Double hairline rim.
+        // Portrait plate - avatar, real game icon (minions/mounts), else a class-colored glyph. Double rim.
         var plate = lowerH + lineH + rowGap + 4f * scale;
         var plateMin = fMin + new Vector2(pad, (frameH - plate) * 0.5f);
         var plateRadius = plate * 0.18f;
@@ -1142,10 +1071,8 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(Vector4.One, 0.07f)),
             MathF.Max(1f, plateRadius - 1.5f * scale), ImDrawFlags.None, MathF.Max(1f, scale));
 
-        // Right zone: the Files/Textures buttons dock here · content stays left.
         var textRightEdge = fMax.X - pad - navW - 6f * scale;
 
-        // Name row: entity label in its class color, type + file count muted.
         var textX = plateMin.X + plate + 10f * scale;
         var nameY = fMin.Y + pad;
         drawList.AddText(new Vector2(textX, nameY), SpheneUI.ColorUtils.ToU32(kindColor), entry.Label);
@@ -1157,8 +1084,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted), sub);
         var subEndX = nameEndX + 8f * scale + ImGui.CalcTextSize(sub).X;
 
-        // Live marker · the entity currently summoned in-game gets a green
-        // "summoned" tag so it stands out among multiple minions/mounts.
         if (entry.Summoned)
         {
             var tag = "summoned";
@@ -1180,7 +1105,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             subEndX = tagMax.X;
         }
 
-        // Debuff icons · warning squares right after the name row.
         var debuff = subEndX + 8f * scale;
         if (hasUncomputed)
         {
@@ -1200,7 +1124,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 $"Triangle count exceeds the configured threshold of {_playerPerformanceConfig.Current.TrisWarningThresholdThousands * 1000:N0} by {actualTris - (long)trisThreshold:N0}.");
         }
 
-        // File-type breakdown · which formats the entity is made of.
         var infoY = nameY + lineH + rowGap;
         var breakdown = string.Join("  ·  ", groupedFiles.Take(5).Select(g => $"{g.Key} ×{g.Count()}"));
         var sizesText = $"{UiSharedService.ByteToString(totalSize)} actual · {UiSharedService.ByteToString(totalCompressed)} packed · {actualTris:N0} triangles";
@@ -1213,8 +1136,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted), sizesText);
         }
 
-        // Resource bars against the configured thresholds (or nothing · the
-        // stat line above already carries the numbers).
         var barsX = textX;
         var barsW = MathF.Max(60f * scale, textRightEdge - barsX);
         var barY = infoY + lineH + rowGap;
@@ -1239,8 +1160,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted), sizesText);
         }
 
-        // Navigation: two stacked icon buttons docked at the row's right edge  · 
-        // they win hover over the frame-wide hit zone.
         var navRows = texGroup != null ? 2 : 1;
         var navBlockH = navRows * navBtnH + (navRows - 1) * navGap;
         var navX = fMax.X - pad - navW;
@@ -1278,8 +1197,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         ImGui.PopID();
     }
 
-    /// <summary>Class-color per entity kind · the roster tints each unit frame
-    /// like an MMO party list.</summary>
+    /// <summary>Class-color per entity kind - the roster tints each unit frame like an MMO party list.</summary>
     private static Vector4 ObjectKindColor(ObjectKind kind) => kind switch
     {
         ObjectKind.Player => SpheneUI.Palette.CrystalBlue,
@@ -1293,8 +1211,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         ? ImGuiColors.ParsedGreen
         : ratio < 1f ? ImGuiColors.DalamudYellow : ImGuiColors.DalamudRed;
 
-    /// <summary>A warning "debuff" square: tinted rounded tile with a glyph  · 
-    /// hovered it explains itself like a status effect.</summary>
+    /// <summary>A warning "debuff" square: tinted rounded tile with a glyph that explains itself on hover.</summary>
     private static float DrawDebuffIcon(ImDrawListPtr drawList, float x, float y, float h,
         FontAwesomeIcon icon, string tooltip)
     {
@@ -1304,7 +1221,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         var warn = ImGuiColors.DalamudYellow;
         drawList.AddRectFilled(min, min + new Vector2(size),
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(warn, 0.14f)), 3f * scale);
-        // FFXIV debuff cue: the accent edge sits under the tile, not around it.
         drawList.AddRectFilled(min + new Vector2(2f * scale, size - 2.5f * scale),
             min + new Vector2(size - 2f * scale, size - 0.5f * scale),
             SpheneUI.ColorUtils.ToU32(warn), 1f * scale);
@@ -1327,9 +1243,10 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         return size + 4f * scale;
     }
 
-    /// <summary>Unit-frame resource bar: dark trough, ratio fill with a top
-    /// sheen line, label left and "used / limit" readout right · both inside
-    /// the bar like an MMO cast/health bar.</summary>
+    /// <summary>
+    /// Unit-frame resource bar: dark trough, ratio fill with top sheen, label left and "used / limit" right -
+    /// inside the bar like an MMO cast bar.
+    /// </summary>
     private static void DrawUnitBar(ImDrawListPtr drawList, Vector2 min, float width,
         float height, string label, float ratio, Vector4 fillColor, string valueText)
     {
@@ -1348,7 +1265,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             SpheneUI.Chrome.RoundedHorizontalGradient(drawList, min, fillMax, radius,
                 SpheneUI.ColorUtils.WithAlpha(fillColor, 0.5f),
                 SpheneUI.ColorUtils.WithAlpha(bright, 0.9f));
-            // bright tip · the light at the fill's leading edge, cast-bar style
             drawList.AddLine(new Vector2(fillEnd - 1f, min.Y + 1.5f * scale),
                 new Vector2(fillEnd - 1f, max.Y - 1.5f * scale),
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(Vector4.One, 0.55f)),
@@ -1399,8 +1315,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             $"compressed: {UiSharedService.ByteToString(fileGroup.Sum(c => c.CompressedSize))}");
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
 
-        // The detail card is pinned above the table so the table can fill the
-        // remaining height exactly · no fixed reserve needed.
+        // The detail card is pinned above the table so it can fill the remaining height exactly.
         DrawSelectedFileCard();
         DrawTable("analysisfiles", fileGroup, SpheneUI.Layout.FillToViewBottomHeight());
     }
@@ -1532,7 +1447,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
 
     private void DrawStorageInfo()
     {
-        // Refresh storage info every 5 seconds once the previous task finished.
         var now = DateTime.UtcNow;
         if (_storageInfoTask == null || (((now - _lastStorageInfoUpdate).TotalSeconds > 5) && _storageInfoTask.IsCompleted))
         {
@@ -1732,8 +1646,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         var scale = SpheneUI.Scale;
         var accent = SpheneUI.Palette.SpheneGold;
 
-        // Character picker · a compact dropdown keeps the vertical space for
-        // the actual content instead of a permanent list column.
+        // Compact dropdown keeps the vertical space for content instead of a permanent list column.
         SpheneUI.Text.Muted("Character");
         ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
         var preview = "Select a character...";
@@ -1769,11 +1682,8 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         }
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
 
-        // Side-by-side via sibling groups · a layout table wraps cells in
-        // CellPadding and pushes the fill-height children past the page
-        // bottom, creating a phantom scroll range. The rail floats without
-        // a border; both boxes get the same precomputed fill height so
-        // their bottom edges align.
+        // Side-by-side via sibling groups -
+        // a layout table would create a phantom scroll range. Both boxes share one precomputed fill height so bottoms align.
         var railW = 132f * scale;
         var fillH = MathF.Max(60f * scale, SpheneUI.Layout.FillToViewBottomHeight()
             - ImGui.GetTextLineHeight() - SpheneUI.Spacing.X4.Scaled);
@@ -1891,8 +1801,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
             selectedList = [];
         }
 
-        // Middle hairline between the rail and the files area · the pane
-        // itself stays borderless so the line carries the separation.
         var colGap = SpheneUI.Spacing.X8.Scaled;
         var lineX = railMin.X + railW + colGap * 0.5f;
         var colH = ImGui.GetTextLineHeight() + SpheneUI.Spacing.X4.Scaled + fillH;
@@ -2024,11 +1932,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         });
     }
 
-    /// <summary>
-    /// Standard list-view selection: plain click selects the row, Ctrl+click
-    /// toggles it into the multi selection, Shift+click fills the range from
-    /// the last clicked anchor over the currently visible (filtered) rows.
-    /// </summary>
+    /// <summary>Standard list-view selection: click selects, Ctrl toggles, Shift fills the range from the last anchor over visible rows.</summary>
     private void SelectStoredPath(string entry, int index, IReadOnlyList<string> visible)
     {
         var io = ImGui.GetIO();
@@ -2105,8 +2009,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         return $"{parts[0]} ({worldName})";
     }
 
-    // Game UI icon ids for the glowing job-icon set (ui/icon/062000/062xxx)  · 
-    // 623xx are base classes, 624xx jobs, in the game's journal-quest style.
     private static (uint IconId, string Abbrev) JobBadge(string jobName) => jobName switch
     {
         "Paladin" => (62401u, "PLD"),
@@ -2477,7 +2379,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         {
             try
             {
-                // Prefer restoring via ShrinkU if sessions/zips exist
                 try
                 {
                     var overview = await _shrinkuBackupService.GetBackupOverviewAsync().ConfigureAwait(false);
@@ -2488,7 +2389,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                         _storageInfoTask = null;
                         _cachedBackupsForAnalysis = null;
                         try { _shrinkuBackupService.RedrawPlayer(); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to redraw player after restore-latest"); }
-                            // ShrinkU service is responsible for external texture change notifications on restore
+                            // ShrinkU owns external texture change notifications on restore.
                         return;
                     }
                 }
@@ -2496,7 +2397,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 {
                     _logger.LogWarning(shrEx, "ShrinkU restore failed, falling back to Sphene per-file restore.");
                 }
-                // Create mapping of backup files to their target locations
                 var backupToTargetMap = new Dictionary<string, string>(StringComparer.Ordinal);
 
                 foreach (var kvp in availableBackups)
@@ -2504,12 +2404,11 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                     var originalFileName = kvp.Key;
                     var backupFiles = kvp.Value;
 
-                    // Use the most recent backup (first in the list since they're ordered by creation time)
+                    // Backups are ordered by creation time - the most recent is first.
                     if (backupFiles.Count > 0)
                     {
                         var mostRecentBackup = backupFiles[0];
 
-                        // Try to find the current location of this texture in the loaded data
                         var targetPath = FindCurrentTextureLocation(originalFileName);
                         if (!string.IsNullOrEmpty(targetPath))
                         {
@@ -2531,17 +2430,15 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                     var successCount = results.Values.Count(success => success);
                     _logger.LogInformation("Selective texture revert completed: {successCount}/{totalCount} textures from current analysis restored successfully. Backup files have been automatically deleted.", successCount, results.Count);
 
-                    // Refresh storage information and analysis data after successful restore
                     if (successCount > 0)
                     {
                         _storageInfoTask = null; // Force refresh of storage info
                         _cachedBackupsForAnalysis = null; // Invalidate backup cache after restore
 
-                        // Trigger a new analysis to show updated values
                         _logger.LogDebug("Refreshing analysis data after successful texture restore");
                         _hasUpdate = true; // Trigger analysis data refresh
 
-                        // Trigger character redraw to reload restored textures in Penumbra
+                        // Trigger a character redraw to reload restored textures in Penumbra.
                         try
                         {
                             await _ipcManager.Penumbra.RedrawPlayerAsync().ConfigureAwait(false);
@@ -2566,7 +2463,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
 
     private Dictionary<string, List<string>> GetCachedBackupsForCurrentAnalysis()
     {
-        // Cache for 5 seconds to avoid excessive recalculation
             if (_cachedBackupsForAnalysis != null &&
             DateTime.UtcNow - _lastBackupAnalysisUpdate < TimeSpan.FromSeconds(5))
         {
@@ -2584,11 +2480,9 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         {
             if (_cachedAnalysis == null) return new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-            // Get all available backups
             var allBackups = _textureBackupService.GetBackupsByOriginalFile();
             var filteredBackups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-            // Get all texture filenames from current analysis
             var currentTextureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var objectKindData in _cachedAnalysis.Values)
             {
@@ -2608,7 +2502,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 }
             }
 
-            // Filter backups to only include those for currently loaded textures
             foreach (var backup in allBackups)
             {
                 if (currentTextureNames.Contains(backup.Key))
@@ -2617,7 +2510,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
                 }
             }
 
-            // Only log when there are actually backups to avoid spam
             if (filteredBackups.Count > 0)
             {
                 _logger.LogDebug("Filtered backups: {filteredCount} out of {totalCount} available backups match current analysis",
@@ -2639,7 +2531,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         {
             if (_cachedAnalysis == null) return string.Empty;
 
-            // Search through all loaded texture data to find a file with matching name
             foreach (var objectKindData in _cachedAnalysis.Values)
             {
                 foreach (var fileData in objectKindData.Values)
@@ -2666,7 +2557,6 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         return string.Empty;
     }
 
-    // ShrinkU helpers for storage info and cleanup
     private async Task<(long totalSize, int fileCount)> GetShrinkUStorageInfoAsync()
     {
         try
@@ -2736,7 +2626,7 @@ public class DataAnalysisUi : WindowMediatorSubscriberBase
         }
         catch
         {
-            // Fallback to Sphene service
+            // Fallback to the Sphene service.
             return await _textureBackupService.GetBackupStorageInfoAsync().ConfigureAwait(false);
         }
     }

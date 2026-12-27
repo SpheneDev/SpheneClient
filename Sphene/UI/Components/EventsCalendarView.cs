@@ -8,10 +8,8 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Month-grid calendar for community events - occurrences are expanded
-/// server-side (recurring series + exceptions resolved), the component owns
-/// month navigation and lazy per-window fetching. The fetch delegate is
-/// injected by the host so the component stays transport-agnostic.
+/// Month-grid calendar for community events - occurrences expanded server-side;
+/// lazy per-window fetching through the injected delegate.
 /// </summary>
 internal sealed class EventsCalendarView
 {
@@ -36,10 +34,8 @@ internal sealed class EventsCalendarView
     /// <summary>Draws the month grid plus the selected day's occurrence list.</summary>
     /// <param name="accent">Shell accent for day dots + selection.</param>
     /// <param name="onOpen">Called with the occurrence's event id on click.</param>
-    /// <param name="onException">Staff hook on recurring occurrences - the host
-    /// writes an exception row (cancel/restore) for the picked date.</param>
-    /// <param name="onEditOccurrence">Staff hook on recurring occurrences -
-    /// opens the per-date composer (title/time/destination overrides).</param>
+    /// <param name="onException">Staff hook on recurring occurrences - writes a cancel/restore exception row for the picked date.</param>
+    /// <param name="onEditOccurrence">Staff hook - opens the per-date composer (title/time/destination overrides).</param>
     public void Draw(Vector4 accent, Action<long>? onOpen = null,
         Action<SyncshellEventOccurrenceDto>? onException = null,
         Action<SyncshellEventOccurrenceDto>? onEditOccurrence = null)
@@ -47,7 +43,6 @@ internal sealed class EventsCalendarView
         var scale = SpheneUI.Scale;
         var today = DateTime.UtcNow.Date;
 
-        // Month navigation.
         if (SpheneUI.Icons.Button(FontAwesomeIcon.ChevronLeft))
         {
             (_year, _month) = _month == 1 ? (_year - 1, 12) : (_year, _month - 1);
@@ -99,7 +94,6 @@ internal sealed class EventsCalendarView
             }
         }
 
-        // Day grid · 7 columns, weekday header, accent dots for event days.
         var daysInMonth = DateTime.DaysInMonth(_year, _month);
         var firstDow = ((int)new DateTime(_year, _month, 1, 0, 0, 0, DateTimeKind.Unspecified)
             .DayOfWeek + 6) % 7; // Monday-first
@@ -162,7 +156,6 @@ internal sealed class EventsCalendarView
             ImGui.PopID();
         }
 
-        // Selected day's occurrence list.
         if (_selectedDay >= 1 && _selectedDay <= daysInMonth
             && byDay.TryGetValue(_selectedDay, out var dayOccs))
         {
@@ -235,7 +228,6 @@ internal sealed class EventsCalendarView
         _loading = true;
         _loadedYear = _year;
         _loadedMonth = _month;
-        // ±1 month padding covers local-time edges at the window borders.
         var from = new DateTime(_year, _month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-1);
         var to = new DateTime(_year, _month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(2);
         _ = Task.Run(async () =>

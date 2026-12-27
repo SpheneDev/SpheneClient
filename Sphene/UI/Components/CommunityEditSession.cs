@@ -3,13 +3,9 @@ using Sphene.API.Dto.Group;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Staged community-aggregate edits for the syncshell pages. Every
-/// <c>CommunityManageOps.Patch</c> call and inline identity commit lands here
-/// as a composed patch instead of hitting <c>GroupSetCommunity</c> right away,
-/// so the page can preview the pending state and the host commits everything
-/// with a single save on Apply. The patch chain always re-applies on top of
-/// the freshest community DTO, so news/events/gallery refreshes are never
-/// frozen into the draft.
+/// Staged community edits -
+/// Patch calls and inline identity commits compose into one pending patch applied on save. The chain re-applies on the
+/// freshest DTO so refreshes never freeze into the draft.
 /// </summary>
 internal sealed class CommunityEditSession
 {
@@ -26,17 +22,18 @@ internal sealed class CommunityEditSession
     public SyncshellCommunityDto Effective(SyncshellCommunityDto community)
         => _patch?.Invoke(community) ?? community;
 
-    /// <summary>Composes a community-aggregate patch onto the staged state.
-    /// The previous chain is captured in a local - reading the field inside
-    /// the lambda would make the chain call itself and overflow the stack.</summary>
+    /// <summary>
+    /// Composes a community-aggregate patch onto the staged state -
+    /// the previous chain is captured in a local because reading the field inside the lambda would make the chain call
+    /// itself.
+    /// </summary>
     public void Stage(Func<SyncshellCommunityDto, SyncshellCommunityDto> patch)
     {
         var prev = _patch;
         _patch = prev == null ? patch : c => patch(prev(c));
     }
 
-    /// <summary>Stages only the banner/avatar image fields produced by the
-    /// photo-studio picker · every other staged field stays untouched.</summary>
+    /// <summary>Stages only the banner/avatar image fields produced by the photo-studio picker - every other staged field stays untouched.</summary>
     public void StageImage(SyncshellCommunityDto imaged, bool banner)
     {
         var src = imaged.Profile;
@@ -74,8 +71,10 @@ internal sealed class CommunityEditSession
     public void StageAlias(string alias) => _alias = alias;
 
 
-    /// <summary>Drops staged edits whose effective result is again identical
-    /// to the committed community, so reverting every change hides the toast.</summary>
+    /// <summary>
+    /// Drops staged edits whose effective result is again identical to the committed community,
+    /// so reverting every change hides the toast.
+    /// </summary>
     public void PruneNoOps(SyncshellCommunityDto committed, string? committedAlias)
     {
         if (_patch != null && EditableSame(Effective(committed), committed))

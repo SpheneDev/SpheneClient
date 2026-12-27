@@ -9,13 +9,9 @@ using System.Net.Http;
 namespace Sphene.Services;
 
 /// <summary>
-/// Session cache for server-published announcements · fetched once on demand
-/// and on hub reconnect, live-invalidated by the publish/change pushes.
-/// Invalidation keeps the last-known list visible until the refetch swaps
-/// it - reconnects and pushes never flash an empty state.
-/// Banner and markdown images resolve through <see cref="GetCachedImage"/>:
-/// absolute http(s) URLs plus uploaded <c>media:{hash}</c> references,
-/// cached in memory and on disk.
+/// Session cache for server announcements - fetched once on demand/reconnect,
+/// live-invalidated by pushes (last-known stays visible until swap).
+/// Images resolve via GetCachedImage (http(s) + media:{hash}).
 /// </summary>
 public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedService
 {
@@ -44,7 +40,7 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
         Mediator.Subscribe<AnnouncementsChangedMessage>(this, (_) => Invalidate());
     }
 
-    /// <summary>Pinned-first, newest-next snapshot · empty until the first refresh lands.</summary>
+    /// <summary>Pinned-first, newest-next snapshot - empty until the first refresh lands.</summary>
     public IReadOnlyList<AnnouncementDto> Items
     {
         get
@@ -57,8 +53,8 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     }
 
     /// <summary>
-    /// Staff list · every live announcement incl. drafts, for the admin
-    /// surfaces. Empty for non-staff callers (the server returns [] anyway).
+    /// Staff list - every live announcement incl. drafts, for the admin surfaces;
+    /// empty for non-staff callers (the server returns [] anyway).
     /// </summary>
     public IReadOnlyList<AnnouncementDto> StaffItems
     {
@@ -77,14 +73,9 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
         get { lock (_lock) { return _loading; } }
     }
 
-    /// <summary>
-    /// Kicks a fetch the first time a news surface renders (idempotent).
-    /// Safe to call every frame · deduped against in-flight requests.
-    /// </summary>
+    /// <summary>Kicks a fetch the first time a news surface renders (idempotent) - safe to call every frame, deduped against in-flight requests.</summary>
     public void EnsureRequested()
     {
-        // hub calls throw while the connection is still building - stay
-        // pending, the first post-connect ensure kicks the real fetch
         if (!_apiController.IsConnected)
         {
             return;
@@ -101,9 +92,8 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     }
 
     /// <summary>
-    /// Kicks the staff fetch for admin surfaces (idempotent · safe every
-    /// frame). Only call it when the connection actually reports staff -
-    /// the server returns an empty list for anyone else.
+    /// Kicks the staff fetch for admin surfaces (idempotent, safe every frame) -
+    /// only call it when the connection actually reports staff; the server returns [] for anyone else.
     /// </summary>
     public void EnsureStaffRequested()
     {
@@ -122,9 +112,7 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
         _ = RefreshStaff();
     }
 
-    /// <summary>Marks both lists stale and refetches - the last-known items
-    /// stay visible until the swap, so pushes/reconnects show no empty
-    /// state. A hard clear only happens on shutdown.</summary>
+    /// <summary>Marks both lists stale and refetches - the last-known items stay visible until the swap; a hard clear only happens on shutdown.</summary>
     public void Invalidate()
     {
         lock (_lock)
@@ -132,16 +120,15 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
             _requested = false;
             _staffRequested = false;
         }
-        // kick the refetch only when a hub exists - on close/disconnect the
-        // items stay stale-visible until the reconnect invalidation refires
+        // Kick the refetch only when a hub exists -
+        // on close/disconnect the items stay stale-visible until the reconnect invalidation refires.
         if (_apiController.IsConnected)
         {
             _ = Refresh();
         }
     }
 
-    /// <summary>Development-only workbench seed for already-authorized live
-    /// presentation state. The production client never calls this path.</summary>
+    /// <summary>Development-only workbench seed for already-authorized live presentation state - the production client never calls this path.</summary>
     internal void DevSeed(IReadOnlyList<AnnouncementDto> items,
         IReadOnlyList<AnnouncementDto> staffItems)
     {
@@ -158,8 +145,8 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     /// <summary>Fetches the feed; dedupes concurrent calls.</summary>
     public async Task Refresh()
     {
-        // last-line guard: hub invocation throws before the connection
-        // exists - callers stay pending and retry through ensure-paths
+        // Last-line guard: hub invocation throws before the connection exists -
+        // callers stay pending and retry through ensure-paths.
         if (!_apiController.IsConnected)
         {
             return;
@@ -178,8 +165,7 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
             lock (_lock)
             {
                 _items = items;
-                // a completed fetch satisfies the lazy ensure-path too -
-                // without this a change push would refetch twice
+                // A completed fetch satisfies the lazy ensure-path too - without this a change push would refetch twice.
                 _requested = true;
             }
         }
@@ -234,10 +220,8 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     }
 
     /// <summary>
-    /// Cached bytes for a remote image URL or an uploaded <c>media:{hash}</c>
-    /// reference · first call starts the fetch and returns null, the texture
-    /// appears on the next call. Bytes persist on disk so banners survive
-    /// restarts. Unknown schemes never fetch.
+    /// Cached bytes for a remote image URL or media:{hash} - first call starts the fetch and returns null; persisted on disk.
+    /// Unknown schemes never fetch.
     /// </summary>
     public byte[]? GetCachedImage(string? url)
     {
@@ -257,7 +241,7 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
         return _imageCache.Get(url);
     }
 
-    /// <summary>A publish landed · toast into the real inbox and refresh the cache.</summary>
+    /// <summary>A publish landed - toast into the real inbox and refresh the cache.</summary>
     private void OnPublished(AnnouncementPublishedMessage msg)
     {
         Invalidate();

@@ -1,9 +1,8 @@
 namespace Sphene.PlayerData.Handlers;
 
 /// <summary>
-/// Type correlation captured when character data arrives: which minion/mount type was
-/// observed at receipt time and when. The application pipeline can outlast the object
-/// type it applies to, so attributing data at completion time misfiles type-specific
-/// data whenever the type changes mid-application.
+/// Type correlation captured when character data arrives (minion/mount type + time) -
+/// the pipeline can outlive the type it applies to,
+/// so attributing at completion misfiles data on mid-application type changes.
 /// </summary>
 internal sealed record MinionReceiptContext(string ObservedName, DateTime ReceiptUtc);

@@ -5,17 +5,8 @@ using System.Text;
 namespace Sphene.Helpers.Emoji;
 
 /// <summary>
-/// Maps emoji sequences to BMP private-use placeholder codepoints for
-/// ImGui text inputs. The native InputText keeps a 16-bit ImWchar edit
-/// buffer - any astral codepoint (virtually every emoji) is truncated to a
-/// bogus BMP char when it round-trips TextW→TextA, so the raw sequence can
-/// never ride the buffer. Instead the buffer view carries one BMP
-/// placeholder per emoji; the owning control converts the model string to
-/// the buffer view (<see cref="Encode"/>) before the widget call and back
-/// (<see cref="Expand"/>) after it, so model text always holds the real
-/// sequence while every buffer position stays a single ImWchar.
-/// The mapping is intentionally per-input-instance: placeholders are a
-/// local encoding, never part of stored or transmitted content.
+/// Maps emoji to BMP private-use placeholders for ImGui inputs (ImWchar truncates astral codepoints) -
+/// one placeholder per emoji; never enters stored content.
 /// </summary>
 public sealed class EmojiTextCodec
 {
@@ -26,18 +17,17 @@ public sealed class EmojiTextCodec
     private readonly Dictionary<int, string> _byPua = new();
     private int _next = PlaceholderStart;
 
-    /// <summary>Placeholder codepoint → sequence for every assignment this
-    /// codec made - drives placeholder-aware segmentation in renderers.</summary>
+    /// <summary>Placeholder codepoint to sequence for every assignment this codec made - drives placeholder-aware segmentation in renderers.</summary>
     public IReadOnlyDictionary<int, string> PlaceholderMap => _byPua;
 
-    /// <summary>Sequence behind <paramref name="cp"/>, or null when it is not
-    /// a placeholder this codec assigned.</summary>
+    /// <summary>Sequence behind <paramref name="cp"/>, or null when it is not a placeholder this codec assigned.</summary>
     public bool TryResolve(int cp, out string sequence)
         => _byPua.TryGetValue(cp, out sequence!);
 
-    /// <summary>Placeholder codepoint for <paramref name="sequence"/>, or
-    /// -1 when the private-use range is exhausted (caller falls back to the
-    /// literal sequence - the pre-codec native behavior).</summary>
+    /// <summary>
+    /// Placeholder codepoint for <paramref name="sequence"/>,
+    /// or -1 when the private-use range is exhausted (caller falls back to the literal sequence).
+    /// </summary>
     public int PlaceholderFor(string sequence)
     {
         if (_bySeq.TryGetValue(sequence, out var cp))

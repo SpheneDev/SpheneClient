@@ -21,14 +21,8 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Nameplate Studio · the interactive supporter customization surface.
-/// A live stage shows the player's real nameplate (captured by
-/// <see cref="SupporterNameplateService.LocalPlate"/>) with every configured
-/// part and the equipped nameplate effect animating; galleries below present
-/// every effect, icon and mark symbol as live animated cards. Clicking a
-/// card stages the pick on the stage without saving; the Apply button next
-/// to the stage equips everything staged. Non-supporters can stage previews
-/// but not equip.
+/// Nameplate Studio - live stage on the real nameplate plus effect/icon/symbol galleries as live cards. Clicks stage,
+/// Apply equips; non-supporters preview only.
 /// </summary>
 public sealed class SupporterNameplateStudioUi
 {
@@ -63,44 +57,36 @@ public sealed class SupporterNameplateStudioUi
     private readonly SpheneMediator _mediator;
     private readonly SpheneProfileManager _profileManager;
 
-    /// <summary>Effect staged by a card click · the stage previews it without
-    /// touching config until Apply. <see cref="string.Empty"/> is the None
-    /// cell, null means nothing staged.</summary>
+    /// <summary>Effect staged by a card click - previewed without touching config until Apply; string.Empty = None cell, null = nothing staged.</summary>
     private string? _pendingFxId;
-    /// <summary>Icon tile staged by a click: null = nothing staged,
-    /// otherwise the (enabled, iconId) pick · <c>false</c> is the Off tile.</summary>
+    /// <summary>Icon tile staged by a click: null = nothing staged, false = the Off tile.</summary>
     private (bool Enabled, string Id)? _pendingIcon;
-    /// <summary>Mark symbol staged by a chip click or the custom input  · 
-    /// <see cref="string.Empty"/> is the None chip, null means nothing
-    /// staged.</summary>
+    /// <summary>Mark symbol staged by a chip click or the custom input - string.Empty = None chip, null = nothing staged.</summary>
     private string? _pendingSymbol;
-    /// <summary>Staged customization settings (colors, label, position, ...) ·
-    /// created lazily on the first change so untouched fields never dirty the
-    /// draft. Commits together with the card picks in <see cref="ApplyPending"/>.</summary>
+    /// <summary>Staged customization settings created lazily on the first change - commits with the card picks in ApplyPending.</summary>
     private StudioDraft? _draft;
     private double _teaserStart = -1;
-    /// <summary>Mouse wheel that landed on the pinned stage · forwarded into
-    /// the catalog's scroll child since a wheel over parent content never
-    /// reaches it (the community view's nudge pattern).</summary>
+    /// <summary>Mouse wheel landing on the pinned stage is forwarded into the catalog's scroll child.</summary>
     private float _scrollNudge;
 
-    /// <summary>Live catalog scroll offset of whichever catalog scroll area is
-    /// currently drawn - reported through the hub interaction snapshot so the
-    /// workbench mirror (and devbridge state persistence) can follow it.</summary>
+    /// <summary>
+    /// Live catalog scroll offset of the currently drawn catalog -
+    /// reported through the hub interaction snapshot for the workbench mirror.
+    /// </summary>
     internal float CatalogScrollY { get; private set; }
 
-    /// <summary>Workbench-mirror pending catalog scroll restore - consumed at
-    /// the top of the catalog scroll area on the next draw. Never set in
-    /// production, so the tracking below is a no-op there beyond the read.</summary>
+    /// <summary>
+    /// Workbench-mirror pending catalog scroll restore - consumed at the top of the catalog scroll area on next draw;
+    /// never set in production.
+    /// </summary>
     internal float? DevPendingCatalogScroll { get; set; }
 
     private void TrackCatalogScroll()
     {
         if (DevPendingCatalogScroll is float pending)
         {
-            // No self-clamp against ScrollMaxY: on the first frames the catalog
-            // height is not established yet (max reads 0) and clamping here would
-            // permanently zero the restore - ImGui clamps during layout instead.
+            // No self-clamp against ScrollMaxY -
+            // the catalog height is not established on first frames and clamping would permanently zero the restore.
             ImGui.SetScrollY(Math.Max(pending, 0f));
             DevPendingCatalogScroll = null;
         }
@@ -110,17 +96,14 @@ public sealed class SupporterNameplateStudioUi
     private readonly LodestoneAvatarService _lodestoneAvatarService;
     private readonly ILogger<SupporterNameplateStudioUi> _logger;
 
-    // "What you unlock" window - shared between the first-run setup and the
-    // supporter settings page · opens via OpenUnlockWindow, drawn via
-    // DrawUnlockWindow inside any hosting window's draw.
+    // "What you unlock" window - shared between first-run setup and the supporter settings page.
     private bool _showUnlockWindow;
     private RowBackdropPresets.Preset _unlockPreset = RowBackdropPresets.All[0];
     private SpheneProfileTheme _unlockTheme = SpheneProfileTheme.Default;
     private double _unlockStart;
     private int _unlockCycle = -1;
 
-    /// <summary>Opens the supporter perks preview window and starts its
-    /// 4s style carousel from cycle zero.</summary>
+    /// <summary>Opens the supporter perks preview window and starts its 4s style carousel.</summary>
     public void OpenUnlockWindow()
     {
         _showUnlockWindow = true;
@@ -128,8 +111,7 @@ public sealed class SupporterNameplateStudioUi
         _unlockCycle = -1;
     }
 
-    /// <summary>Draws the perks window when open - call inside the owning
-    /// window's Draw so it works from setup and settings alike.</summary>
+    /// <summary>Draws the perks window when open - call inside the owning window's Draw.</summary>
     public void DrawUnlockWindow()
     {
         if (!_showUnlockWindow) return;
@@ -188,7 +170,6 @@ public sealed class SupporterNameplateStudioUi
             ImGui.SetCursorScreenPos(new Vector2(rowPos.X, rowPos.Y + rowH));
             SpheneUI.Text.Muted("Hover the row · supporter rows can carry animated backdrops.");
 
-            // trial hint - the actual start happens on the first studio apply
             if (_apiController.IsConnected && !_apiController.IsSupporter)
             {
                 if (!_apiController.SupporterTrialUsed)
@@ -244,8 +225,7 @@ public sealed class SupporterNameplateStudioUi
         _showUnlockWindow = open;
     }
 
-    /// <summary>Curated "pretty" color pool for free-form backdrop gradients -
-    /// saturated jewel tones that stay readable behind a row.</summary>
+    /// <summary>Curated color pool for free-form backdrop gradients - saturated jewel tones that stay readable.</summary>
     private static readonly Vector4[] PrettyColors =
     [
         new(0.94f, 0.40f, 0.55f, 1f), new(0.95f, 0.55f, 0.20f, 1f),
@@ -261,8 +241,6 @@ public sealed class SupporterNameplateStudioUi
         new(0.04f, 0.10f, 0.12f, 1f), new(0.12f, 0.06f, 0.08f, 1f),
     ];
 
-    /// <summary>Half the time a shipped preset, otherwise a fully rolled
-    /// gradient: pretty head color melting into a dark base.</summary>
     private static RowBackdropPresets.Preset RollBackdrop(Random rng)
     {
         if (rng.Next(2) == 0)
@@ -290,8 +268,6 @@ public sealed class SupporterNameplateStudioUi
         return fx;
     }
 
-    /// <summary>Re-rolls backdrop + fx each 4s cycle - same carousel rhythm as
-    /// the nameplate teaser above it.</summary>
     private void RollUnlockStyle()
     {
         var rng = new Random();
@@ -305,9 +281,10 @@ public sealed class SupporterNameplateStudioUi
             RollFx(rng, hoverPool), RollFx(rng, idlePool));
     }
 
-    /// <summary>The rolled backdrop as a single-frame AnimatedImage - the
-    /// direct texture path is reliable for PNGs where the async animated
-    /// decode can silently stay null.</summary>
+    /// <summary>
+    /// The rolled backdrop as a single-frame AnimatedImage -
+    /// the direct texture path is reliable for PNGs where the async decode can stay null.
+    /// </summary>
     private SpheneUI.Media.AnimatedImage? UnlockRowImage()
     {
         var wrap = SpheneUI.Media.Texture($"rowpreset-img:{_unlockPreset.Id}",
@@ -343,8 +320,7 @@ public sealed class SupporterNameplateStudioUi
         _profileManager = profileManager;
     }
 
-    /// <summary>Unindents to the shared card edge · settings content sits
-    /// indented, surfaces run full width like the other supporter cards.</summary>
+    /// <summary>Unindents to the shared card edge - surfaces run full width.</summary>
     private static void FullWidth(Action draw)
     {
         var indent = SpheneUI.Spacing.X12.Scaled;
@@ -353,9 +329,7 @@ public sealed class SupporterNameplateStudioUi
         ImGui.Indent(indent);
     }
 
-    /// <summary>Height <see cref="DrawPreviewStrip"/> renders for a given
-    /// vertical padding · duplicated geometry so the action column can be
-    /// sized before the strip is drawn.</summary>
+    /// <summary>Height DrawPreviewStrip renders for a given padding - duplicated geometry so the action column can be sized first.</summary>
     private float PreviewStripHeight(float padY)
     {
         var plate = _nameplateService.LocalPlate;
@@ -366,12 +340,7 @@ public sealed class SupporterNameplateStudioUi
             + (titleShown ? textH + 3f * SpheneUI.Scale : 0f);
     }
 
-    /// <summary>
-    /// Draws a preview strip narrowed by the action column and parks a
-    /// strip-height capsule button in the freed space · the strip never needs
-    /// the full card width, so the primary action rides beside it. Returns
-    /// the button's click.
-    /// </summary>
+    /// <summary>Draws a preview strip narrowed by the action column and parks a capsule button in the freed space; returns the button's click.</summary>
     private bool DrawStripWithSideButton(string? fxId, string? iconId, float padY,
         int plateIndex, string label, FontAwesomeIcon icon,
         Vector4 color, string? tooltip, string? symbolOverride = null,
@@ -388,21 +357,16 @@ public sealed class SupporterNameplateStudioUi
         var clicked = UnsavedChangesToast.DrawCapsuleButton(
             new Vector2(stripMin.X + strip.X + gap, stripMin.Y),
             new Vector2(buttonW, strip.Y), label, icon, color, tooltip);
-        // The strip's Dummy owns the row · restore the cursor below it.
+        // The strip's Dummy owns the row - restore the cursor below it.
         ImGui.SetCursorScreenPos(new Vector2(stripMin.X, stripMin.Y + strip.Y));
         return clicked;
     }
 
-    /// <summary>
-    /// The supporter's card on the Supporter page: the live strip plus the
-    /// entry into the studio.
-    /// </summary>
+    /// <summary>The supporter's card on the Supporter page: live strip plus studio entry.</summary>
     public void DrawSummaryCard(Action openStudio)
     {
         ClearPending();
         var cfg = _configService.Current;
-        // No enclosing surface on purpose: the preview strip splits draw-list
-        // channels for its behind/in-front layers and ImGui splits don't nest.
         FullWidth(() =>
         {
             SpheneUI.Text.SectionHeader("Your Nameplate",
@@ -426,10 +390,7 @@ public sealed class SupporterNameplateStudioUi
         });
     }
 
-    /// <summary>
-    /// The non-supporter teaser on the Supporter page: a demo strip cycling
-    /// through every effect, plus the browse-only studio entry.
-    /// </summary>
+    /// <summary>The non-supporter teaser on the Supporter page: a demo strip cycling through every effect plus the browse-only studio entry.</summary>
     public void DrawTeaserCard(Action? openStudio)
     {
         ClearPending();
@@ -457,9 +418,6 @@ public sealed class SupporterNameplateStudioUi
             }
             else
             {
-                // contexts without a reachable studio (setup wizard) get the
-                // plain strip at full width - no dead-end Browse button, and
-                // a rolled symbol + label so the plate doesn't render bare
                 EnsureTeaserRoll();
                 DrawPreviewStrip(fx, SupporterIconService.BuiltInHaloId, padY: 14f,
                     plateIndex: 0, symbolOverride: _teaserSymbol,
@@ -480,14 +438,12 @@ public sealed class SupporterNameplateStudioUi
     private ProfileRowFx _rowIdleFx;
     private string _rowThemeSeed = string.Empty;
     private string? _rowAppliedTheme;
-    /// <summary>Staged row backdrop · null = untouched, empty = cleared,
-    /// base64 = a preset, generated fade or uploaded strip.</summary>
+    /// <summary>Staged row backdrop - null = untouched, empty = cleared, base64 = preset/generated/uploaded.</summary>
     private string? _stagedRowImage;
 
     /// <summary>
-    /// The list-row summary card on the Supporter page: the real friends-list
-    /// row renderer bound to the owner's live profile with the action capsule
-    /// parked beside it - Customize for supporters, trial/Patreon CTA otherwise.
+    /// The list-row summary card on the Supporter page:
+    /// the real friends-list row renderer bound to the owner's live profile with the action capsule beside it.
     /// </summary>
     public void DrawListRowCard(Action openStudio)
     {
@@ -541,11 +497,8 @@ public sealed class SupporterNameplateStudioUi
     }
 
     /// <summary>
-    /// The list-row studio sub-page (Supporter › List Row): the live row
-    /// preview stays pinned on top while the setting cards scroll beneath -
-    /// every control only stages (theme buffers + <see cref="_stagedRowImage"/>)
-    /// and the staged look rides the preview until Apply commits it in a
-    /// single profile write. Same contract as the nameplate studio.
+    /// The list-row studio sub-page: live row preview pinned on top while setting cards scroll beneath - controls only stage,
+    /// Apply commits in a single profile write. Same contract as the nameplate studio.
     /// </summary>
     public void DrawListRowStudioPage()
     {
@@ -558,8 +511,7 @@ public sealed class SupporterNameplateStudioUi
         var rowBytes = StagedRowBytes(profile);
         var pinMin = ImGui.GetCursorScreenPos();
 
-        // the preview stage stays pinned while the setting cards scroll
-        // beneath - same contract as the nameplate studio
+        // The preview stage stays pinned while the setting cards scroll beneath.
         FullWidth(() =>
         {
             SpheneUI.Text.SectionHeader("Your List Row",
@@ -642,7 +594,6 @@ public sealed class SupporterNameplateStudioUi
                     description: "Stack as many as you like · they show on your entry in your friends' lists.");
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 
-                // shipped backdrops - a click only stages, Apply commits
                 SpheneUI.Layout.SectionCard(() =>
                 {
                     SpheneUI.Text.Muted("One click stages the backdrop · Apply below commits it.");
@@ -674,9 +625,7 @@ public sealed class SupporterNameplateStudioUi
                     ImGui.SetCursorScreenPos(new Vector2(presetStart.X, presetY + presetSize.Y));
                     SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 
-                    // custom gradient: two colors + fade direction · inline
-                    // swatches, not ColorEdit rows - the settings-row dock
-                    // would pin both swatches to the card's right edge
+                    // Custom gradient: inline swatches, not ColorEdit rows - the settings-row dock would pin both swatches to the right edge.
                     SpheneUI.Text.Muted("Or build your own fade:");
                     SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
                     SpheneUI.Text.Muted("From");
@@ -762,16 +711,16 @@ public sealed class SupporterNameplateStudioUi
                 () => ApplyRowStage(profile), Solid: true));
     }
 
-    /// <summary>Backdrop bytes under the staged draft - the preview renders
-    /// the staged pick before it is committed.</summary>
+    /// <summary>Backdrop bytes under the staged draft - the preview renders the staged pick before commit.</summary>
     private byte[] StagedRowBytes(SpheneProfileData profile)
         => _stagedRowImage == null ? profile.RowImageData.Value
             : _stagedRowImage.Length == 0 ? []
             : Convert.FromBase64String(_stagedRowImage);
 
-    /// <summary>Seeds the effect buffers from the stored theme once - and
-    /// again whenever the stored theme changes to something this surface
-    /// neither imported nor wrote itself.</summary>
+    /// <summary>
+    /// Seeds the effect buffers from the stored theme once -
+    /// and again when the stored theme changes to something this surface neither imported nor wrote.
+    /// </summary>
     private void EnsureRowThemeSeeded(SpheneProfileData profile)
     {
         if (!string.Equals(profile.Theme, _rowThemeSeed, StringComparison.Ordinal)
@@ -795,16 +744,14 @@ public sealed class SupporterNameplateStudioUi
         _rowAppliedTheme = null;
     }
 
-    /// <summary>Drops the staged backdrop and every buffered theme field -
-    /// the preview snaps back to the stored look.</summary>
+    /// <summary>Drops the staged backdrop and every buffered theme field.</summary>
     private void ResetRowStage(SpheneProfileData profile)
     {
         _stagedRowImage = null;
         SeedRowTheme(profile);
     }
 
-    /// <summary>The stored theme with the buffered row fields swapped in -
-    /// every other field (banner, card keys) rides through untouched.</summary>
+    /// <summary>The stored theme with the buffered row fields swapped in.</summary>
     private SpheneProfileTheme RowThemeFromBuffers(SpheneProfileTheme theme) => theme with
     {
         Accent = _rowUseAccent ? SpheneProfileTheme.FromVector4(_rowAccent) : null,
@@ -812,9 +759,7 @@ public sealed class SupporterNameplateStudioUi
         RowIdle = _rowIdleFx,
     };
 
-    /// <summary>Commits the staged theme fields and the staged backdrop in a
-    /// single profile write - null fields stay untouched, an empty string
-    /// clears the image.</summary>
+    /// <summary>Commits the staged theme fields and backdrop in a single profile write - null fields stay untouched, empty string clears.</summary>
     private void ApplyRowStage(SpheneProfileData profile)
     {
         var theme = profile.ProfileTheme.Value;
@@ -832,9 +777,7 @@ public sealed class SupporterNameplateStudioUi
         _stagedRowImage = null;
     }
 
-    /// <summary>Activates the one-time 1-day supporter trial server-side ·
-    /// once it lands, <see cref="ApiController.IsSupporterEffective"/> flips
-    /// and this whole surface unlocks on the next frame.</summary>
+    /// <summary>Activates the one-time 1-day supporter trial server-side - IsSupporterEffective flips once it lands.</summary>
     private void StartRowTrial()
         => _ = Task.Run(async () =>
         {
@@ -872,8 +815,7 @@ public sealed class SupporterNameplateStudioUi
         ImGui.SetCursorScreenPos(new Vector2(rowPos.X, rowPos.Y + rowH));
     }
 
-    /// <summary>Own avatar for the preview · profile bytes first, Lodestone
-    /// portrait or the logo as fallback; the media cache swaps on change.</summary>
+    /// <summary>Own avatar for the preview - profile bytes first, Lodestone portrait or logo as fallback.</summary>
     private IDalamudTextureWrap? OwnAvatar(SpheneProfileData profile)
     {
         var data = profile.ImageData.Value;
@@ -884,9 +826,7 @@ public sealed class SupporterNameplateStudioUi
             : SpheneBrandIcons.SpheneLogo());
     }
 
-    /// <summary>The owner's row backdrop as a live AnimatedImage - the async
-    /// decoder keeps GIF frames, so this is the same path the style preview
-    /// uses instead of the single-frame preset trick.</summary>
+    /// <summary>The owner's row backdrop as a live AnimatedImage - same path the style preview uses.</summary>
     private SpheneUI.Media.AnimatedImage? OwnRowImage(byte[] data)
         => SpheneUI.Media.Animated($"supporterownrow:{_apiController.UID}", data);
 
@@ -899,8 +839,6 @@ public sealed class SupporterNameplateStudioUi
 
         if (!supporter)
         {
-            // slim perk banner - one line instead of callout + button rows:
-            // lock glyph + message left, ko-fi capsule right
             FullWidth(() =>
             {
                 var scale = SpheneUI.Scale;
@@ -931,7 +869,6 @@ public sealed class SupporterNameplateStudioUi
                         min.Y + (h - ms.Y) * 0.5f),
                     SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
                         SpheneUI.Colors.TextPrimary, 0.85f)), msg);
-                // patreon capsule anchored right
                 var patreonCol = SpheneBrandIcons.GetBrandColor(SpheneBrandIcons.Brand.Patreon);
                 var bw = UnsavedChangesToast.CapsuleButtonWidth(22f * scale,
                     FontAwesomeIcon.Heart, "Patreon");
@@ -984,8 +921,6 @@ public sealed class SupporterNameplateStudioUi
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         }
 
-        // The stage renders the staged picks (card clicks) over the equipped
-        // config · nothing is written until Apply.
         var stageFx = _pendingFxId ?? cfg.SupporterNameplateFxId;
         var stageIconEnabled = _pendingIcon?.Enabled ?? cfg.SupporterIconEnabled;
         var stageIconId = _pendingIcon?.Id ?? cfg.SupporterIconId;
@@ -998,14 +933,11 @@ public sealed class SupporterNameplateStudioUi
         DrawStageSeparator();
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
 
-        // Everything above stays pinned · the catalog fills the remaining
-        // view height in its own scroll child, so the outer page never
-        // scrolls and the stage is always in view while browsing effects.
+        // The catalog fills the remaining view height in its own scroll child -
+        // the outer page never scrolls and the stage stays in view.
         var pinMax = new Vector2(pinMin.X + SpheneUI.Controls.BoundedAvailX(),
             ImGui.GetCursorScreenPos().Y);
         var wheel = ImGui.GetIO().MouseWheel;
-        // the FullWidth surfaces hang a content indent left of the cursor  · 
-        // wheel over them should scroll the catalog too
         if (MathF.Abs(wheel) > 0.001f && ImGui.IsWindowHovered()
             && ImGui.IsMouseHoveringRect(
                 pinMin - new Vector2(SpheneUI.Spacing.X12.Scaled, 0f), pinMax))
@@ -1014,15 +946,9 @@ public sealed class SupporterNameplateStudioUi
         }
         var bottomReserve = ImGui.GetStyle().ItemSpacing.Y
             + SpheneUI.Layout.ScrollAreaContentInset * SpheneUI.Scale;
-        // Bottom of the visible page · the toast anchors here, floating over
-        // the catalog's lower edge like Discord's unsaved-changes bar.
         var catalogTop = ImGui.GetCursorScreenPos().Y;
         var catalogH = SpheneUI.Layout.FillToViewBottomHeight(bottomReserve);
         var viewBottom = catalogTop + catalogH + bottomReserve;
-        // The child starts at the unindented card edge (the FullWidth cards
-        // reach that far left), so the scroll fades · clipped to the child's
-        // own rect · cover the whole scrolled span. Content re-indents by
-        // the same X12 so every FullWidth unindent lands back on the edge.
         var catalogInset = SpheneUI.Spacing.X12.Scaled;
         ImGui.SetCursorScreenPos(new Vector2(pinMin.X - catalogInset,
             ImGui.GetCursorScreenPos().Y));
@@ -1097,8 +1023,7 @@ public sealed class SupporterNameplateStudioUi
         }
     }
 
-    /// <summary>First apply as a non-supporter: stamps the one-time 24h trial
-    /// server-side, then commits the staged picks like a normal apply.</summary>
+    /// <summary>First apply as a non-supporter: stamps the one-time 24h trial server-side, then commits the staged picks.</summary>
     private void StartTrialAndApply()
     {
         _ = Task.Run(async () =>
@@ -1122,8 +1047,7 @@ public sealed class SupporterNameplateStudioUi
         });
     }
 
-    /// <summary>Gradient hairline - softly separates the pinned stage from the
-    /// scrolling catalog (accent fading out to the right).</summary>
+    /// <summary>Gradient hairline separating the pinned stage from the scrolling catalog.</summary>
     private static void DrawStageSeparator()
     {
         var scale = SpheneUI.Scale;
@@ -1139,9 +1063,10 @@ public sealed class SupporterNameplateStudioUi
             noneU32, accentU32);
     }
 
-    /// <summary>Snapshot of every config field the studio's customization
-    /// controls touch · reads fall back to the equipped config while a field
-    /// was never staged.</summary>
+    /// <summary>
+    /// Snapshot of every config field the customization controls touch -
+    /// reads fall back to the equipped config while a field was never staged.
+    /// </summary>
     private sealed class StudioDraft
     {
         public ushort ColorKey;
@@ -1180,9 +1105,7 @@ public sealed class SupporterNameplateStudioUi
         };
     }
 
-    /// <summary>Stages a customization change · snapshots the equipped config
-    /// on first use, then mutates the draft. Nothing reaches the config or
-    /// disk until <see cref="ApplyPending"/>.</summary>
+    /// <summary>Stages a customization change - snapshots the equipped config on first use; nothing reaches disk until ApplyPending.</summary>
     private void StageDraft(Action<StudioDraft> mutate)
     {
         _draft ??= StudioDraft.Snapshot(_configService.Current);
@@ -1197,8 +1120,7 @@ public sealed class SupporterNameplateStudioUi
         _draft = null;
     }
 
-    /// <summary>Commits every staged pick to the config · the single
-    /// "accept" for the click-to-preview flow on the stage.</summary>
+    /// <summary>Commits every staged pick to the config - the single "accept" for the click-to-preview flow.</summary>
     private void ApplyPending()
     {
         var cfg = _configService.Current;
@@ -1277,9 +1199,6 @@ public sealed class SupporterNameplateStudioUi
         return iconId;
     }
 
-    // ------------------------------------------------------------------
-    // Stage
-    // ------------------------------------------------------------------
 
     private void DrawStage(string? fxId, string? iconId, string? symbolOverride,
         bool previewing)
@@ -1289,16 +1208,11 @@ public sealed class SupporterNameplateStudioUi
             SpheneUI.Text.SectionHeader("Your Nameplate",
                 "Live preview · click a card below to stage a change.",
                 icon: FontAwesomeIcon.IdCard, accent: SpheneUI.Palette.LuminousGold);
-            // Full-width strip · staged changes surface in the unsaved-changes
-            // toast at the bottom of the view instead of a side control.
             DrawPreviewStrip(fxId, iconId, padY: 24f, plateIndex: 0,
                 previewing, symbolOverride);
         });
     }
 
-    // ------------------------------------------------------------------
-    // Galleries
-    // ------------------------------------------------------------------
 
     private void DrawEffectGallery(bool supporter)
     {
@@ -1376,8 +1290,7 @@ public sealed class SupporterNameplateStudioUi
         return (hovered, clicked);
     }
 
-    /// <summary>Name-only plate with the effect playing · the gallery's
-    /// miniaturized version of the stage strip.</summary>
+    /// <summary>Name-only plate with the effect playing - the gallery's miniaturized stage strip.</summary>
     private void DrawMiniPlate(ImDrawListPtr drawList, Vector2 min, Vector2 max,
         string? fxId, int plateIndex)
     {
@@ -1499,7 +1412,6 @@ public sealed class SupporterNameplateStudioUi
 
     private readonly record struct IconCell(string Key, bool Enabled, string IconId, string Label);
 
-    /// <summary>One icon tile: chrome + the icon's live frame + name.</summary>
     private (bool Hovered, bool Clicked) DrawIconCell(IconCell cell, int index,
         bool equipped, bool staged)
     {
@@ -1550,7 +1462,6 @@ public sealed class SupporterNameplateStudioUi
             }
             else
             {
-                // icon still decoding or fetch failed · quiet placeholder
                 var gw = ImGui.CalcTextSize("...").X;
                 drawList.AddText(new Vector2(cx - gw * 0.5f, iconY + (iconH - textH) * 0.5f),
                     SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted), "...");
@@ -1576,9 +1487,7 @@ public sealed class SupporterNameplateStudioUi
         return (hovered, clicked);
     }
 
-    /// <summary>Shared card chrome: tonal fill, hover lift, accent ring + check
-    /// for the equipped cell and a gold ring for the one staged on the
-    /// preview (Apply pending).</summary>
+    /// <summary>Shared card chrome: tonal fill, hover lift, accent ring + check for equipped, gold ring for staged.</summary>
     private static void DrawCellChrome(ImDrawListPtr drawList, Vector2 min, Vector2 size,
         bool equipped, bool hovered, bool staged = false)
     {
@@ -1599,8 +1508,6 @@ public sealed class SupporterNameplateStudioUi
                 : hovered
                     ? SpheneUI.ColorUtils.WithAlpha(accent, 0.45f)
                     : SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.Border, 0.4f);
-        // stroke inset by half its width - AddRect centers the line on the
-        // edge, and the outer half clips away on the child boundary
         var stroke = MathF.Max(1f, (equipped || staged ? 1.6f : 1f) * scale);
         var inset = new Vector2(stroke * 0.5f);
         drawList.AddRect(min + inset, min + size - inset,
@@ -1608,7 +1515,6 @@ public sealed class SupporterNameplateStudioUi
             ImDrawFlags.RoundCornersAll, stroke);
     }
 
-    /// <summary>The accent check disc marking the equipped cell.</summary>
     private static void DrawEquippedMark(ImDrawListPtr drawList, Vector2 min, Vector2 size, float scale)
     {
         var r = 7f * scale;
@@ -1625,9 +1531,6 @@ public sealed class SupporterNameplateStudioUi
         }
     }
 
-    // ------------------------------------------------------------------
-    // Option groups
-    // ------------------------------------------------------------------
 
     private void DrawMarkGroup(bool supporter)
     {
@@ -1638,8 +1541,7 @@ public sealed class SupporterNameplateStudioUi
                 var cfg = _configService.Current;
                 var symbolChar = cfg.SupporterSymbolChar ?? string.Empty;
 
-                // The symbol chips sit outside the supporter gate on purpose:
-                // staging a look is free for everyone, Apply stays gated.
+                // Symbol chips sit outside the supporter gate on purpose - staging is free for everyone.
                 BeginSupporterRow("Symbol");
                 for (var i = 0; i < SymbolPresets.Length; i++)
                 {
@@ -1678,18 +1580,13 @@ public sealed class SupporterNameplateStudioUi
                 using (ImRaii.Disabled(!supporter))
                 {
                     BeginSupporterRow("Colors");
-                    // Inline cluster: the swatches sit right after the label
-                    // with micro captions, so the row reads as a sentence
-                    // instead of two dots lost at the far edge.
                     DrawSupporterColorKeyPicker("studioSymbolColor",
                         _draft?.ColorKey ?? cfg.SupporterColorKey,
                         key => StageDraft(d =>
                         {
                             d.ColorKey = key;
-                            // a fill color needs its paired edge glow - default
-                            // the standard dark edge unless the user already
-                            // picked one (glow can not be disabled any more,
-                            // so this fires only for legacy/fresh states)
+                            // A fill color needs its paired edge glow -
+                            // default the standard dark edge unless the user already picked one (legacy/fresh states only).
                             var glowOn = _draft?.SymbolGlowEnabled ?? cfg.SupporterSymbolGlowEnabled;
                             if (key != 0 && !glowOn)
                             {
@@ -1728,34 +1625,25 @@ public sealed class SupporterNameplateStudioUi
         });
     }
 
-    /// <summary>A mark-symbol chip in the gallery's card chrome: glyph
-    /// centered, accent ring when equipped, gold ring when staged · the ban
-    /// glyph stands in for "no symbol".</summary>
+    /// <summary>
+    /// A mark-symbol chip in the gallery's card chrome: glyph centered, accent ring when equipped, gold ring when staged;
+    /// the ban glyph stands in for "no symbol".
+    /// </summary>
     private static (bool Hovered, bool Clicked) DrawSymbolChip(string id, string symbol,
         bool equipped, bool staged)
     {
-        // CompactUI ghost-button semantics: there is no button surface at
-        // all, ever - the glyph IS the control. The hit area hugs the glyph
-        // (its own width, standard frame height). Resting state is dimmed,
-        // hover brightens the glyph and lets it glow in accent, the equipped
-        // glyph glows persistently in accent, staged in luminous gold. The
-        // glow is the glyph redrawn in offset rings - the shine follows the
-        // silhouette, no shape beyond it.
+        // Ghost-button semantics: no button surface, the glyph IS the control -
+        // dimmed idle, accent glow on hover/equipped, gold when staged. The glow is the glyph redrawn in offset rings.
         var scale = SpheneUI.Scale;
         var fontSize = ImGui.GetFontSize();
         var glyphSize = fontSize * 1.5f;
         var isBanGlyph = symbol.Length == 0;
         var glyph = isBanGlyph ? FontAwesomeIcon.Ban.ToIconString() : symbol;
-        // FontAwesome glyphs fill the em square edge to edge while the unicode
-        // symbols carry internal padding - the same nominal size reads much
-        // bigger, so the ban glyph renders at a reduced optical size.
         var emitSize = isBanGlyph ? glyphSize * 0.74f : glyphSize;
         var scaleFactor = emitSize / MathF.Max(1f, fontSize);
         float glyphW;
         if (isBanGlyph)
         {
-            // the ban glyph lives in the icon font - measure it there, the
-            // default font neither has the glyph nor its width
             using (SpheneUI.IconFont.Push())
             {
                 glyphW = ImGui.CalcTextSize(glyph).X * scaleFactor;
@@ -1796,8 +1684,6 @@ public sealed class SupporterNameplateStudioUi
 
         void Emit()
         {
-            // glow: equipped/staged shine persistently, hover lights the
-            // glyph up the way CompactUI ghost buttons do
             var intensity = glowing ? 1f : hovered ? 0.55f : 0f;
             if (intensity > 0.01f)
             {
@@ -1914,19 +1800,10 @@ public sealed class SupporterNameplateStudioUi
         });
     }
 
-    // ------------------------------------------------------------------
-    // Preview strip (ported from SettingsUi, extended with the live effect)
-    // ------------------------------------------------------------------
 
     /// <summary>
-    /// Mock nameplate strip: renders the configured mark, label, icon and
-    /// colors around the player's real name · and the picked effect animating
-    /// behind/in front of the letters via draw-list channels.
-    /// <paramref name="previewing"/> stamps a badge inside the strip instead
-    /// of pushing a hint line below it, so staged previews never shift layout.
-    /// <paramref name="symbolOverride"/> swaps the mark glyph for a staged
-    /// pick; <paramref name="width"/> shrinks the strip to leave room for an
-    /// action column. Returns the strip's rendered size.
+    /// Mock nameplate strip: configured mark/label/icon/colors around the real name plus the picked effect;
+    /// previewing stamps a badge, symbolOverride swaps the glyph.
     /// </summary>
     private Vector2 DrawPreviewStrip(string? fxId, string? iconId, float padY,
         int plateIndex, bool previewing = false, string? symbolOverride = null,
@@ -1997,8 +1874,7 @@ public sealed class SupporterNameplateStudioUi
                 _draft?.IconLabelEdgeColor ?? cfg.SupporterIconLabelEdgeColor)
             : null;
 
-        // The game's small name icon (job icon) leads the line · its texture
-        // resolves async, so the slot reserves space before the wrap exists.
+        // The game's small name icon leads the line - the texture resolves async, so the slot reserves space early.
         var jobIconId = plate?.NameIconId ?? -1;
         var jobIconWrap = jobIconId > 0
             ? SpheneUI.Media.GameIcon((uint)jobIconId) : null;
@@ -2006,8 +1882,6 @@ public sealed class SupporterNameplateStudioUi
         var textH = ImGui.GetTextLineHeight();
         var spaceW = ImGui.CalcTextSize(" ").X;
         var markGap = 8f * scale;
-        // mirrors the in-game pass: the size slider scales every icon, the
-        // edge-to-edge default icon draws smaller so it matches the rest
         var iconHeight = textH * 1.15f
             * Math.Clamp(cfg.SupporterIconSizePercent, 25, 400) / 100f;
         var iconSize = icon != null ? icon.AspectSize(iconHeight)
@@ -2112,8 +1986,6 @@ public sealed class SupporterNameplateStudioUi
 
         var fx = NameplateFx.ById(fxId);
         var contentX = stripMin.X + MathF.Max(8f * scale, (stripW - totalW) * 0.5f);
-        // The game's name line = injected mark + name + FC tag · icons are
-        // overlay slots outside it, so the fx band spans the text run only.
         var textLineX0 = contentX + jobIconSize + jobIconGap;
         var textLineX1 = textLineX0 + leftW + (leftW > 0f ? markGap : 0f) + nameW
             + (rightW > 0f ? markGap : 0f) + rightW
@@ -2126,8 +1998,6 @@ public sealed class SupporterNameplateStudioUi
                 titleCx + titleW * 0.5f,
                 (titleAbove ? stripMin.Y + pad : stripMin.Y + pad + textH + lineGap) + textH)
             : Vector4.Zero;
-        // Ink coverage mirrors the real plate's union: the text block across
-        // both bands · overlay icons stay out of it like in game.
         var inkRect = new Vector4(
             MathF.Min(textLineX0, titleShown ? titleBand.X : float.MaxValue),
             titleShown && titleAbove ? titleBand.Y : nameBand.Y,
@@ -2208,8 +2078,7 @@ public sealed class SupporterNameplateStudioUi
 
             if (fx != null)
             {
-                // Particles may stray past the strip · give them breathing room
-                // but keep them off the card's padding and borders.
+                // Particles may stray past the strip - give them room but keep them off the card's padding.
                 var fxMargin = 12f * scale;
                 drawList.PushClipRect(stripMin - new Vector2(fxMargin), stripMax + new Vector2(fxMargin), true);
                 try
@@ -2249,9 +2118,6 @@ public sealed class SupporterNameplateStudioUi
         return new Vector2(stripW, stripH);
     }
 
-    // ------------------------------------------------------------------
-    // Moved from SettingsUi · rows and pickers
-    // ------------------------------------------------------------------
 
     private static void BeginSupporterRow(string label, bool indented = false)
     {
@@ -2310,10 +2176,9 @@ public sealed class SupporterNameplateStudioUi
             SpheneUI.Controls.DockToRightEdge(swatchSize);
         }
 
-        // Glow is never "none": a foreground color without its paired edge
-        // glow breaks when the game recolors names contextually. Legacy
-        // configs with the glow disabled display and apply the standard
-        // dark edge (key 1) until the user picks another.
+        // Glow is never "none" -
+        // a foreground without its paired edge breaks on contextual recolors. Legacy configs display/apply the standard dark edge
+        // until the user picks another.
         var effectiveKey = enabled && colorKey != 0 ? colorKey : (ushort)1;
         var clicked = SpheneUI.Controls.FrameSwatch(popupId + "_btn", ResolveUiGlowColor(effectiveKey));
         if (clicked)
@@ -2455,10 +2320,10 @@ public sealed class SupporterNameplateStudioUi
         => new(((c >> 24) & 0xFF) / 255f, ((c >> 16) & 0xFF) / 255f,
             ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f);
 
-    /// <summary>Development-workbench override tables for game-data-backed color
-    /// resolution. Production never populates them - the workbench seeds resolved
-    /// RGBA values transported from the live client because the game UIColor
-    /// sheets backing UIForeground/UIGlow payloads do not exist there.</summary>
+    /// <summary>
+    /// Development-workbench override tables for game-data-backed color resolution -
+    /// the workbench seeds resolved RGBA values because the game UIColor sheets do not exist there.
+    /// </summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, uint> DevUiForegroundColorOverrides = new();
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, uint> DevUiGlowColorOverrides = new();
 

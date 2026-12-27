@@ -14,12 +14,8 @@ using Sphene.UI.Design;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Private-chat GIF picker: a themed flyout with search, trending results,
-/// incremental loading, favorites and a full-size detail preview before
-/// sending. All provider access goes through <see cref="IGifProvider"/>
-/// (consent, allowlist, bounds, attribution) so the picker stays
-/// provider-agnostic. Selecting a GIF reports the provider item to the
-/// host - sending stays the chat transport's job.
+/// Private-chat GIF picker flyout - search, trending, incremental loading, favorites, detail preview;
+/// provider access via IGifProvider. Selecting reports to the host; sending stays transport's job.
 /// </summary>
 public sealed class GifPicker : IDisposable
 {
@@ -36,8 +32,8 @@ public sealed class GifPicker : IDisposable
     private readonly IGifProvider _provider;
     private readonly SpheneConfigService _config;
     private readonly bool _stickers;
-    // _items/_itemIds are swapped atomically, never mutated in place - the
-    // result handler runs on a pool thread while Draw iterates the list.
+    // _items/_itemIds are swapped atomically, never mutated in place -
+    // the result handler runs on a pool thread while Draw iterates.
     private List<GifItem> _items = new();
     private HashSet<string> _itemIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _previewRequested = new(StringComparer.Ordinal);
@@ -75,9 +71,7 @@ public sealed class GifPicker : IDisposable
         _stickers = stickers;
     }
 
-    /// <summary>Icon trigger for the chat composer - same control language
-    /// as the emoji button. <paramref name="ghost"/> renders the
-    /// borderless in-field style.</summary>
+    /// <summary>Icon trigger for the chat composer - same control language as the emoji button; ghost renders the borderless in-field style.</summary>
     public void TriggerButton(string flyoutId, Action<GifItem> onPick, bool enabled = true,
         bool ghost = false)
     {
@@ -120,10 +114,9 @@ public sealed class GifPicker : IDisposable
         else if (open && !_wasOpen)
         {
             _favItemsDirty = true;
-            // fresh open starts at the top - the grid child keeps its
-            // scroll across close/open by ImGui window state, so pin it
-            // for the first frames. The detail->back restore below is a
-            // different mechanism and stays unaffected.
+            // Fresh open starts at the top -
+            // the grid child keeps its scroll across close/open, so pin it for the first frames. The detail->back restore is a
+            // different mechanism.
             _scrollTopFrames = 3;
         }
         _wasOpen = open;
@@ -245,8 +238,7 @@ public sealed class GifPicker : IDisposable
             _stickers ? "No stickers found." : "No GIFs found.");
     }
 
-    /// <summary>Shared square-cell grid for browse results and favorites.
-    /// Scroll-windowed: only visible rows submit cells.</summary>
+    /// <summary>Shared square-cell grid for browse results and favorites - scroll-windowed: only visible rows submit cells.</summary>
     private void DrawItemGrid(float panelW, float gridH, List<GifItem> items,
         string scrollId, string emptyText)
     {
@@ -255,11 +247,9 @@ public sealed class GifPicker : IDisposable
         {
             return;
         }
-        // Re-apply the scroll position the user left at before a detail
-        // preview - the child skips frames in detail mode, and ImGui can
-        // lose its scroll state while it is away. ScrollMax only becomes
-        // reliable once content has laid out again, so retry briefly.
-        // A fresh flyout open pins to the top instead.
+        // Re-apply the scroll position the user left at before a detail preview -
+        // the child skips frames in detail mode and ImGui can lose its scroll state. Retry briefly until ScrollMax is reliable.
+        // A fresh open pins to the top instead.
         if (_scrollTopFrames > 0)
         {
             ImGui.SetScrollY(0f);
@@ -285,22 +275,16 @@ public sealed class GifPicker : IDisposable
         else
         {
             var scale = SpheneUI.Scale;
-            // Discord-style 2-up rows: a row's cells share one height and
-            // split the width by aspect ratio, so every media shows whole
-            // instead of cropped to a square. Spacing: gap between medias,
-            // half that as the grid's outer edge.
             var gap = 8f * scale;
             var edge = gap * 0.5f;
             const int cols = 2;
-            // only a max clamp: it leaves the row underfilled (cells stay
-            // whole), while a min clamp could overflow the right edge
+            // Only a max clamp - it leaves the row underfilled.A min clamp could overflow the right edge.
             var maxRowH = 240f * scale;
             var x0 = ImGui.GetCursorPosX();
             var availW = ImGui.GetContentRegionAvail().X;
             var rowW = availW - edge * 2f;
             var baseY = ImGui.GetCursorPosY();
             var rows = (items.Count + cols - 1) / cols;
-            // variable row heights need a prefix pass for the scroll window
             var rowTop = new List<float>(rows + 1);
             var rowH = new List<float>(rows);
             var acc = 0f;
@@ -345,13 +329,8 @@ public sealed class GifPicker : IDisposable
                     DrawPreviewCell(item, rowH[r] * Aspect(item), rowH[r], scrollId);
                 }
             }
-            // land the cursor on the content bottom exactly - SetCursorPosY
-            // extends CursorMaxPos, so the child's scroll range stays
-            // truthful without reserving dummies for skipped rows
             ImGui.SetCursorPosY(baseY + edge + rowTop[rows]);
             ImGui.Dummy(new Vector2(1f, edge));
-            // incremental page loading - browse tab only, right-docked
-            // on the grid's right edge.
             if (_tab == TabBrowse && _hasMore && !_loading)
             {
                 var btnW = SpheneUI.Controls.SmallButtonWidth("Load more");
@@ -372,8 +351,6 @@ public sealed class GifPicker : IDisposable
         ImGui.InvisibleButton("##gif" + item.Id, new Vector2(w, h));
         var hovered = ImGui.IsItemHovered();
         var dl = ImGui.GetWindowDrawList();
-        // the media fills the cell - breathing room comes from the grid's
-        // gap/edge spacing; hover feedback hugs the media rect.
         var mediaMin = pos;
         var mediaMax = pos + new Vector2(w, h);
         if (hovered)
@@ -416,11 +393,10 @@ public sealed class GifPicker : IDisposable
         }
     }
 
-    /// <summary>Favorite star glyph in the cell's top-right corner - icon
-    /// only, no plate (per owner feedback), just a 1px drop shadow so it
-    /// survives bright frames. Hit-testing is manual (no extra ImGui item)
-    /// so the grid's SameLine flow is untouched; a hit suppresses the
-    /// cell's preview-open click.</summary>
+    /// <summary>
+    /// Favorite star glyph in the cell's top-right - icon only with a 1px drop shadow;
+    /// manual hit-testing so the SameLine flow is untouched and a hit suppresses the cell's preview-open click.
+    /// </summary>
     private bool DrawCellStar(GifItem item, Vector2 pos, Vector2 size,
         bool cellHovered, ImDrawListPtr dl)
     {
@@ -463,11 +439,6 @@ public sealed class GifPicker : IDisposable
             ? Math.Clamp((float)item.Width / item.Height, 0.3f, 3f)
             : 1f;
 
-    /// <summary>Detail view: the media preview with title, favorite toggle
-    /// and the Send action. The flyout is AlwaysAutoResize, so the body is
-    /// held at the browse body's exact height - the window rect stays
-    /// pinned across the grid&lt;-&gt;detail swap and its border never
-    /// overhangs for a frame.</summary>
     private void DrawDetail(GifItem item, float panelW)
     {
         var scale = SpheneUI.Scale;
@@ -475,7 +446,6 @@ public sealed class GifPicker : IDisposable
         var x2 = SpheneUI.Spacing.X2.Scaled;
         var x4 = SpheneUI.Spacing.X4.Scaled;
         var lineH = ImGui.GetTextLineHeight();
-        // browse body = search row + tabs row + grid + attribution row:
         var bodyH = frameH * 2f + x2 * 3f + GridHeightLogical * scale + lineH;
         if (SpheneUI.Icons.TextButton(FontAwesomeIcon.ArrowLeft, "Back"))
         {
@@ -488,8 +458,7 @@ public sealed class GifPicker : IDisposable
         EnsurePreview(item);
         var dl = ImGui.GetWindowDrawList();
         // Hold the cell preview until the full-media anim has decoded -
-        // the media bytes arriving mid-frame used to blank the preview
-        // for the whole decode pass (~seconds on big files).
+        // media bytes arriving mid-frame used to blank the preview for the whole decode pass.
         var media = MediaBytes(item.Id);
         var anim = media != null
             ? SpheneUI.Media.Animated(DetailKey(item.Id), media)
@@ -500,8 +469,7 @@ public sealed class GifPicker : IDisposable
         }
         var availW = MathF.Min(panelW, ImGui.GetContentRegionAvail().X);
         var titleBlock = string.IsNullOrEmpty(item.Title) ? 0f : lineH + x2;
-        // the media viewport consumes whatever the chrome leaves over, so
-        // the stacked content ends exactly at bodyH
+        // The media viewport consumes whatever the chrome leaves over so content ends exactly at bodyH.
         var mediaH = bodyH - (frameH + x4 + x2 + titleBlock + frameH + x2 + lineH);
         var size = Helpers.Emoji.GifFit.Fit(item.Width, item.Height, availW, scale);
         if (size.Y > mediaH)
@@ -572,8 +540,6 @@ public sealed class GifPicker : IDisposable
         return n <= 1 ? text : text[..n].TrimEnd() + "...";
     }
 
-    // keys live in the global Media cache - the catalog prefix keeps a
-    // gif id and a sticker id from aliasing the same cached anim
     private string PreviewKey(string id) => (_stickers ? "stkprev:" : "gifprev:") + id;
     private string DetailKey(string id) => (_stickers ? "stkd:" : "gifd:") + id;
 
@@ -592,8 +558,7 @@ public sealed class GifPicker : IDisposable
         _config.Save();
     }
 
-    /// <summary>Materializes the favorites tab's items from config, filtered
-    /// to the active provider. Rebuilt only on toggle/open.</summary>
+    /// <summary>Materializes the favorites tab's items from config, filtered to the active provider - rebuilt only on toggle/open.</summary>
     private void RefreshFavorites()
     {
         if (!_favItemsDirty)
@@ -614,8 +579,7 @@ public sealed class GifPicker : IDisposable
         }
     }
 
-    /// <summary>Full-media fetch for the detail preview - same rendition the
-    /// chat bubble will render, so the preview is WYSIWYG.</summary>
+    /// <summary>Full-media fetch for the detail preview - the same rendition the chat bubble renders, so the preview is WYSIWYG.</summary>
     private void EnsureMedia(GifItem item)
     {
         lock (_previewBytesLock)
@@ -719,9 +683,8 @@ public sealed class GifPicker : IDisposable
                     : (_stickers
                         ? await _provider.SearchStickersAsync(query, page, ct).ConfigureAwait(false)
                         : await _provider.SearchAsync(query, page, ct).ConfigureAwait(false));
-                // latest-wins: a cancelled or superseded request must never
-                // touch _items - an out-of-order clear is what used to dump
-                // loaded pages back to the first trending page.
+                // Latest-wins: a cancelled/superseded request must never touch _items -
+                // an out-of-order clear used to dump loaded pages back to trending.
                 if (ct.IsCancellationRequested
                     || seq != Volatile.Read(ref _searchSeq))
                 {
@@ -778,7 +741,7 @@ public sealed class GifPicker : IDisposable
         }
         catch (ObjectDisposedException)
         {
-            // CTS raced with Dispose - nothing left to cancel
+            // CTS raced with Dispose - nothing left to cancel.
         }
         _searchCts = null;
         _loading = false;

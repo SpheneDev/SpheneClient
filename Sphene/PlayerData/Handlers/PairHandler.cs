@@ -59,9 +59,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private bool _lastScdLoadResolvedToMod;
     private bool _lastScdLoadWasPlayerAttributed;
     private readonly List<global::Sphene.Services.MinionSync.MinionScdLoadObservation> _recentScdLoads = new();
-    // entries are distinct per (game path, object) since object identity decides whether a row is
-    // valid convergence evidence - the shared vfx sound bank alone can occupy several rows when
-    // multiple objects play effects, so the cap must leave room for the minion-attributed rows.
+    // Entries are distinct per (game path, object) - the shared vfx sound bank can occupy several rows,
+    // so the cap must leave room for minion-attributed rows.
     private const int MaxTrackedScdLoadEntries = 12;
     private readonly System.Threading.Lock _recentScdLoadsLock = new();
     private readonly Dictionary<string, CharacterData> _minionDataByObservedName = new(StringComparer.Ordinal);
@@ -180,8 +179,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         => !Pair.IsDirectlyPaired || Pair.IsOneSidedPair;
 
     private bool ShouldLogMinionReapplyDebug(string key)
-        // Per-key throttling: the reapply loop alternates between keys (waiting/skip), which
-        // a single-memory throttle would re-arm on every iteration (observed: ~10 log pairs/sec).
+        // Per-key throttling - the reapply loop alternates keys, a single-memory throttle re-arms every iteration.
         => ShouldLogMinionThrottled("reapply-debug:" + key, TimeSpan.FromSeconds(5));
 
     private void PublishMinionDebug(string message, string? details = null)
@@ -240,7 +238,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _configService = configService;
         _pairCharacterCacheConfigService = pairCharacterCacheConfigService;
         _localVisibilityGateActive = visibilityGateService.IsGateActive;
-        // Initialize Penumbra collection asynchronously to avoid blocking constructor
+        // Initialize Penumbra collection asynchronously to avoid blocking the constructor.
         _ = Task.Run(async () => 
         {
             try
@@ -272,7 +270,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         Mediator.Subscribe<ZoneSwitchEndMessage>(this, (_) =>
         {
             _localVisibilityGateActive = false;
-            // Ensure we will re-report proximity when encountering the player after zoning
             _proximityReporter.OnZoneSwitchEnd(DateTime.UtcNow);
             _forceHonorificReapply = true;
         });
@@ -404,14 +401,12 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     {
         Logger.LogDebug("Resetting Sphene data to vanilla for {user}", Pair.UserData.AliasOrUID);
 
-        // Clear honorific title
         if (_ipcManager.Honorific.APIAvailable && PlayerCharacter != nint.Zero)
         {
             Logger.LogDebug("Clearing Honorific title for {user}", Pair.UserData.AliasOrUID);
             ObserveCleanupTaskErrors(_ipcManager.Honorific.ClearTitleAsync(PlayerCharacter), "honorific-clear");
         }
 
-        // Clear BypassEmote state
         if (_ipcManager.BypassEmote.APIAvailable && PlayerCharacter != nint.Zero)
         {
             Logger.LogDebug("Clearing BypassEmote state for {user}", Pair.UserData.AliasOrUID);
@@ -501,9 +496,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private async Task RedrawObjectsAfterCollectionRemovalAsync(Guid applicationId)
     {
-        // Penumbra redirects only resolve at load/redraw time: deleting the collections alone leaves
-        // the already-loaded modded resources active. The objects must be redrawn after removal or
-        // they stay visually modded even though nothing is assigned anymore.
+        // Penumbra redirects only resolve at load/redraw time -
+        // deleting collections alone leaves loaded mods active. The objects must be redrawn.
         if (!_ipcManager.Penumbra.APIAvailable || _dalamudUtil.IsZoning || _dalamudUtil.IsInCutscene)
             return;
 
@@ -777,18 +771,14 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             var startApply = DateTime.UtcNow;
             
-            // Check if we already applied this data
-            // We compare the FULL data string (including timestamp) to distinguish repeated emotes from duplicate packets
             if (string.Equals(data, _lastAppliedBypassEmoteData, StringComparison.Ordinal) && _charaHandler.Address == _lastAppliedBypassEmoteAddress)
             {
-                // If it has a timestamp, it's a unique event ID, so strict equality means it's a duplicate packet -> Skip
                 if (hasTimestamp)
                 {
                     Logger.LogDebug("Skipping BypassEmote fast path application (already applied unique event): {data}", data);
                     return;
                 }
                 
-                // If no timestamp, we use a timeout to allow re-application after 2 seconds
                 if ((DateTime.UtcNow - _lastAppliedBypassEmoteTime).TotalSeconds < 2.0)
                 {
                     Logger.LogDebug("Skipping BypassEmote fast path application (duplicate within cooldown): {data}", data);
@@ -825,11 +815,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     internal void ApplyCharacterData(Guid applicationBase, CharacterData characterData, bool forceApplyCustomization = false, bool forceRedrawIfDisabled = false, bool forceRedrawApplication = false, MinionReceiptContext? receiptContextOverride = null)
     {
-        // Capture the observed minion/mount type at the earliest receiver-side point. The
-        // application pipeline can outlast the object type it applies to, so attributing
-        // data at completion time misfiles type-specific data whenever the type changes
-        // mid-application. Coalesced pushes re-capture per push so the newest data pairs
-        // with the type observed when that data arrived.
         var receiptContext = receiptContextOverride ?? new MinionReceiptContext(_lastObservedMinionName, DateTime.UtcNow);
         _redrawOnNextApplication |= forceRedrawApplication;
 
@@ -910,7 +895,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             forceApplyCustomization = true;
         }
         
-        // Log when we're applying despite same hash (due to forced application)
+        // Log when applying despite same hash (forced application).
         if (hashesAreEqual && forceApplyCustomization)
         {
             Logger.LogDebug("[BASE-{appbase}] Applying despite same hash due to forced customization", applicationBase);
@@ -995,8 +980,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             _charaHandler = null;
             _lastAppliedBypassEmoteAddress = nint.Zero;
 
-            // Wait for any pending character data application tasks to complete or timeout
-            // before proceeding with IPC cleanup to avoid race conditions
+            // Wait for pending application tasks before IPC cleanup to avoid races.
             try
             {
                 _applicationTask?.Wait(TimeSpan.FromSeconds(2));
@@ -1022,11 +1006,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             RestoreVanillaState();
 
-            // The handler owns its temporary Penumbra collections - removal must not depend on the
-            // player object still being spawned or on zoning state, otherwise orphaned collections
-            // accumulate in Penumbra until the plugin unloads. Disposal waits for completion so the
-            // post-removal redraw actually runs before the plugin teardown proceeds - except on the
-            // framework thread itself, where waiting would deadlock the marshalled IPC calls.
+            // Removal must not depend on spawn/zoning state or orphaned collections accumulate. Disposal waits for completion so the post-removal redraw runs -
+            // except on the framework thread, where waiting would deadlock.
             RemoveOwnedTemporaryCollections("dispose", waitForCompletion: !_dalamudUtil.IsOnFrameworkThread);
         }
         catch (Exception ex)
@@ -1049,7 +1030,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         if (_dalamudUtil is not { IsZoning: false, IsInCutscene: false }) return;
 
-        // Restore vanilla state synchronously with short timeouts to complete before players despawn
+        // Restore vanilla state synchronously with short timeouts before players despawn.
         Logger.LogDebug("Starting vanilla state restoration for {name}", name);
         nint address = _dalamudUtil.GetPlayerCharacterFromCachedTableByIdent(Pair.Ident);
         if (address == nint.Zero)
@@ -1076,9 +1057,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             Logger.LogDebug(ex, "Failed to restore Glamourer for {name}", name);
         }
 
-        // Restore Minion/Mount Glamourer (synchronous with short timeout) - the minion object keeps
-        // whatever customization was applied to it unless it is explicitly reverted, and it does not
-        // despawn just because the pair went offline or the connection dropped.
+        // The minion object keeps applied customization until explicitly reverted - it does not despawn with the pair.
         try
         {
             using GameObjectHandler minionHandler = _gameObjectHandlerFactory.Create(ObjectKind.MinionOrMount, () => _dalamudUtil.GetMinionOrMountPtr(address), isWatched: false).GetAwaiter().GetResult();
@@ -1144,7 +1123,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             Logger.LogDebug(ex, "Failed to restore Moodles for {name}", name);
         }
 
-        // Restore Pet Nicknames (synchronous with short timeout)
         try
         {
             _ipcManager.PetNames.ClearPlayerData(address).GetAwaiter().GetResult();
@@ -1166,8 +1144,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             Logger.LogDebug(ex, "Failed to restore BypassEmote for {name}", name);
         }
 
-        // Note: Redraw removed - doesn't work during disposal as players are despawning
-        // Penumbra collections are cleaned up by IpcCallerPenumbra.Dispose instead
+        // Redraw does not work during disposal (players despawn) - IpcCallerPenumbra.Dispose cleans up the collections.
 
         Logger.LogDebug("Completed vanilla state restoration for {name}", name);
     }
@@ -1206,9 +1183,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             if (changes.Key == ObjectKind.MinionOrMount)
             {
-                // Never apply data that is wire-attributed to a different minion/mount type than the
-                // one currently spawned. Unresolvable live identity does not block application -
-                // the spawn reapply chain converges once the type can be read.
+                // Never apply data wire-attributed to a different minion/mount type. Unresolvable live identity does not block -
+                // the reapply chain converges once the type reads.
                 var dataTypeKey = GetTypeKeyForData(charaData);
                 if (dataTypeKey != null)
                 {
@@ -1247,11 +1223,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             }
             token.ThrowIfCancellationRequested();
 
-            // Minion/mount file replacements must be written to the isolated collection
-            // whenever updated data arrives - including for an already spawned object. The
-            // spawn reapply chain only covers new object addresses, and the sender's file
-            // detection fills in lazily after the first summon, so without this the minion
-            // keeps the initial incomplete file set until it is manually re-summoned.
+            // Minion/mount replacements must be written whenever updated data arrives, even for a spawned object -
+            // the spawn reapply chain only covers new addresses, otherwise the minion keeps the initial file set.
             var skipForcedRedraw = false;
             var filesApplied = false;
             if (changes.Key == ObjectKind.MinionOrMount
@@ -1271,15 +1244,13 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 && charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var pipelineMinionReplacements)
                 && pipelineMinionReplacements.Count > 0)
             {
-                // glamourer runs later in the same change loop. when it recreates the object, an
-                // explicit activation redraw in this pre-pass would be a second recreation for the
-                // same outcome - defer it and decide from the draw-object delta after the apply.
+                // Glamourer runs later in the same loop. An explicit pre-pass redraw would recreate twice -
+                // defer and decide from the draw-object delta.
                 _deferMinionRedrawForGlamourer = changes.Value.Contains(PlayerChanges.Glamourer);
                 _pendingDeferredMinionRedrawAddress = nint.Zero;
                 filesApplied = await TryApplyMinionFileReplacementsAsync(handler.Address, charaData, token).ConfigureAwait(false);
-                // The temp mod application already redraws exactly when the written content
-                // changed or validation fails - a second forced redraw in the same pass
-                // would only add flicker.
+                // The temp mod application already redraws when content changed or validation fails -
+                // a second forced redraw only flickers.
                 skipForcedRedraw = filesApplied;
                 if (filesApplied && ShouldLogMinionReapplyDebug("minion-files:pipeline-applied"))
                 {
@@ -1366,8 +1337,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                         break;
 
                     case PlayerChanges.BypassEmote:
-                        // BypassEmote is ONLY applied via fast-path (BypassEmoteUpdateMessage)
-                        // Never apply from stored character data to prevent re-execution on reload
+                        // BypassEmote applies ONLY via fast-path - never from stored data, to prevent re-execution on reload.
                         Logger.LogDebug("Skipping BypassEmote slow-path apply - only fast-path is allowed");
                         break;
 
@@ -1411,9 +1381,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             if (changes.Key == ObjectKind.MinionOrMount)
             {
-                // The visible state matches the data when the file replacements are either absent,
-                // were (re)written this pass, or did not change in this push - unchanged files keep
-                // the previously written temp mods, which are keyed by game path and content.
+                // Visible state matches when replacements are absent, (re)written this pass, or unchanged -
+                // unchanged files keep the previously written temp mods.
                 var hasMinionFiles = charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var appliedReplacements)
                     && appliedReplacements.Count > 0;
                 var filesStateConsistent = !hasMinionFiles
@@ -1563,10 +1532,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
     }
 
-    // sound loads are not reliably attributed to the minion object on the sender side -
-    // depending on load context the same scd can arrive inside the player file replacements.
-    // on the receiver the game resolves those loads in the pair minion's context though,
-    // so the redirect is needed in the minion collection regardless of which object kind carried it.
     private static bool ShouldIncludeInMinionOverrides(string normalizedGamePath, HashSet<string> minionGamePaths, HashSet<string> playerGamePaths)
     {
         if (minionGamePaths.Contains(normalizedGamePath)) return true;
@@ -1848,9 +1813,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         if (!HasMinionData(data))
         {
-            // mod-free wire truth must evict any stale modded snapshot from the persistent
-            // cache: it would re-seed the type cache with removed mods after every restart
-            // or zoning and reapply content the sender no longer carries.
+            // A mod-free wire truth must evict stale modded snapshots from the persistent cache -
+            // it would re-seed removed mods after every restart.
             RemovePersistentMinionData(minionName);
             return;
         }
@@ -2014,10 +1978,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        // The type cache must track the current truth in both directions: a mod-free snapshot
-        // is meaningful state ("this companion type is currently unmodded") and has to overwrite
-        // a previously modded entry. Gating on HasMinionData here stranded the stale modded
-        // snapshot forever, so the next summon reapplied mods the sender had already removed.
+        // A mod-free snapshot is meaningful state and must overwrite a previously modded entry -
+        // gating on HasMinionData stranded the stale snapshot forever.
         _minionDataByTypeKey[typeKey] = CreateMinionOnlyPersistentSnapshot(data);
         PersistObservedMinionData(typeKey, data);
         if (ShouldLogMinionReapplyDebug("minion-reapply-data:typed-remember-" + reason))
@@ -2029,8 +1991,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Immutable debug snapshot of the minion/mount correlation state for the diagnostics UI.
-    /// Derives the status classification once here so the UI never re-implements correlation logic.
+    /// Immutable debug snapshot of the minion/mount correlation state;
+    /// status classification derived here so the UI never re-implements it.
     /// </summary>
     internal global::Sphene.Services.MinionSync.MinionMountPairDebugInfo GetMinionMountDebugSnapshot()
     {
@@ -2219,10 +2181,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private CharacterData? GetMinionReapplyData(string minionName)
     {
-        // Type-exact resolution takes precedence: wire-attributed data is self-describing and
-        // never requires observation or hash guessing. A wrong-type application is worse than
-        // a temporary vanilla appearance, so when the newest data is proven to belong to a
-        // different type the lookup waits for the matching push instead of falling back.
+        // Type-exact resolution takes precedence -
+        // wire-attributed data is self-describing.A wrong-type application is worse than temporary vanilla, so the lookup waits
+        // for the matching push.
         var typeKey = _lastObservedMinionTypeKey;
         if (typeKey != null)
         {
@@ -2286,9 +2247,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             if (_minionTypeDataWait.TryMarkWaitTimedOut(DateTime.UtcNow, currentContentHash))
             {
-                // The awaiting state intentionally survives the timeout: the fallback below is
-                // only a transient best-effort application. Its content is still unproven for
-                // the new type and must never be stored as type-specific data.
+                // The awaiting state survives the timeout -
+                // the fallback is transient best-effort and must never be stored as type-specific data.
                 Logger.LogWarning("{tag} No type-matching minion data for {user}: name={name} currentHash={hash}; using unproven fallback data (appearance may be vanilla or wrong type)",
                     SyncProgressTag, Pair.UserData.AliasOrUID, minionName, _cachedData?.DataHash?.Value ?? "none");
                 PublishMinionDebug("Type-matching minion data wait timed out", $"name={minionName} currentHash={_cachedData?.DataHash?.Value ?? "none"}");
@@ -2320,13 +2280,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         return null;
     }
 
-    // Companion model resources stream in late on the sender - observed in live logs: vfx enter
-    // the build seconds before mdl/mtrl/tex do (visibility-dependent loading). the first
-    // application for an object can therefore run on data that still lacks the resident set, and
-    // resident resources never re-request while the object lives, so without a follow-up write
-    // pass the object keeps the vanilla model forever. the written collection state grows
-    // monotonically, so this gate closes for good once the follow-up pass landed - flapping
-    // lazy content never reopens it.
+    // Companion resources stream in late on the sender (vfx before mdl/mtrl/tex). The first application can lack the resident set which never re-requests, so without a follow-up write the object stays vanilla.
+    // The written state grows monotonically - the gate closes for good once landed.
     private bool HasUnappliedResidentMinionPaths(string minionName)
     {
         var data = GetMinionReapplyData(minionName);
@@ -2346,10 +2301,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             }
         }
 
-        // the override registry is the accumulated write input across receipts and types - a
-        // resident path sitting there unwritten is the same convergence gap even when the
-        // current receipt snapshot does not carry it (sender-side content can fluctuate while
-        // companion resources stream in and out).
+        // The registry is the accumulated write input -
+        // a resident path sitting unwritten is the same convergence gap even when the current receipt lacks it.
         foreach (var registered in _lastKnownMinionFileOverrides.Keys)
         {
             if (IsLazyLoadLeafType(registered)) continue;
@@ -2429,7 +2382,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     Uid: Pair.UserData.UID,
                     Details: ex.ToString()));
                 
-                // Publish failure message to notify other components
                 Mediator.Publish(new CharacterDataApplicationCompletedMessage(PlayerName ?? string.Empty, Pair.UserData.UID, applicationBase, false, charaData.DataHash?.Value,
                     Sphene.API.Dto.User.AcknowledgmentErrorCode.ApplyFailed, ex.Message));
             }
@@ -2585,7 +2537,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                && !downloadToken.IsCancellationRequested
                && !appToken.IsCancellationRequested)
         {
-            // block until current application is done
             Logger.LogDebug("[BASE-{appBase}] Waiting for current data application (Id: {id}) for player ({handler}) to finish", applicationBase, _applicationId, PlayerName);
             Logger.LogDebug("{tag} Apply waiting: user={user} hash={hash} appId={appId}",
                 SyncProgressTag, Pair.UserData.AliasOrUID, charaData.DataHash?.Value ?? "null", _applicationId);
@@ -2599,11 +2550,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        // The registry must follow the wire state in both directions: additions AND removals.
-        // Previously the refresh was gated on non-empty replacements, so a mod removal never
-        // cleared the registry and the merge below resurrected the stale redirects into every
-        // later write - the receiver kept the removed mod forever. An empty replacement list
-        // is meaningful wire truth: the companion is currently unmodded.
+        // The registry must follow the wire in both directions -
+        // gating on non-empty replacements resurrected removed mods. An empty list means "currently unmodded".
         if (updateModdedPaths && charaData.FileReplacements.TryGetValue(ObjectKind.MinionOrMount, out var minionRepls))
         {
             var minionHash = ComputeMinionDataHash(minionRepls);
@@ -2625,11 +2573,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 var removedResidentKeys = 0;
                 foreach (var key in previousKeys)
                 {
-                    // runtime-resolved leaf types (scd/avfx/atex) converge through their natural
-                    // retrigger once the redirect is gone - reconstructing the object for them
-                    // only restarts sounds and flickers companions. resident resources (mdl/tex/
-                    // material) never re-request while the object lives, so their removal keeps
-                    // the modded content visible until one reconstruction.
+                    // Runtime-resolved leaf types converge through their natural retrigger -
+                    // recreation only restarts them. Resident resources never re-request, so their removal needs one reconstruction.
                     if (!IsRuntimeResolvedLeafType(key))
                     {
                         removedResidentKeys++;
@@ -2637,9 +2582,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 }
                 if (removedResidentKeys > 0)
                 {
-                    // at least one previously active resident override vanished from the wire state:
-                    // the rewrite drops the redirect, but already-loaded resources keep the
-                    // modded content in memory until the object reconstructs.
                     _minionOverrideRemovalPendingRedraw = true;
                     _minionOverrideRemovalPendingRedrawSinceUtc = DateTime.UtcNow;
                     Logger.LogDebug("{tag} Minion override removal detected for {user}: removedKeys={removed} resident={resident} remaining={remaining}",
@@ -2724,7 +2666,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             if (updateModdedPaths)
             {
-                // ensure collection is set
                 var objIndex = await _dalamudUtil.RunOnFrameworkThread(() => _charaHandler!.GetGameObject()!.ObjectIndex).ConfigureAwait(false);
                 await _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraCollection, objIndex).ConfigureAwait(false);
 
@@ -2805,10 +2746,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
                 if (playerCollectionWritePerformed)
                 {
-                    // the companion partition now lives in a separate temporary mod inside the same
-                    // collection. Penumbra reloads a temporary mod by removing and re-adding every
-                    // path it contains, so redraw relevance must be computed only from the player
-                    // partition; unchanged companion redirects are no longer touched as collateral.
+                    // The companion partition lives in a separate temp mod - Penumbra reloads by re-adding every path,
+                    // so redraw relevance is computed from the player partition only.
                     modFileChangesAffectOnlyCompanions = changedGamePaths.Count == 0
                         || AllChangedPathsAreCompanionExclusive(changedGamePaths, charaData);
                     var impactDiagnostic = string.Empty;
@@ -2819,9 +2758,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     }
                     else if (PlayerPartitionChangesLackObjectImpact(addedPlayerGamePaths, contentChangedPlayerGamePaths, removedPlayerGamePaths, out impactDiagnostic))
                     {
-                        // none of the changed player-partition paths was ever requested by the live
-                        // object (or only in already-modded form): the write cannot alter what the
-                        // object displays, so the redraw would be pure flicker.
+                        // None of the changed player-partition paths was ever requested by the object - the write cannot alter what it displays,
+                        // the redraw would be pure flicker.
                         modFileChangesAffectOnlyCompanions = true;
                         Logger.LogDebug("{tag} Player redraw suppressed for {user}: changed paths have no live object impact ({detail})",
                             SyncProgressTag, Pair.UserData.AliasOrUID, impactDiagnostic);
@@ -2834,8 +2772,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 }
                 else if (playerCollectionAlreadyCurrent)
                 {
-                    // nothing reached the player collection write at all - a redraw could not change
-                    // what the object resolves, so mod files alone must not trigger one.
+                    // Nothing reached the player collection write - mod files alone must not trigger a redraw.
                     modFileChangesAffectOnlyCompanions = true;
                 }
 
@@ -2958,7 +2895,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 Details: $"{hashText} redraw({redrawText}) {flagsText} changes={changeText}"));
             Mediator.Publish(new PairCharacterDataAppliedMessage(PlayerCharacter, Pair.UserData.UID, isDataChange, isModDataChange, changeText, playbackRelevantLazyContentChanged, redrawTracking.PlayerObjectRedrawn));
 
-            // Publish message that character data application is completed
             Mediator.Publish(new CharacterDataApplicationCompletedMessage(PlayerName ?? string.Empty, Pair.UserData.UID, _applicationId, true, charaData.DataHash?.Value));
         }
         catch (OperationCanceledException ex)
@@ -2984,7 +2920,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 Logger.LogWarning(ex, "{tag} Apply failed: appId={appId}", SyncProgressTag, _applicationId);
             }
             
-            // Publish message that character data application failed
             Mediator.Publish(new CharacterDataApplicationCompletedMessage(PlayerName ?? string.Empty, Pair.UserData.UID, _applicationId, false, charaData.DataHash?.Value,
                 Sphene.API.Dto.User.AcknowledgmentErrorCode.ApplyFailed, ex.Message));
         }
@@ -3025,9 +2960,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 float distance = Vector3.Distance(selfPos, gamePos);
                 bool withinPartyRange = !inSameParty || distance <= maxRange;
 
-                // Proximity visibility reporting is delegated to PairProximityReporter so the
-                // client continues to reaffirm visibility after the post-zone window expires,
-                // preventing the deadlock where a player remains invisible after a teleport.
+                // Proximity reporting is delegated to PairProximityReporter so visibility keeps being reaffirmed after the post-zone
+                // window - prevents the invisible-after-teleport deadlock.
                 var visibilityAction = _proximityReporter.OnFrameworkUpdate(
                     charaHandlerValid: _charaHandler?.Address != nint.Zero,
                     withinPartyRange: withinPartyRange,
@@ -3123,10 +3057,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                                 {
                                     await _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraCollection, playerIndex.Value).ConfigureAwait(false);
 
-                                    // The companion object (minion/mount) always spawns at playerIndex + 1.
-                                    // Pre-binding the isolated minion collection to that slot while it is
-                                    // still empty means a later spawning minion/mount resolves modded files
-                                    // from its very first frame instead of loading vanilla first.
                                     if (_penumbraMinionCollection != Guid.Empty
                                         && _lastLoadedMinionCollectionPathsCollection == _penumbraMinionCollection
                                         && _lastLoadedMinionCollectionPaths.Count > 0)
@@ -3193,7 +3123,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         Mediator.Subscribe<ConnectedMessage>(this, (_) =>
         {
-            // Reaffirm visibility once the hub is connected; UID becomes available then
+            // Reaffirm visibility once the hub is connected.UID becomes available then
             Logger.LogDebug("ConnectedMessage received - reaffirming visibility for {alias}", Pair.UserData.AliasOrUID);
             if (!_localVisibilityGateActive)
             {
@@ -3204,7 +3134,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         Mediator.Subscribe<HubReconnectedMessage>(this, (_) =>
         {
-            // Server reconnected after outage; reaffirm local proximity visibility
+            // Server reconnected after outage. Reaffirm local proximity visibility
             Logger.LogDebug("HubReconnectedMessage received - reaffirming visibility for {alias}", Pair.UserData.AliasOrUID);
             if (!_localVisibilityGateActive)
             {
@@ -3215,7 +3145,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         Mediator.Subscribe<DalamudLoginMessage>(this, (_) =>
         {
-            // Client relogged; if player is locally present, reaffirm visibility
+            // Client relogged. If player is locally present, reaffirm visibility
             if (_charaHandler?.Address != nint.Zero)
             {
                 Logger.LogDebug("DalamudLoginMessage received - reaffirming visibility for {alias}", Pair.UserData.AliasOrUID);
@@ -3336,13 +3266,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Binds the isolated minion collection to a freshly spawned minion/mount object index
-    /// within the first frames after spawn. The modded files are already on disk and the
-    /// collection already holds them from the original application, so this single early
-    /// assignment is the difference between the object loading modded resources on its very
-    /// first render and the vanilla model becoming visible until the throttled reapply chain
-    /// finishes and forces a corrective redraw. Runs before every other minion work because
-    /// model loading starts immediately after object creation.
+    /// Binds the isolated minion collection to a freshly spawned minion/mount index within the first frames -
+    /// modded on first render vs vanilla until reapply.
     /// </summary>
     private static unsafe int GetObjectIndexUnsafe(nint address)
         => ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address)->ObjectIndex;
@@ -3389,23 +3314,13 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Self-healing convergence monitor for companion redirects. Registration into the override
-    /// registry is file-availability dependent, so entries whose downloads finished after the
-    /// initial data application never reach any collection write - the redirect then stays
-    /// unwritten forever while the data is fully present. This monitor re-registers late-arriving
-    /// files, rewrites collections when the staged state diverges from the desired state, and
-    /// escalates to one corrective redraw when sound loads keep resolving vanilla even though
-    /// the redirects verifiably exist. All escalation is bounded per data epoch.
+    /// Self-healing convergence monitor for companion redirects: re-registers late files, rewrites diverged collections,
+    /// escalates to one corrective redraw. Bounded per episode.
     /// </summary>
-    // creation-time verification for bone deformers. the enumeration-based mismatch measurement
-    // cannot distinguish a perfectly applied redirect (file legitimately released after the
-    // creation read) from a genuinely missed one (object constructed before staging), because
-    // both end with the file absent from the active set. what actually distinguishes them is the
-    // resolution of the creation-time read itself, so this watch evaluates load evidence inside
-    // the generation window and escalates exactly once per generation when the object verifiably
-    // baked in vanilla deformers while modded data expects otherwise. no evidence at all triggers
-    // one object-scoped active-path query before any redraw - a false positive costs an emote
-    // restart, so the redraw must be earned by proof, not by absence of proof.
+    // Creation-time verification for bone deformers:
+    // file-absent cannot distinguish applied-redirect-released from missed-redirect,
+    // so the watch evaluates the creation-time read's resolution inside the generation window and escalates once per
+    // generation on proven vanilla bake - with one active-path query when no evidence exists.
     private void RunBoneDeformerCreationWatch()
     {
         var now = DateTime.UtcNow;
@@ -3449,14 +3364,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         var generationStart = _boneDeformerWatchSinceUtc;
 
-        // satisfied terminal state: a modded resolution was observed at or after creation.
         if (_boneDeformerPositiveLoadUtc >= generationStart)
         {
             return;
         }
 
-        // is a non-vanilla bone deformer even expected? entries can be modded files or fileswaps
-        // and both count because either means the pair is not supposed to wear vanilla deformers.
         var expected = false;
         foreach (var kind in _cachedData.FileReplacements.Keys)
         {
@@ -3481,21 +3393,20 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        // creation + staging need room to settle before any judgement is possible.
+        // Creation + staging need room to settle before judgement.
         if (now - generationStart < TimeSpan.FromSeconds(6))
         {
             return;
         }
 
-        // an in-flight application redraws on its own - the watch must not race it.
+        // An in-flight application redraws on its own - the watch must not race it.
         if (!_applicationTask?.IsCompleted ?? false)
         {
             return;
         }
 
-        // never escalate while the redirect is not even written: the redraw would re-read the
-        // same vanilla table and burn the one corrective attempt for nothing. staging problems
-        // belong to the write convergence path, not to object recreation.
+        // Never escalate while the redirect is unwritten -
+        // the redraw would re-read the same vanilla table. Staging problems belong to the write path.
         var staged = _lastLoadedCollectionPaths.ContainsKey(BoneDeformerGamePath);
         if (!staged)
         {
@@ -3521,15 +3432,12 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         var vanillaEvidence = _boneDeformerVanillaLoadUtc >= generationStart;
         if (vanillaEvidence)
         {
-            // conclusive proof: the creation-time read resolved to the vanilla game path while
-            // modded data was staged and expected. the object is deformed until recreated.
             FireBoneDeformerCorrectiveRedraw(address, "vanilla-resolution-proven");
             return;
         }
 
-        // no evidence either way: the creation read may have resolved correctly without leaving
-        // a captured event (attribution gaps, frame drops). verify once through the object-scoped
-        // active resource set - the file stays enumerable for 20-30s after a correct creation read.
+        // No evidence either way:
+        // verify once through the object-scoped active resource set (enumerable for 20-30s after a correct creation read).
         if (now - generationStart < TimeSpan.FromSeconds(25) && !_boneDeformerVerificationInProgress)
         {
             _boneDeformerVerificationInProgress = true;
@@ -3681,10 +3589,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         if (_minionOverrideRemovalPendingRedraw)
         {
             _minionOverrideRemovalPendingRedraw = false;
-            // an object that first appeared after the removal was registered already constructed
-            // itself without the stale redirects - redrawing it would only flicker a correct
-            // vanilla companion. only objects older than the removal carry modded resources
-            // in memory and need the reconstruction.
             if (_observedMinionObjectSinceUtc != DateTime.MinValue
                 && _observedMinionObjectSinceUtc > _minionOverrideRemovalPendingRedrawSinceUtc)
             {
@@ -3763,13 +3667,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        // only loads attributed to the live minion object itself are convergence evidence.
-        // the shared vfx sound bank loads through every object that plays effects - pair players,
-        // foreign players, npcs - and all of those correctly resolve vanilla because the redirect
-        // is staged in the companion collection only. counting them produced a permanent false-positive
-        // redraw loop (proven in live logs: the pair player object itself was the dominant "failure"
-        // source). when the sound genuinely routes through a non-minion object, a minion redraw
-        // cannot fix the resolution either, so there is no useful evidence outside the minion object.
+        // Only loads attributed to the live minion object are convergence evidence -
+        // the shared vfx bank loads through every object and correctly resolves vanilla. Counting them produced a permanent
+        // false-positive redraw loop.
         var vanillaPath = string.Empty;
         var foreignEvidenceIgnored = 0;
         lock (_recentScdLoadsLock)
@@ -3802,10 +3702,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        // sliding-window budget: the previous per-override-hash epoch re-armed on every data hash
-        // flap and turned the cap into an endless redraw loop. two redraws per ten minutes bound
-        // the damage regardless of hash churn while still covering the genuine case (object created
-        // before staging) because a re-summon reconstructs the object without any redraw anyway.
+        // Sliding-window budget:
+        // the per-hash epoch re-armed on every flap. Two redraws per ten minutes bound the damage while still covering
+        // object-created-before-staging.
         var nowUtc = DateTime.UtcNow;
         while (_minionConvergenceRedrawWindow.Count > 0
             && nowUtc - _minionConvergenceRedrawWindow.Peek() > MinionConvergenceRedrawWindowSpan)
@@ -3925,11 +3824,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             _lastSuccessfullyAppliedMinionName = string.Empty;
             _lastSuccessfullyAppliedMinionContentHash = null;
             _lastBoundMinionAddress = nint.Zero;
-            // the game reuses the companion object address across type changes, so the temp
-            // mods state must reset with the identity change: otherwise the first application
-            // for the new type neither counts as a first application (same address) nor shows
-            // a write diff (the merged collection grows monotonically), and no redraw ever
-            // fires even though the retyped object reloaded everything vanilla.
+            // The game reuses the companion address across type changes -
+            // temp mod state must reset with identity or no redraw ever fires for the retyped object.
             _lastMinionTempModsAddress = nint.Zero;
             _lastMinionTempModsHash = 0;
             _lastObservedMinionName = minionName;
@@ -3945,9 +3841,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
-        // Count every attempt, not only successful queues: while the receiver waits for
-        // type-matching data the skip paths below would otherwise retry unthrottled on
-        // every framework tick (observed: ~23 loops/sec during the type-change window).
+        // Count every attempt -
+        // while waiting for type-matching data the skip paths would retry unthrottled every tick (~23 loops/sec observed).
         _lastMinionReapplyAttempt = DateTime.UtcNow;
 
         var minionData = GetMinionReapplyData(minionName);
@@ -4177,10 +4072,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             if (!ShouldIncludeInMinionOverrides(normalizedGamePath, validMinionGamePaths, playerGamePaths)) continue;
             tempMods[normalizedGamePath] = entry.Value;
         }
-        // type-exact reapplies run on minion-only snapshots where the player file replacements are
-        // stripped by design - sound redirects that arrived inside the player data are invisible to
-        // the gate above. the override registry is curated from full-data applications though, so
-        // merge it in: it is the authoritative cross-object-kind sound/vfx state for this pair.
+        // Type-exact reapplies strip player replacements,
+        // so sound redirects arriving inside player data are invisible to the gate -
+        // merge in the override registry (authoritative cross-kind sound/vfx state).
         foreach (var registered in _lastKnownMinionFileOverrides)
         {
             if (!tempMods.ContainsKey(registered.Key) && IsEnforceableOverrideValue(registered.Value))
@@ -4297,11 +4191,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private async Task EnsureMinionSoundRedirectsInLocalSoundCollectionAsync(Dictionary<string, string> tempMods)
     {
-        // the scd override registry is the authoritative cross-kind sound state. repair overrides
-        // are reconciled against it on every pass: entries the registry no longer covers are
-        // dropped (mod removal must propagate), entries it covers are re-added even when an
-        // in-flight registry rebuild temporarily cleared the accumulation. write-pass content
-        // counts as in-flight data whose registration has not converged yet.
+        // The scd registry is the authoritative cross-kind sound state - reconcile every pass: uncovered entries drop,
+        // covered entries re-add even during in-flight rebuilds.
         var coveredSoundPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in _lastKnownMinionScdOverrides)
         {
@@ -4327,9 +4218,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             }
         }
 
-        // reconcile in both directions: when the override registry lost every sound entry
-        // (mod removal), the staged redirects in the local collection must be removed instead
-        // of leaking the modded sound resolution forever.
+        // Reconcile in both directions - when the registry lost every sound entry, staged redirects must be removed, not leaked.
         if (_soundRepairOverrides.Count == 0)
         {
             await RemoveStagedSoundRepairRedirectsAsync().ConfigureAwait(false);
@@ -4488,10 +4377,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             var wasRequested = _playerObjectResourceTracker.TryGetRequest(playerAddress, path, out var record);
             if (wasRequested) requestedCount++;
-            // runtime-resolved leaf types never justify recreation: vfx/sound/animation leaves
-            // re-resolve at their natural trigger and the playback restart path re-arms them
-            // after genuinely required recreations. recreating the object for them would only
-            // destroy the running animation and sound for no visual gain.
+            // Runtime-resolved leaf types never justify recreation -
+            // they re-resolve at their natural trigger. Recreating only destroys the running animation/sound.
             var requires = RequestAwareRedrawPolicy.PathRequiresRedraw(
                 kind, wasRequested, wasRequested && record.LastResolutionPassThrough, trackingHasCoverage,
                 IsRuntimeResolvedLeafType(path));
@@ -4554,10 +4441,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _lastLoadedMinionCollectionPathsCollection = _penumbraMinionCollection;
     }
 
-    // file-swap overrides resolve to game paths (chara/...), not physical files - they are
-    // enforceable by construction. only local filesystem resolutions can dangle and therefore
-    // gate on File.Exists; applying that check to game paths evicts every file swap and makes
-    // the convergence rewrite fight the apply path in an endless redraw oscillation.
+    // File-swap overrides resolve to game paths and cannot dangle -
+    // applying File.Exists to them evicts every swap and creates a redraw oscillation.
     private static bool IsEnforceableOverrideValue(string? value)
         => !Data.SenderResourceProvenance.OverrideTargetNeedsFileExistence(value) || File.Exists(value);
 
@@ -4696,10 +4581,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         foreach (var changedPath in changedGamePaths)
         {
             var normalized = changedPath.Replace('\\', '/').ToLowerInvariant();
-            // lazy leaf types never require a player redraw: redirects are consulted at load time,
-            // and already-playing sounds/emotes get reloaded through the native playback restart of
-            // the emote reconcile service instead. redrawing the object for them only flickers the
-            // pair and their companions without changing the outcome.
+            // Lazy leaf types never require a player redraw - redirects consult at load time,
+            // playing sounds reload via the emote reconcile restart.
             if (normalized.EndsWith(".scd", StringComparison.OrdinalIgnoreCase)
                 || normalized.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase)
                 || normalized.EndsWith(".atex", StringComparison.OrdinalIgnoreCase))
@@ -4717,9 +4600,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private async Task<bool> ApplyMinionTempModsToCollectionAsync(Dictionary<string, string> tempMods)
     {
-        // empty desired content is only meaningless when nothing is staged: on a mod removal
-        // the write must still run so penumbra drops the stale redirects. tag-replacement alone
-        // does not clear them because penumbra treats an empty dictionary as a no-op.
+        // Empty desired content is only meaningless when nothing is staged -
+        // on mod removal the write must still run so Penumbra drops stale redirects.
         if (tempMods.Count == 0 && _lastLoadedMinionCollectionPaths.IsEmpty)
         {
             return false;
@@ -4750,9 +4632,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return true;
         }
 
-        // Competing writers must serialize: previously a concurrent application made the
-        // caller believe its write succeeded while it was silently dropped, so the reapply
-        // chain marked data as current that never reached Penumbra.
+        // Competing writers must serialize - a silently dropped write marked data as current that never reached Penumbra.
         await _minionTempModsApplyLock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -4813,8 +4693,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private async Task<bool> ApplyMinionTempModsAsync(nint minionAddress, Dictionary<string, string> tempMods, CancellationToken token, IReadOnlyCollection<string>? validationPaths = null, string? manipulationData = null, bool forceRewrite = false)
     {
-        // same removal contract as the collection write path: empty desired content must still
-        // run when redirects are staged, otherwise a mod removal never reaches penumbra.
+        // Same removal contract: empty desired content must still run when redirects are staged.
         if (tempMods.Count == 0 && _lastLoadedMinionCollectionPaths.IsEmpty)
         {
             return false;
@@ -4832,18 +4711,13 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         await EnsureMinionPlaybackRedirectsInPlayerCollectionAsync(tempMods, token).ConfigureAwait(false);
         await EnsureMinionSoundRedirectsInLocalSoundCollectionAsync(tempMods).ConfigureAwait(false);
 
-        // Competing writers must serialize: previously a concurrent application made the
-        // caller believe its write succeeded while it was silently dropped, so the reapply
-        // chain marked data as current that never reached Penumbra. The skip evaluation
-        // lives inside the lock because the collection state may change while waiting.
+        // Competing writers must serialize -
+        // the skip evaluation lives inside the lock since collection state may change while waiting.
         await _minionTempModsApplyLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            // forceRewrite bypasses the hash skip: the convergence monitor only invokes a write
-            // when the staged bookkeeping already diverges from the desired state, so the hash
-            // equality of a previously latched write must not block the corrective rewrite -
-            // that latch is exactly the poisoning case when an earlier write never reached
-            // penumbra or the collection lost its content externally.
+            // forceRewrite bypasses the hash skip - the convergence monitor only writes on already-diverged state,
+            // so a latched hash must not block the corrective rewrite.
             var stateUnchanged = !forceRewrite
                 && !_pendingPenumbraReapply
                 && minionAddress == _lastMinionTempModsAddress
@@ -4851,9 +4725,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 && _penumbraMinionCollection == _lastMinionTempModsCollection;
             if (stateUnchanged)
             {
-                // budget exhausted before validating: once the written state is accepted as
-                // converged, the expensive penumbra resolution query must not run on every
-                // reapply cycle either - the answer is already decided.
+                // Once written state is accepted as converged, the expensive Penumbra query must not run every cycle.
                 if (_minionValidationRedrawCount >= 2)
                 {
                     if (ShouldLogMinionReapplyDebug("minion-tempmods:validation-budget-exhausted"))
@@ -4878,15 +4750,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     return true;
                 }
 
-                // validation failure is diagnostic-only: the measurement queries resources
-                // penumbra attributes to the minion object, but companion loads resolve against
-                // the owner player collection - most of them never appear in the minion object
-                // attribution at all, so "not active" is the normal state of a working redirect
-                // (proven in live logs: validation failures while model/vfx/sound all display
-                // correctly). a redraw cannot fix a measurement artifact - it only unloads every
-                // resource, restarts looping sounds and re-arms the very failure it observes.
-                // genuine convergence is covered by the first-application redraw and the
-                // resident-path reapply gate, both of which act on real state instead.
+                // Validation failure is diagnostic-only:
+                // companion loads resolve against the owner collection, so "not active" in minion attribution is the normal state of a
+                // working redirect (proven in logs).A redraw cannot fix a measurement artifact.
                 _minionValidationRedrawCount++;
                 if (ShouldLogMinionReapplyDebug("minion-tempmods:unchanged-inactive"))
                 {
@@ -4942,14 +4808,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                     $"entries={mergedTempMods.Count} collection={_penumbraMinionCollection}");
             }
 
-            // the redraw decision is diff- and lifetime-driven, not write-driven: resident resources
-            // never re-request while the object lives, so their changes still redraw. playback leaf
-            // types normally re-request through natural triggers, but a spawn or earlier corrective
-            // redraw that happened before those leaves were staged has already missed its one trigger.
-            // Exactly that object generation needs one corrective redraw. an object whose first frame
-            // happened after the content write already resolved through the active redirects and must
-            // not be redrawn merely because its address is new to the apply bookkeeping. keys that only
-            // enter the merged write through the player collection state remain excluded as write noise.
+            // Redraw is diff- and lifetime-driven:
+            // resident changes always redraw. A generation that missed its leaf-staging trigger needs one corrective redraw. Objects
+            // spawned after the write must not redraw on address-novelty alone.
             var isFirstApplicationForObject = minionAddress != _lastMinionTempModsAddress;
             var objectPresentBeforeContentWrite = minionAddress == _observedMinionObjectAddress
                 && _observedMinionObjectSinceUtc != DateTime.MinValue
@@ -5049,10 +4910,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 return;
             }
 
-            // give the glamourer-internal recreation a few frames to materialize, then decide
-            // from the draw object identity: a changed draw object proves the object was already
-            // recreated with the written redirects in place, so the deferred explicit redraw
-            // would recreate the same state a second time.
+            // Wait a few frames for glamourer-internal recreation, then decide from the draw object -
+            // a changed draw object proves recreation already happened.
             var recreated = false;
             nint drawObjectAfter = nint.Zero;
             for (var attempt = 0; attempt < 10; attempt++)
@@ -5197,11 +5056,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         return hash.ToHashCode();
     }
 
-    // bone deformer tables are read exactly once per object generation: at creation. the
-    // measurement that matters is therefore not whether the file is currently held (it never
-    // is - the game releases it right after reading), but which resolution the creation-time
-    // read produced. any resolution leaving the game-path namespace proves the redirect was
-    // live at creation; a self-resolution proves the object baked vanilla deformers in.
     private void CaptureBoneDeformerLoadEvidence(PenumbraResourceLoadMessage msg)
     {
         var normalizedGamePath = msg.GamePath.Replace('\\', '/').ToLowerInvariant();
@@ -5276,8 +5130,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
         if (!resolvedToMod && !string.IsNullOrEmpty(resolvedFile))
         {
-            // receiver-side redirects resolve into the local sphene file cache - treat any
-            // resolution that leaves the game-path namespace as a modded resolution.
             resolvedToMod = !string.Equals(resolvedFile, normalizedGamePath, StringComparison.OrdinalIgnoreCase)
                 && resolvedFile.Contains('/');
         }
@@ -5287,11 +5139,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _lastScdLoadWasPlayerAttributed = _charaHandler != null && msg.GameObject == _charaHandler.Address;
         lock (_recentScdLoadsLock)
         {
-            // distinct by game path and object, most recent first: a repeating sound (looping minion
-            // music) refreshes its own entry instead of flooding out parallel sounds like pair emotes.
-            // object identity matters because the same shared sound bank loads through many objects
-            // (pair player, minion, foreign objects) and only the minion-attributed rows are valid
-            // convergence evidence - a player-attributed row must never overwrite them.
             _recentScdLoads.RemoveAll(entry => string.Equals(entry.GamePath, normalizedGamePath, StringComparison.OrdinalIgnoreCase)
                 && entry.ObjectAddress == msg.GameObject);
             _recentScdLoads.Insert(0, new global::Sphene.Services.MinionSync.MinionScdLoadObservation(
@@ -5372,10 +5219,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 return;
             }
 
-            // resolution-based gate: only pass-through (unmodded) resolutions need the repair.
-            // loads that already resolve into the mod cache are fine regardless of which object
-            // they came through - player-attributed emote sounds resolve through the player
-            // collection and never reach past this point.
+            // Only pass-through (unmodded) resolutions need repair -
+            // player-attributed emote sounds resolve through the player collection and never reach this point.
             var resolvedFile = (msg.FilePath ?? string.Empty).Replace('\\', '/');
             var resolvedModded = false;
             foreach (var target in _lastKnownMinionFileOverrides.Values)
@@ -5401,19 +5246,12 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             Logger.LogDebug("SCD Load Addresses - Resource: {res:X}, Player: {plr:X}, Minion: {min:X}", resourceAddress, playerAddress, minionAddress);
 
-            // Sound loads can be misattributed to the local player or another sound-system
-            // object. Never assign the pair collection to such an object: that would replace
-            // the object's whole resolution state and feed receiver-downloaded cache files back
-            // into the sender scan. Repair only the sound redirects inside the collection that
-            // already governs the loading object.
+            // Never assign the pair collection to a misattributed object -
+            // that would replace its whole resolution state and feed cache files back into the sender scan.
 
-            // attribution gate: the shared vfx sound bank loads through every object that plays
-            // effects - foreign players, npcs, sound-system objects. their vanilla resolution is
-            // correct (the redirect is scoped to this pair's collections) and must not trigger the
-            // repair machinery. live logs showed the repair firing endlessly for objects that have
-            // nothing to do with this pair - including failing lookups while object references were
-            // mid-recreation. only the pair's own player and minion objects are legitimate repair
-            // targets; everything else is ignored.
+            // Attribution gate:
+            // the shared vfx bank loads through every object. Their vanilla resolution is correct and must not trigger the repair -
+            // only the pair's own objects are legitimate targets.
             var isPairPlayerAttributed = playerAddress != nint.Zero && resourceAddress == playerAddress;
             var isPairMinionAttributed = minionAddress != nint.Zero && resourceAddress == minionAddress;
             if (!isPairPlayerAttributed && !isPairMinionAttributed)
@@ -5431,10 +5269,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 return;
             }
 
-            // failure backoff: when the repair target cannot be resolved (no effective collection,
-            // object mid-recreation) every retry fails the same way - the live logs showed identical
-            // failures every few seconds for hours. after repeated failures pause the machinery
-            // instead of churning; a success or the backoff expiry re-enables it.
+            // Failure backoff: unresolvable targets fail identically every retry - pause the machinery after repeated failures.
             if (_soundRepairConsecutiveFailures >= SoundRepairFailureBackoffCount
                 && DateTime.UtcNow - _soundRepairLastFailureUtc < SoundRepairFailureBackoffSpan)
             {
@@ -5846,7 +5681,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         bool cancellationRequested = false;
         var filteredInboundEntries = 0;
 
-        // Check for cancellation at the start
         if (token.IsCancellationRequested)
         {
             Logger.LogDebug("[BASE-{appBase}] Calculation cancelled before starting", applicationBase);
@@ -5855,7 +5689,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         try
         {
-            // Validate input data before processing
             if (charaData?.FileReplacements == null)
             {
                 Logger.LogWarning("[BASE-{appBase}] CharacterData or FileReplacements is null", applicationBase);
@@ -5901,14 +5734,12 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 {
                     try
                     {
-                        // Check for cancellation without throwing
                         if (token.IsCancellationRequested)
                         {
                             cancellationRequested = true;
                             return;
                         }
                         
-                        // Validate item data
                         if (item == null || string.IsNullOrEmpty(item.Hash) || item.GamePaths == null || item.GamePaths.Length == 0)
                         {
                             Logger.LogWarning("[BASE-{appBase}] Invalid FileReplacementData item: Hash={hash}, GamePaths={paths}", 
@@ -5919,14 +5750,12 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                         var fileCache = _fileDbManager.GetFileCacheByHash(item.Hash);
                         if (fileCache != null)
                         {
-                            // Validate file cache data
                             if (string.IsNullOrEmpty(fileCache.ResolvedFilepath))
                             {
                                 Logger.LogWarning("[BASE-{appBase}] FileCache has empty ResolvedFilepath for hash {hash}", applicationBase, item.Hash);
                                 return;
                             }
 
-                            // Check if file actually exists before processing
                             if (!File.Exists(fileCache.ResolvedFilepath))
                             {
                                 Logger.LogWarning("[BASE-{appBase}] FileCache points to non-existent file: {path} for hash {hash}", 
@@ -5938,7 +5767,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                             if (string.IsNullOrEmpty(new FileInfo(fileCache.ResolvedFilepath).Extension))
                             {
                                 hasMigrationChanges = true;
-                                // Validate game path before splitting
                                 var firstGamePath = item.GamePaths[0];
                                 if (string.IsNullOrEmpty(firstGamePath) || !firstGamePath.Contains('.'))
                                 {
@@ -5980,7 +5808,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                         Logger.LogWarning(itemEx, "[BASE-{appBase}] Error processing FileReplacementData item with hash {hash}. Exception: {exceptionType} - {message}. GamePaths count: {pathCount}", 
                             applicationBase, item?.Hash ?? "unknown", itemEx.GetType().Name, itemEx.Message, item?.GamePaths?.Length ?? 0);
                         
-                        // Log additional details for debugging
                         if (item != null)
                         {
                             Logger.LogDebug("[BASE-{appBase}] Failed item details - Hash: {hash}, GamePaths: [{paths}]", 
@@ -6002,7 +5829,6 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
             moddedDictionary = outputDict.ToDictionary(k => k.Key, k => k.Value);
 
-            // Process file swaps with additional validation
             var fileSwapItems = charaData.FileReplacements.SelectMany(k => k.Value.Where(v => !string.IsNullOrEmpty(v.FileSwapPath))).ToList();
             foreach (var item in fileSwapItems)
             {
@@ -6041,10 +5867,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             Logger.LogError(ex, "[BASE-{appBase}] Something went wrong during calculation replacements. Exception: {exceptionType} - {message}. Processed items: {processedCount}", 
                 applicationBase, ex.GetType().Name, ex.Message, outputDict.Count);
             
-            // Log stack trace for debugging
             Logger.LogDebug("[BASE-{appBase}] Full exception details: {stackTrace}", applicationBase, ex.ToString());
             
-            // Return empty collections to prevent further errors
             moddedDictionary = [];
             return [];
         }

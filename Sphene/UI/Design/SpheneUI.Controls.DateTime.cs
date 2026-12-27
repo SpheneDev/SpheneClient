@@ -8,11 +8,7 @@ public static partial class SpheneUI
 {
     public static partial class Controls
     {
-        /// <summary>
-        /// Calendar date picker - a compact combo button opening a
-        /// Monday-first month grid. State lives in the caller's
-        /// year/month/day ints so draft objects survive frames untouched.
-        /// </summary>
+        /// <summary>Calendar date picker - a compact combo button opening a Monday-first month grid; state lives in the caller's year/month/day ints.</summary>
         public static bool DatePicker(string id, ref int year, ref int month, ref int day,
             float preferredWidth = -1f)
         {
@@ -104,10 +100,7 @@ public static partial class SpheneUI
 
         private static readonly Dictionary<uint, (int year, int month)> _dateNav = new();
 
-        /// <summary>
-        /// Time selector - hour (00-23) and minute (5-minute steps plus the
-        /// exact current minute so editing never silently shifts it).
-        /// </summary>
+        /// <summary>Time selector - hour (00-23) and minute (5-minute steps plus the exact current minute so editing never silently shifts it).</summary>
         public static bool TimePicker(string id, ref int hour, ref int minute,
             float preferredWidth = -1f)
         {
@@ -149,10 +142,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Searchable time zone selector over the system's recognized zones.
-        /// Option labels carry the DST-correct UTC offset computed against
-        /// <paramref name="forLocalDate"/> (the event's date) - never a fixed
-        /// offset. The button preview reads "Id (UTC±hh:mm)".
+        /// Searchable time zone selector over the system's recognized zones -
+        /// option labels carry the DST-correct UTC offset computed against <paramref name="forLocalDate"/>, never a fixed offset.
         /// </summary>
         public static bool TimezonePicker(string id, ref string tzId, DateTime forLocalDate,
             float preferredWidth = -1f)
@@ -217,16 +208,12 @@ public static partial class SpheneUI
             catch (InvalidTimeZoneException) { return null; }
         }
 
-        /// <summary>Human-facing zone name: the localized display name when
-        /// it carries city/region text, the standard name otherwise, the raw
-        /// id only as last resort.</summary>
+        /// <summary>Human-facing zone name: localized display name when it carries city/region text, standard name otherwise, raw id as last resort.</summary>
         public static string ZoneFriendly(TimeZoneInfo tz)
         {
             var display = tz.DisplayName;
             if (!string.IsNullOrWhiteSpace(display))
             {
-                // "(UTC+01:00) Amsterdam, Berlin, ..." - strip the offset prefix,
-                // the live offset is appended separately.
                 var close = display.IndexOf(')');
                 if (display.StartsWith("(UTC", StringComparison.Ordinal) && close > 0
                     && close + 1 < display.Length)

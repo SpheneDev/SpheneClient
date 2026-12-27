@@ -8,9 +8,8 @@ using Sphene.UI.Design;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Registry of link-chip brand presets · the link DTO's <c>Icon</c> field
-/// stores the preset key; "custom"/null falls back to a neutral globe.
-/// Extend by appending rows to <see cref="All"/>.
+/// Registry of link-chip brand presets - the link DTO's Icon field stores the preset key;
+/// "custom"/null falls back to a neutral globe; extend by appending rows to All.
 /// </summary>
 internal static class LinkBrandPresets
 {
@@ -68,9 +67,10 @@ internal static class LinkBrandPresets
         return null;
     }
 
-    /// <summary>Draws the preset's mark centered in <paramref name="rect"/>  · 
-    /// brand texture when available, the glyph letter for marks without a
-    /// FontAwesome icon, else the FA glyph tinted in the preset color.</summary>
+    /// <summary>
+    /// Draws the preset's mark centered in <paramref name="rect"/> - brand texture when available,
+    /// the glyph letter for marks without a FontAwesome icon, else the FA glyph tinted in the preset color.
+    /// </summary>
     public static void DrawMark(LinkPreset? preset, ImDrawListPtr dl,
         Vector2 rectMin, Vector2 rectMax, Vector4 fallbackColor)
     {

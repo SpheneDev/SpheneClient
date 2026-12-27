@@ -8,14 +8,7 @@ using GameDevice = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device;
 
 namespace Sphene.Services;
 
-/// <summary>
-/// CPU-side re-render of the reconstructed glyph masks into one shared R8
-/// coverage texture. Every emitted textured mask contributes its real source
-/// bitmap (game font atlas, gfd icons, ImGui atlas - read back once and
-/// cached), so the shader samples a single baked image per plate instead of
-/// per-glyph quads. What the bake cannot fix is pen placement - it only makes
-/// coverage generation exact.
-/// </summary>
+/// <summary>CPU re-render of glyph masks into one shared R8 coverage texture - the shader samples one baked image per plate.</summary>
 internal sealed unsafe class NameplateCoverageBake : IDisposable
 {
     public const int SlotWidth = 512;
@@ -55,34 +48,30 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         public required int Width;
         public required int Height;
         public required int Bpp;
-        /// <summary>Byte offset inside a pixel for glyph channel 0-3 - the
-        /// game atlases pack four glyph planes into BGRA.</summary>
+        /// <summary>Byte offset inside a pixel for glyph channel 0-3 - game atlases pack four planes into BGRA.</summary>
         public required int[] ChannelOffset;
-        /// <summary>False until a second live readback replays identical
-        /// pixels - a texture captured mid-upload can hold partial alpha,
-        /// and a page cached that early would silently drop masks in the
-        /// regions still streaming. Unproven pages cover conservatively.</summary>
+        /// <summary>
+        /// False until a second live readback replays identical pixels - a mid-upload capture holds partial alpha;
+        /// unproven pages cover conservatively.
+        /// </summary>
         public bool Settled;
     }
 
     private readonly HashSet<nint> _dumped = new();
 
-    /// <summary>Where PNG dumps go - set by the caller (plugin config dir in
-    /// dev builds); temp fallback when unset.</summary>
+    /// <summary>Where PNG dumps go - plugin config dir in dev builds, temp fallback when unset.</summary>
     public string? DumpDirectory { get; set; }
 
     private string DumpDir()
         => DumpDirectory ?? Path.Combine(Path.GetTempPath(), "sphene-nameplate-icons");
 
-    /// <summary>Where alpha pages persist between sessions - set to a folder
-    /// inside the plugin config directory by the caller.</summary>
+    /// <summary>Where alpha pages persist between sessions - a folder inside the plugin config directory.</summary>
     public string? CacheDirectory { get; set; }
 
     private string CacheDir()
         => CacheDirectory ?? Path.Combine(Path.GetTempPath(), "sphene-nameplate-pages");
 
-    /// <summary>Writes a resolved mask texture to a PNG in temp - lets us
-    /// eyeball which icon each sampled region really contains.</summary>
+    /// <summary>Writes a resolved mask texture to a PNG in temp - for eyeballing sampled regions.</summary>
     public void DumpPage(nint srv, uint contentKey = 0)
     {
         if (!_dumped.Add(srv))
@@ -117,11 +106,10 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
 
     private readonly HashSet<string> _dumpedRegions = new(StringComparer.Ordinal);
 
-    /// <summary>Writes the exact normalized-uv region a mask quad samples to a
-    /// PNG - for gfd icons those are the precise pixels the cutout taps,
-    /// including any soft alpha edge or shine baked into the sheet. Returns
-    /// true only when a file was actually written - callers can tie a
-    /// once-per-dump log line to it.</summary>
+    /// <summary>
+    /// Writes the exact normalized-uv region a mask quad samples to a PNG - the precise pixels the cutout taps.
+    /// Returns true only when a file was written.
+    /// </summary>
     public bool DumpRegion(nint srv, Vector4 uv, string name, uint contentKey = 0)
     {
         if (!_dumpedRegions.Add(name))
@@ -165,27 +153,22 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         }
     }
 
-    /// <summary>Alpha below this counts as empty - placeholder icons render
-    /// content at a few alpha steps that never reaches the screen.</summary>
+    /// <summary>Alpha below this counts as empty - placeholder icons render at a few alpha steps that never reach the screen.</summary>
     public const byte CoverageThreshold = 16;
 
-    /// <summary>True when the sampled texel range holds visible alpha. Nodes
-    /// that stay visible but draw (near-)transparent content (status icon
-    /// placeholders) would otherwise emit a pointless mask and can even steal
-    /// one of the two bound texture slots, degrading real masks to rects.</summary>
+    /// <summary>
+    /// True when the sampled range holds visible alpha -
+    /// (near-)transparent nodes would otherwise emit pointless masks and steal a bound texture slot.
+    /// </summary>
     public static bool HasCoverage(Page page, float x0, float y0, float x1, float y1)
         => AlphaStats(page, x0, y0, x1, y1, out var max, out _) && max >= CoverageThreshold;
 
-    /// <summary>Max alpha and covered-texel count over the sampled range -
-    /// distinguishes a real icon from placeholder noise without logging
-    /// the mask's verdict alone.</summary>
+    /// <summary>Max alpha and covered-texel count over the sampled range - distinguishes a real icon from placeholder noise.</summary>
     public static bool AlphaStats(Page page, float x0, float y0, float x1, float y1,
         out byte max, out int covered)
         => AlphaStats(page, x0, y0, x1, y1, out max, out covered, out _);
 
-    /// <summary>Same scan plus an alpha sum - the mean decides whether a
-    /// region is a translucent sheen overlay or real opaque window chrome.
-    /// </summary>
+    /// <summary>Same scan plus an alpha sum - the mean decides sheen overlay vs real opaque chrome.</summary>
     public static bool AlphaStats(Page page, float x0, float y0, float x1, float y1,
         out byte max, out int covered, out uint alphaSum)
     {
@@ -199,7 +182,6 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         var off = page.ChannelOffset[3];
         if (off < 0)
         {
-            // X8 formats carry no alpha plane - every texel counts as solid
             max = 255;
             covered = (ix1 - ix0) * (iy1 - iy0);
             alphaSum = (uint)(covered * 255);
@@ -221,12 +203,7 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         return true;
     }
 
-    /// <summary>Bitmask of the region's sides that ramp in from (near-)zero
-    /// - 1 left, 2 right, 4 top, 8 bottom, or 0 for none/all-four. A window
-    /// edge band ramps on its outer side, a standalone edge strip on both;
-    /// a whole-window part ramps on all four and must keep proportional
-    /// cutting. rimTexels gets the widest silhouette offset - how far in
-    /// from the ramping edge the alpha reaches its plateau.</summary>
+    /// <summary>Bitmask of sides ramping in from near-zero - 1 left, 2 right, 4 top, 8 bottom; rimTexels is the widest silhouette offset.</summary>
     public static int OuterEdgeSide(Page page, float x0, float y0, float x1, float y1,
         int aMax, out int rimTexels)
     {
@@ -267,15 +244,11 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         if (right < half * 2 * h) sideMask |= 2;
         if (top < half * 2 * w) sideMask |= 4;
         if (bottom < half * 2 * w) sideMask |= 8;
-        // 1-3 ramping sides mark a real edge band (frame columns ramp on
-        // the outer edge, standalone strips on both); four sides means a
-        // whole-window part - flooring that would opaque the body
+        // 1-3 ramping sides mark a real edge band. Four sides means a whole-window part - flooring that would opaque the body.
         if (sideMask == 0 || sideMask == 15)
             return 0;
-        // silhouette offset per ramping side: first column/row whose mean
-        // reaches ~80% of the region max - the visible frame starts there,
-        // and the shared rim takes the widest side so every band's floor
-        // lands past its own ramp
+        // Silhouette offset per ramping side:
+        // first column/row whose mean reaches ~80% of region max. The shared rim takes the widest side.
         var rimMax = (int)(aMax * 4L / 5);
         if ((sideMask & 1) != 0)
             rimTexels = Math.Max(rimTexels, RimWalk(page, ix0, ix1, iy0, iy1, off, 1, rimMax));
@@ -331,9 +304,8 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
 
         public StatsKey(Page page, float x0, float y0, float x1, float y1)
         {
-            // object identity ties every entry to this page instance - a
-            // confirm read that swaps the pixels (mid-upload snapshot, stale
-            // disk data) orphans the old stats without needing invalidation
+            // Object identity ties every entry to this page instance -
+            // a pixel-swapping confirm read orphans old stats without invalidation.
             _pageId = RuntimeHelpers.GetHashCode(page);
             _x0 = BitConverter.SingleToInt32Bits(x0);
             _y0 = BitConverter.SingleToInt32Bits(y0);
@@ -351,10 +323,7 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
             => HashCode.Combine(_pageId, _x0, _y0, _x1, _y1);
     }
 
-    /// <summary>Region scan results memoized per (page, texel range) - masks
-    /// re-ask the same question every frame while the page pixels stay fixed,
-    /// so the O(texels) walk runs once per entry instead of per frame. Edge
-    /// data computes lazily since empty regions never reach it.</summary>
+    /// <summary>Region scan results memoized per (page, texel range) - the O(texels) walk runs once per entry; edge data computes lazily.</summary>
     public sealed class RegionStats
     {
         public byte AMax;
@@ -364,8 +333,7 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         internal int RimTexels;
     }
 
-    /// <summary>Cached <see cref="AlphaStats"/> - identical math, O(1) on
-    /// repeat queries. Entries self-invalidate with the page instance.</summary>
+    /// <summary>Cached AlphaStats - identical math, O(1) on repeats; self-invalidates with the page instance.</summary>
     public RegionStats RegionStatsFor(Page page, float x0, float y0, float x1, float y1)
     {
         var key = new StatsKey(page, x0, y0, x1, y1);
@@ -380,8 +348,7 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         return st;
     }
 
-    /// <summary>Cached <see cref="OuterEdgeSide"/> - reuses the region's
-    /// stored alpha max and computes the rim walk once per (page, region).</summary>
+    /// <summary>Cached OuterEdgeSide - reuses the stored alpha max, computes the rim walk once per (page, region).</summary>
     public int RegionEdgeSide(Page page, float x0, float y0, float x1, float y1,
         out int rimTexels)
     {
@@ -458,51 +425,36 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         return true;
     }
 
-    /// <summary>Separates content-keyed entries (texture path hashes) from
-    /// raw SRV keys - SRVs are userspace pointers well below this bit.</summary>
+    /// <summary>Separates content-keyed entries (path hashes) from raw SRV keys - SRVs sit well below this bit.</summary>
     private const ulong ContentKeyBit = 0x8000_0000_0000_0000UL;
     private const int ReadRetryMax = 8;
     private const int ReadRetryDelayMs = 400;
-    // a pinned-unreadable key re-arms after this cooldown - a texture that
-    // lost its early upload race gets a fresh attempt series instead of
-    // dropping its masks for the rest of the session
+    // A pinned-unreadable key re-arms after this cooldown -
+    // a texture that lost the early upload race gets a fresh attempt series.
     private const long PinRearmMs = 15000;
-    // a resource whose kernel texture never materializes stops being treated
-    // as "still loading" - the cover it held would otherwise become a phantom.
-    // The window is per episode: a gap in queries (the window closed, the
-    // node stopped being captured) re-arms it for the next open. Sixty
-    // seconds bounds pathological phantoms while outlasting any real stream
+    // A resource whose kernel texture never materializes stops reporting "still loading" -
+    // its cover would become a phantom. Per-episode window:
+    // a query gap re-arms for the next open.60s bounds phantoms while outlasting real streams.
     private const long PendingTtlMs = 60000;
     private const long PendingEpisodeGapMs = 1000;
     private const int PendingMapMax = 128;
-    // a page re-reads once after this delay - identical pixels prove the
-    // upload finished; shorter would race slow streams, longer just keeps
-    // the conservative cover on a little more
     private const long SettleConfirmMs = 300;
 
-    /// <summary>Resolves a mask texture to its CPU-side pixels, reading the
-    /// game texture back through a staging copy on first use. Keyed by the
-    /// uld texture's path hash when the caller supplies one - a window's
-    /// texture gets a fresh SRV every time the addon reloads it, while the
-    /// pixels stay identical, so a successful read survives reopen cycles.
-    /// Failed and still-empty readbacks are NOT cached: the game streams the
-    /// upload in after the SRV exists, so the early attempts race it and
-    /// would otherwise poison the entry for the whole texture lifetime.
-    /// They retry on a spaced budget, then pin as permanently unreadable.</summary>
+    /// <summary>
+    /// Mask texture -> CPU pixels via staging copy, keyed by content hash so a read survives SRV reincarnation; failed reads
+    /// retry on a spaced budget, then pin unreadable.
+    /// </summary>
     public Page? GetPage(nint srv, uint contentKey = 0)
     {
         var key = contentKey != 0 ? ContentKeyBit | contentKey : (ulong)srv;
         if (_pages.TryGetValue(key, out var cached))
         {
-            // a page only graduates once a second live readback replays its
-            // pixels - an early read can hold a half-uploaded texture whose
-            // still-empty regions would quietly drop their masks
+            // A page only graduates once a second live readback replays its pixels.
             if (cached != null && !cached.Settled)
                 ConfirmSettled(key, srv, cached);
             if (cached != null)
                 return cached;
-            // pinned-unreadable - hold the pin only for the cooldown, then
-            // drop it and let the retry path re-attempt the read
+            // Hold the pin only for the cooldown, then drop it and let the retry path re-attempt.
             if (_pagePinAt.TryGetValue(key, out var pinAt)
                 && Environment.TickCount64 - pinAt < PinRearmMs)
                 return null;
@@ -525,9 +477,8 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         if (_pageRetryAt.TryGetValue(key, out var retryAt)
             && Environment.TickCount64 < retryAt)
             return null;
-        // a real read attempt proves the kernel exists - restart the pending
-        // window so the readback-retry phase is not timed against the span
-        // the key already spent waiting for its SRV
+        // A real read attempt proves the kernel exists -
+        // restart the pending window so retries are not timed against SRV wait time.
         _pending[key] = (Environment.TickCount64, Environment.TickCount64);
         var page = ReadPage(srv);
         if (page != null && !HasAnyAlpha(page))
@@ -556,17 +507,12 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         _pageRetryAt.Remove(key);
         _pagePinAt.Remove(key);
         _pending.Remove(key);
-        // fresh pages persist only after the confirm read proves them -
-        // otherwise a mid-upload snapshot would survive on disk
+        // Fresh pages persist only after the confirm read - a mid-upload snapshot would otherwise survive on disk.
         _settleAt[key] = Environment.TickCount64 + SettleConfirmMs;
         return page;
     }
 
-    /// <summary>The second live readback that proves a page's pixels are
-    /// final. Identical results settle the page and persist it for content
-    /// keys (rewriting also refreshes the file's timestamp for the prune
-    /// cap); a mismatch means the first read raced the upload - the live
-    /// page replaces the entry and re-arms the settle gate.</summary>
+    /// <summary>The second live readback that proves a page final - a mismatch means the first raced the upload, so the live page replaces it.</summary>
     private void ConfirmSettled(ulong key, nint srv, Page cached)
     {
         if (!_settleAt.TryGetValue(key, out var at)
@@ -598,9 +544,8 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
             && a.ChannelOffset.AsSpan().SequenceEqual(b.ChannelOffset)
             && a.Data.AsSpan().SequenceEqual(b.Data);
 
-    // one file per content key: magic, w, h, bpp, four channel offsets, then
-    // the raw pixel bytes - keyed by content hash, so the file survives SRV
-    // reincarnation exactly like the in-memory entry does
+    // One file per content key: magic, w, h, bpp, channel offsets, raw bytes -
+    // survives SRV reincarnation like the in-memory entry.
     private const int PageMagic = 0x4E504356; // "NPCV"
     private const int PageHeaderInts = 9;
     private const int PageFileMaxBytes = 64 * 1024 * 1024;
@@ -677,9 +622,6 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         }
     }
 
-    /// <summary>Caps the page folder by dropping the oldest files - a page
-    /// that stopped being asked for ages out with the files it rode in
-    /// on.</summary>
     private static void PruneCacheDir(string dir)
     {
         var files = new DirectoryInfo(dir).GetFiles("p*.pg");
@@ -691,27 +633,21 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
             try { files[i].Delete(); }
             catch (Exception)
             {
-                // a file that refuses to delete just stays - the cap is a
-                // bound on growth, not a hard limit
+                // A file that refuses to delete just stays - the cap is a bound on growth.
             }
         }
     }
 
-    /// <summary>True when a content key already owns a page - a pending node
-    /// whose pixels are cached still deserves its solid cover until its own
-    /// SRV wires up, so callers gate on this OR pending.</summary>
+    /// <summary>
+    /// True when a content key already owns a page -
+    /// a pending node with cached pixels still deserves its cover until its own SRV wires up.
+    /// </summary>
     public bool HasPage(uint contentKey)
         => contentKey != 0
             && _pages.TryGetValue(ContentKeyBit | contentKey, out var p)
             && p != null;
 
-    /// <summary>True while a key has no settled entry - readback still racing
-    /// the game's upload or retrying, or the resource's kernel texture has
-    /// not materialized yet. Bounded by <see cref="PendingTtlMs"/> per query
-    /// episode: a key that stays unresolved stops reporting pending so a
-    /// texture that never lands cannot hold a phantom cover, while a gap in
-    /// queries (window closed) re-arms the window for the next open.
-    /// Permanently failed reads pin a null entry and report not-pending.</summary>
+    /// <summary>True while a key has no settled entry - bounded by PendingTtlMs so a never-landing texture cannot hold a phantom cover.</summary>
     public bool PagePending(nint srv, uint contentKey = 0)
     {
         var key = contentKey != 0 ? ContentKeyBit | contentKey : (ulong)srv;
@@ -733,10 +669,10 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         return now - ep.First < PendingTtlMs;
     }
 
-    /// <summary>A texture whose upload has not landed yet reads back as all
-    /// zero alpha - indistinguishable from a genuinely empty sheet, but both
-    /// cases mean "no mask data", so treating it as pending only defers the
-    /// inevitable until real pixels arrive.</summary>
+    /// <summary>
+    /// A texture whose upload has not landed reads back as all-zero alpha - indistinguishable from a genuinely empty sheet;
+    /// both mean "no mask data".
+    /// </summary>
     private static bool HasAnyAlpha(Page page)
         => page.ChannelOffset[3] < 0
             || (AlphaStats(page, 0, 0, page.Width, page.Height, out var max, out _)
@@ -755,9 +691,7 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
             view->GetResource(&resource);
             if (resource == null)
                 return null;
-            // the SRV may wrap something that is not a 2D texture - probing
-            // via QueryInterface keeps a foreign resource from being read
-            // through the wrong vtable
+            // The SRV may wrap a non-2D resource - QueryInterface keeps a foreign resource from being read through the wrong vtable.
             var texIid = TerraFX.Interop.Windows.IID.IID_ID3D11Texture2D;
             if ((int)resource->QueryInterface(&texIid, (void**)&source) < 0
                 || source == null)
@@ -850,9 +784,7 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         }
     }
 
-    /// <summary>Decodes a BC1/BC2/BC3 staging buffer to straight RGBA. UI
-    /// atlases ship compressed - the target arrow lives in one - so masks need
-    /// real texels, not a rejected format.</summary>
+    /// <summary>Decodes a BC1/BC2/BC3 staging buffer to straight RGBA - UI atlases ship compressed.</summary>
     private static unsafe byte[] DecodeBc(byte* src, int rowPitch, int w, int h, int fmt)
     {
         var data = new byte[w * h * 4];
@@ -968,10 +900,10 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         _dirty[slot] = true;
     }
 
-    /// <summary>Bilinear resample of one channel plane into the slot - the dst
-    /// rect is already in coverage pixels, so pen sub-texel placement folds
-    /// into the resample exactly like the rasterizer's bilinear sampling.
-    /// <paramref name="alpha"/> bakes the mask's per-element cut strength in.</summary>
+    /// <summary>
+    /// Bilinear resample of one channel plane into the slot - sub-texel pen placement folds into the resample;
+    /// alpha bakes the cut strength in.
+    /// </summary>
     public void Blit(int slot, Page page, int channel, float alpha,
         float sx0, float sy0, float sx1, float sy1,
         float dx0, float dy0, float dx1, float dy1)
@@ -1023,8 +955,7 @@ internal sealed unsafe class NameplateCoverageBake : IDisposable
         }
     }
 
-    /// <summary>Applies the outline bleed the game draws past each glyph box -
-    /// a 3x3 max at the edge radius, matching the shader's tap pattern.</summary>
+    /// <summary>Applies the outline bleed the game draws past each glyph box - a 3x3 max at the edge radius.</summary>
     public void Dilate(int slot, int radiusX, int radiusY)
     {
         if (radiusX <= 0 && radiusY <= 0)

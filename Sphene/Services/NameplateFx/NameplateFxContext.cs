@@ -4,9 +4,8 @@ using System.Numerics;
 namespace Sphene.Services;
 
 /// <summary>
-/// Per-plate draw context handed to an effect each frame. Carries the plate's
-/// resolved screen bands, world position, stack order and render scale plus
-/// the mask bridge used to occlude a layer like the supporter icon.
+/// Per-plate draw context handed to an effect each frame - resolved screen bands, world position, stack order,
+/// render scale, mask bridge.
 /// </summary>
 public readonly struct NameplateFxContext
 {
@@ -23,19 +22,18 @@ public readonly struct NameplateFxContext
     public readonly Vector3 WorldPos;
     /// <summary>Nameplate stack order - higher renders in front.</summary>
     public readonly float Order;
-    /// <summary>The plate's real render scale (size option × distance).</summary>
+    /// <summary>The plate's real render scale (size option x distance).</summary>
     public readonly float Scale;
-    /// <summary>The plate's effective draw alpha (0-1) - effects multiply their
-    /// particle colors by it so they fade with the plate instead of popping.</summary>
+    /// <summary>
+    /// The plate's effective draw alpha (0-1) -
+    /// effects multiply their particle colors by it so they fade with the plate instead of popping.
+    /// </summary>
     public readonly float PlateAlpha;
-    /// <summary>Preview mode (settings galleries): <see cref="Begin"/> routes
-    /// layers through draw-list channels instead of the GPU mask - channel 0
-    /// holds behind-text passes, channel 1 the plate text and front passes.</summary>
+    /// <summary>Preview mode (settings galleries): layers route through draw-list channels - 0 behind text, 1 front.</summary>
     public readonly bool IsPreview;
     internal readonly SupporterNameplateService Host;
 
-    /// <summary>Opaque token returned by <see cref="Begin"/> in preview mode -
-    /// any nonzero value works since <see cref="End"/> checks for it first.</summary>
+    /// <summary>Opaque token returned by Begin in preview mode - any nonzero value works since End checks for it first.</summary>
     private const nint PreviewLayerToken = 1;
 
     internal NameplateFxContext(ImDrawListPtr draw, float time, int plate,
@@ -57,12 +55,7 @@ public readonly struct NameplateFxContext
         IsPreview = isPreview;
     }
 
-    /// <summary>
-    /// Context for UI previews (settings stage and effect gallery cells): no
-    /// world position or plate alpha, and the caller must have split
-    /// <paramref name="draw"/> into two channels - behind-text layers land on
-    /// channel 0 beneath the plate text, front layers on channel 1 above it.
-    /// </summary>
+    /// <summary>Context for UI previews - caller must split draw into two channels: 0 behind text, 1 front.</summary>
     public static NameplateFxContext ForPreview(ImDrawListPtr draw, float time, int plate,
         Vector4 nameBand, Vector4 titleBand, Vector4 inkRect, float scale,
         SupporterNameplateService host)
@@ -82,8 +75,7 @@ public readonly struct NameplateFxContext
     public Vector4 MainBand => TitleBand != Vector4.Zero ? TitleBand
         : NameBand != Vector4.Zero ? NameBand : InkRect;
 
-    /// <summary>Bounds generously covering anything an effect may draw around
-    /// the plate - used to bound the occluder collection.</summary>
+    /// <summary>Bounds generously covering anything an effect may draw around the plate - used to bound the occluder collection.</summary>
     public (Vector2 Min, Vector2 Max) FxBounds
     {
         get
@@ -93,9 +85,7 @@ public readonly struct NameplateFxContext
         }
     }
 
-    /// <summary>Begins an occluded draw layer - in preview mode a channel hop
-    /// instead of the GPU mask. Returns 0 when the mask path is unavailable -
-    /// the effect should still draw, just unoccluded.</summary>
+    /// <summary>Begins an occluded draw layer - channel hop in preview, GPU mask otherwise; 0 when the mask path is unavailable.</summary>
     public nint Begin(NameplateFxLayer layer)
     {
         if (IsPreview)

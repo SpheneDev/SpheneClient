@@ -25,7 +25,7 @@ namespace Sphene.UI.CharaDataHub;
 
 internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
 {
-    /// <summary>Flat sub-pages of the Character Data section · shared by the standalone window rail and the Hub-embedded rail.</summary>
+    /// <summary>Flat sub-pages of the Character Data section - shared by the standalone window rail and the Hub-embedded rail.</summary>
     public enum CharaDataPage
     {
         GposeTogether,
@@ -171,7 +171,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         if (_abbreviateCharaName)
         {
             var split = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            // Single-word names (pets, Brio actors) have no second part · abbreviate what exists.
+            // Single-word names (pets, Brio actors) have no second part - abbreviate what exists.
             if (split.Length >= 2 && split[0].Length > 0 && split[1].Length > 0)
             {
                 return split[0][0] + ". " + split[1][0] + ".";
@@ -210,8 +210,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
     {
         _closalCts = _closalCts.CancelRecreate();
         _disposalCts = _disposalCts.CancelRecreate();
-        // Reopening starts at the page top · the scroll child keeps its
-        // offset across close/open, so the sentinel is cleared instead.
+        // Reopening starts at the page top - the scroll child keeps its offset across close/open, so the sentinel is cleared.
         _lastDrawnStandalonePage = null;
     }
 
@@ -226,10 +225,13 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         base.Dispose(disposing);
     }
 
-    /// <summary>Raised when the active character data page changes through user navigation · args are (previous, next, embedded). The hub folds embedded-surface changes into its own breadcrumb/history.</summary>
+    /// <summary>
+    /// Raised when the active character data page changes - args are (previous, next, embedded);
+    /// the hub folds embedded changes into its own breadcrumb/history.
+    /// </summary>
     internal event Action<CharaDataPage, CharaDataPage, bool>? SubPageChanged;
 
-    /// <summary>The page the Hub-embedded character data shows · read by the hub for its crumb. The standalone window has its own page state.</summary>
+    /// <summary>The page the Hub-embedded character data shows - read by the hub for its crumb.</summary>
     internal CharaDataPage ActiveSubPageValue => _embeddedPage;
 
     /// <summary>Label of the embedded character data page for the hub breadcrumb.</summary>
@@ -242,9 +244,8 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Fresh entry into the Hub-embedded character data lands on the GPose
-    /// Together page · the embedded surface doesn't resurrect its last tab on
-    /// a new visit. History restores (SubPage on the hub location) bypass this.
+    /// Fresh entry into the Hub-embedded character data lands on the GPose Together page -
+    /// the embedded surface does not resurrect its last tab; history restores bypass this.
     /// </summary>
     internal void ResetEmbeddedNavigation()
     {
@@ -329,9 +330,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         SidebarButton("Settings", FontAwesomeIcon.Cog, CharaDataPage.Settings, accentGeneral);
     }
 
-    /// <summary>
-    /// The character data nav rendered inside the Sphene Hub rail.
-    /// </summary>
+    /// <summary>The character data nav rendered inside the Sphene Hub rail.</summary>
     internal void DrawEmbeddedRail(
         List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories = null,
         float pinnedCenterY = 0f)
@@ -348,10 +347,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// The active character data page rendered inside an already-scrollable
-    /// container (the Sphene Hub nav content child) · no own scroll area.
-    /// </summary>
+    /// <summary>The active character data page rendered inside an already-scrollable container - no own scroll area.</summary>
     internal void DrawEmbeddedContent()
     {
         var previousScope = _embeddedScope;
@@ -388,7 +384,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         => page is CharaDataPage.GposeTogether or CharaDataPage.GposeActors
             or CharaDataPage.PosesNearby or CharaDataPage.ApplyData;
 
-    /// <summary>Per-frame state refresh shared by both surfaces · no drawing, runs before rail and content.</summary>
+    /// <summary>Per-frame state refresh shared by both surfaces - no drawing, runs before rail and content.</summary>
     private void UpdateSharedState()
     {
         if (!_comboHybridUsedLastFrame)
@@ -405,9 +401,8 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
             UpdateFilteredFavorites();
         }
 
-        // The GPose target lookup crosses the framework thread · blocking the
-        // UI thread on it every frame stutters. Poll asynchronously instead:
-        // the result is consumed on the UI thread once the task completes.
+        // The GPose target lookup crosses the framework thread -
+        // blocking the UI thread per frame stutters. Poll asynchronously and consume the result on the UI thread.
         if (_gposeTargetPollTask?.IsCompletedSuccessfully == true)
         {
             var (address, canApply, name) = _gposeTargetPollTask.Result;
@@ -435,8 +430,8 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Single round-trip GPose target probe · mirrors CanApplyInGpose but also
-    /// reports the object address so the actor list can mark the live target.
+    /// Single round-trip GPose target probe -
+    /// mirrors CanApplyInGpose but also reports the object address so the actor list can mark the live target.
     /// </summary>
     private async Task<(nint Address, bool CanApply, string Name)> PollGposeTargetAsync()
     {
@@ -489,9 +484,8 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
 
     private void DrawPageContent()
     {
-        // Both surfaces share one scroll child each · switching pages keeps a
-        // stale scroll offset that shifts fresh content and leaves an empty
-        // tail. Snap back to the top so each page starts from its header.
+        // Switching pages keeps a stale scroll offset that shifts fresh content -
+        // snap back to top so each page starts from its header.
         if (_embeddedScope)
         {
             if (_lastDrawnEmbeddedPage != _activePage)
@@ -563,9 +557,10 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>The Apply-Data page re-hosted inside Data Analysis ("Character
-    /// Data") - runs through this window's services and GPose target state, so
-    /// there is exactly one apply path.</summary>
+    /// <summary>
+    /// The Apply-Data page re-hosted inside Data Analysis -
+    /// runs through this window's services and GPose target state so there is exactly one apply path.
+    /// </summary>
     internal void DrawApplyDataContent()
     {
         UpdateSharedState();
@@ -575,8 +570,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>The MCDF-Export page re-hosted inside Data Analysis ("Character
-    /// Data" → MCDF) - same single implementation as the legacy page.</summary>
+    /// <summary>The MCDF-Export page re-hosted inside Data Analysis - same single implementation as the legacy page.</summary>
     internal void DrawMcdfExportContent()
     {
         UpdateSharedState();
@@ -602,8 +596,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
             (FontAwesomeIcon.Cog, "Settings")
         ]);
         SpheneUI.Layout.BeginNavRail("charadata", railWidth, backdropPattern: true);
-        // Same top offset as the hub rail so the first button sits at the
-        // same height in both surfaces.
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         DrawNavItems(null, 0f);
         SpheneUI.Layout.EndNavRail();
@@ -679,13 +671,11 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
                 .FirstOrDefault(c => string.Equals(c.Name, actor.Name.TextValue, StringComparison.Ordinal));
             var isCurrentTarget = actor.Address == _gposeTargetAddress;
             var canDelete = !actor.Name.TextValue.StartsWith("Brio ", StringComparison.Ordinal);
-            // info + [trash] + undo · only present for handled actors
             var actionCount = handled == null ? 0 : (canDelete ? 3 : 2);
 
             SpheneUI.Layout.Group(() =>
             {
                 var rowStartX = ImGui.GetCursorPosX();
-                // Line 1: target button + actor name; actions docked right.
                 if (SpheneUI.Controls.IconButton("##target", FontAwesomeIcon.Crosshairs, size: iconBtn))
                 {
                     unsafe
@@ -707,8 +697,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
                 if (handled != null)
                 {
                     ImGui.SameLine();
-                    // Dock inside the row frame · the group box's inner padding
-                    // is the trailing margin, not the label-icon reserve.
                     SpheneUI.Controls.DockToCardEdge(actionCount * iconBtn
                         + (actionCount - 1) * spacingX + rowInset);
                     var id = string.IsNullOrEmpty(handled.MetaInfo.Uploader.UID) ? handled.MetaInfo.Id : handled.MetaInfo.FullId;
@@ -732,7 +720,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
                     SpheneUI.AttachTooltip($"Revert applied data from {CharaName(actor.Name.TextValue)}");
                 }
 
-                // Line 2: poses stored on the applied data.
                 if (handled != null)
                 {
                     ImGui.SetCursorPosX(rowStartX + iconBtn + SpheneUI.Spacing.X8.Scaled);
@@ -749,7 +736,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         DrawPageTitle("Apply Character Appearance",
             "Apply character data to a GPose actor · from favorites, codes, your own sets, shared data, or MCDF.");
 
-        // Target status strip · the action context every apply action binds to.
         if (_uiSharedService.IsInGpose)
         {
             var rowInset = ImGui.GetStyle().ItemInnerSpacing.X;
@@ -803,10 +789,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Segmented source switcher · replaces the old ImGui tab bar with the
-    /// design-system pill row the other hub pages use.
-    /// </summary>
+    /// <summary>Segmented source switcher - the design-system pill row the other hub pages use.</summary>
     private void DrawApplySourceTabs()
     {
         var accent = SpheneUI.Palette.EtherealPurple;
@@ -872,7 +855,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
                 var rowInset = ImGui.GetStyle().ItemInnerSpacing.X;
                 var iconBtn = ImGui.GetFrameHeight();
 
-                // Line 1: favorite star + code, action cluster docked right.
                 ImGui.AlignTextToFramePadding();
                 DrawFavorite(favorite.Key);
                 ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
@@ -939,7 +921,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
                     }
                 }, "Spawn Actor with Brio and apply Character Data", metaInfo, _hasValidGposeTarget, true);
 
-                // Line 2: muted owner + last use.
                 var uid = favorite.Key;
                 var sep = uid.IndexOf(':');
                 if (sep > 0) uid = uid[..sep];
@@ -1249,7 +1230,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
 
         SpheneUI.Layout.SectionCard(() =>
         {
-            // Numbered flow · same step language as the mod sharing pages.
             SpheneUI.Text.Muted("1 · Consent");
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
             SpheneUI.Controls.Toggle("I understand and want to export my character data", ref _readExport);
@@ -1304,7 +1284,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         var spacingX = ImGui.GetStyle().ItemSpacing.X;
         SpheneUI.Layout.Group(() =>
         {
-            // Line 1: favorite star + full id, meta actions docked right.
             ImGui.AlignTextToFramePadding();
             DrawAddOrRemoveFavorite(data);
             ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
@@ -1338,7 +1317,6 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
                 }
             }, "Spawn and Apply Character data", data, hasValidGposeTarget, true);
 
-            // Line 2: description + optional editor link.
             if (string.IsNullOrEmpty(data.Description))
             {
                 SpheneUI.Text.Muted("No description set");
@@ -1504,8 +1482,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Muted label column plus an inline value · the shared info-row
-    /// look for the hub's detail blocks.</summary>
+    /// <summary>Muted label column plus an inline value - the shared info-row look for the hub's detail blocks.</summary>
     private static void DrawInfoRow(string label, Action drawValue)
     {
         SpheneUI.Text.Muted(label);
@@ -1514,14 +1491,12 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Uniform page opener for every character data page: both surfaces
-    /// register the "?" flyout and draw the compact one-line intro since the
-    /// rail selection and window/hub chrome already carry the page title.
+    /// Uniform page opener for every character data page -
+    /// both surfaces register the "?" flyout and draw the one-line intro since the rail selection and chrome already carry
+    /// the title.
     /// </summary>
     private static void DrawPageTitle(string title, string intro)
     {
-        // Both surfaces: the rail selection and window/hub chrome already
-        // carry the title, so the page opens straight with its intro line.
         SpheneUI.Layout.RegisterPageHelp("charadata-" + title, () =>
         {
             SpheneUI.Text.MutedWrapped(intro, ImGui.GetCursorPosX() + 320f * SpheneUI.Scale);

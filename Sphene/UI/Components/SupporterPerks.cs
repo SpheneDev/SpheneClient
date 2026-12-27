@@ -8,9 +8,8 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Canonical, ordered catalog of everything supporter status unlocks plus the
-/// shared row renderer. Keep this the single source of truth so every promo
-/// surface (settings page, hub home card, future popups) stays in sync.
+/// Canonical, ordered catalog of everything supporter status unlocks plus the shared row renderer -
+/// the single source of truth so every promo surface stays in sync.
 /// </summary>
 internal static class SupporterPerks
 {
@@ -37,9 +36,8 @@ internal static class SupporterPerks
     ];
 
     /// <summary>
-    /// Renders the perk rows: tinted icon plate + bold title + muted
-    /// description. Pass <paramref name="max"/> to show only the first perks
-    /// (promo teasers); a "...and more" line is appended when truncated.
+    /// Renders the perk rows: tinted icon plate + bold title + muted description -
+    /// <paramref name="max"/> shows only the first perks (promo teasers) with a "...and more" line appended when truncated.
     /// </summary>
     public static void DrawList(int max = int.MaxValue)
     {
@@ -74,8 +72,7 @@ internal static class SupporterPerks
         var descSize = ImGui.CalcTextSize(perk.Description, wrapWidth: wrapW);
         var rowH = MathF.Max(plate, lineH + descGap + descSize.Y);
 
-        // bare glyph in the perk's own accent · the perk color is its
-        // identity marker, no tile behind it
+        // Bare glyph in the perk's own accent - the perk color is its identity marker, no tile behind it.
         var plateMin = rowMin + new Vector2(0f, (rowH - plate) * 0.5f);
         SpheneUI.Layout.SlotIcon(drawList, plateMin, plate, perk.Icon,
             SpheneUI.ColorUtils.WithAlpha(perk.Color, 0.9f));

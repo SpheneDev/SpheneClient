@@ -23,16 +23,12 @@ public class SpheneProfileManager : MediatorSubscriberBase
     private readonly SpheneConfigService _SpheneConfigService;
     private readonly ConcurrentDictionary<UserData, SpheneProfileData> _spheneProfiles = new(UserDataComparer.Instance);
     private readonly ConcurrentDictionary<UserData, API.Dto.User.UserProfileExtrasDto> _spheneProfileExtras = new(UserDataComparer.Instance);
-    /// <summary>Last seen identity row per uid - DisplayName/Alias resolve
-    /// for surfaces that only carry a uid (comments, staff rosters).</summary>
+    /// <summary>Last seen identity row per uid - DisplayName/Alias resolve for surfaces that only carry a uid (comments, staff rosters).</summary>
     private readonly ConcurrentDictionary<string, UserData> _userIdentities = new(StringComparer.Ordinal);
-    /// <summary>Entries the last-known payload stays visible for while a
-    /// background fetch revalidates - a change push never flashes the
-    /// placeholder. Carried lazily when the clear lands while offline.</summary>
+    /// <summary>Entries the last-known payload stays visible for during background revalidation - a change push never flashes the placeholder.</summary>
     private readonly ConcurrentDictionary<UserData, byte> _staleProfiles = new(UserDataComparer.Instance);
     private readonly ConcurrentDictionary<UserData, byte> _staleExtras = new(UserDataComparer.Instance);
-    /// <summary>One disk-seed per user per session - the disk cache
-    /// warm-starts the memory cache; the fetch still runs for freshness.</summary>
+    /// <summary>One disk-seed per user per session - the disk cache warm-starts the memory cache; the fetch still runs for freshness.</summary>
     private readonly ConcurrentDictionary<UserData, byte> _diskSeedAttempts = new(UserDataComparer.Instance);
     private readonly ProfileDiskCache _profileDiskCache;
     private static readonly TimeSpan _profileFetchRetryDelay = TimeSpan.FromSeconds(15);
@@ -56,9 +52,8 @@ public class SpheneProfileManager : MediatorSubscriberBase
         {
             if (msg.UserData != null)
             {
-                // keep the last-known payload visible - the background
-                // revalidation swaps it atomically instead of flashing the
-                // placeholder profile for a frame or more
+                // Keep the last-known payload visible -
+                // the background revalidation swaps it atomically instead of flashing the placeholder profile.
                 _staleProfiles[msg.UserData] = 0;
                 _staleExtras[msg.UserData] = 0;
                 TryRefreshStale(msg.UserData);
@@ -90,10 +85,8 @@ public class SpheneProfileManager : MediatorSubscriberBase
         {
             _profileFetchTracker.ResetFailures();
             _extrasFetchTracker.ResetFailures();
-            // Entries parked on the placeholder after a failed fetch are
-            // dropped so the next read pulls the real profile instead of
-            // waiting out the retry cooldown. Everything else survived the
-            // disconnect and goes stale - each next read revalidates lazily.
+            // Entries parked on the placeholder after a failed fetch are dropped so the next read pulls the real profile instead of
+            // waiting out the retry cooldown. Everything else goes stale and revalidates lazily.
             foreach (var kvp in _spheneProfiles)
             {
                 if (ReferenceEquals(kvp.Value, _defaultProfileData))
@@ -122,15 +115,13 @@ public class SpheneProfileManager : MediatorSubscriberBase
             return profile;
         }
 
-        // the persisted payload warm-starts the memory cache once per
-        // session - avatars render before the first server answer even lands
+        // The persisted payload warm-starts the memory cache once per session -
+        // avatars render before the first server answer lands.
         if (_diskSeedAttempts.TryAdd(data, 0))
         {
             _ = Task.Run(() => SeedFromDisk(data));
         }
 
-        // A hub read only makes sense while connected - offline reads return
-        // the uncached placeholder so no failed entry is ever parked.
         if (!_apiController.IsConnected)
         {
             return profile ?? _defaultProfileData;
@@ -138,8 +129,8 @@ public class SpheneProfileManager : MediatorSubscriberBase
 
         if (_profileFetchTracker.TryBeginFetch(data, DateTimeOffset.UtcNow))
         {
-            // a disk seed may land between the miss check and this store -
-            // never downgrade a real payload back to the loading placeholder
+            // A disk seed may land between the miss check and this store -
+            // never downgrade a real payload back to the loading placeholder.
             var entry = _spheneProfiles.AddOrUpdate(data, _loadingProfileData,
                 (_, existing) => ReferenceEquals(existing, _defaultProfileData)
                     ? _loadingProfileData : existing);
@@ -150,10 +141,7 @@ public class SpheneProfileManager : MediatorSubscriberBase
         return profile ?? _loadingProfileData;
     }
 
-    /// <summary>Warms the caches for a freshly added pair ahead of the first
-    /// row render: the persisted payload seeds memory (avatars survive
-    /// restarts/reconnects) and the live fetch revalidates it - by the time
-    /// the UI opens, real data is already in place.</summary>
+    /// <summary>Warms caches for a fresh pair before the first row render: persisted payload seeds memory, live fetch revalidates.</summary>
     public void WarmStart(UserData data)
     {
         if (_diskSeedAttempts.TryAdd(data, 0))
@@ -190,10 +178,8 @@ public class SpheneProfileManager : MediatorSubscriberBase
             || ReferenceEquals(profile, _loadingProfileData);
 
     /// <summary>
-    /// Lazily-fetched profile extras (gallery + blog) - heavier content kept off
-    /// the hot profile path. Null while loading; after a write the caller
-    /// patches the cached DTO via <see cref="UpdateProfileExtras"/> so no
-    /// refetch is needed.
+    /// Lazily-fetched profile extras (gallery + blog) - heavier content kept off the hot profile path; null while loading,
+    /// patched via UpdateProfileExtras after a write.
     /// </summary>
     public API.Dto.User.UserProfileExtrasDto? GetProfileExtras(UserData data)
     {
@@ -231,8 +217,7 @@ public class SpheneProfileManager : MediatorSubscriberBase
         }
     }
 
-    /// <summary>Best-known display string for a uid - DisplayName, then
-    /// Alias; never the uid itself. Null when nothing is cached.</summary>
+    /// <summary>Best-known display string for a uid - DisplayName, then Alias; never the uid itself. Null when nothing is cached.</summary>
     public string? GetPreferredName(string uid)
     {
         if (!_userIdentities.TryGetValue(uid, out var u)) return null;
@@ -278,8 +263,7 @@ public class SpheneProfileManager : MediatorSubscriberBase
         return result;
     }
 
-    /// <summary>Marks the cached extras stale - the next read keeps serving
-    /// the last payload while a background fetch swaps it atomically.</summary>
+    /// <summary>Marks the cached extras stale - the next read keeps serving the last payload while a background fetch swaps it atomically.</summary>
     public void InvalidateProfileExtras(UserData data)
     {
         _staleExtras[data] = 0;
@@ -299,7 +283,6 @@ public class SpheneProfileManager : MediatorSubscriberBase
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Failed to get profile extras for user {user}", data);
-            // no placeholder cached - a transient failure must not hide real extras
             _extrasFetchTracker.ReportFailed(data, DateTimeOffset.UtcNow);
         }
     }
@@ -320,9 +303,8 @@ public class SpheneProfileManager : MediatorSubscriberBase
         }
         catch (Exception ex)
         {
-            // The placeholder is parked but retryable - a failure must not pin
-            // it for the rest of the session. A revalidation failure keeps
-            // the last-known profile rather than downgrading it.
+            // The placeholder is parked but retryable -
+            // a failure must not pin it for the rest of the session.A revalidation failure keeps the last-known profile.
             Logger.LogWarning(ex, "Failed to get Profile from service for user {user}", data);
             if (!_spheneProfiles.TryGetValue(data, out var existing)
                 || ReferenceEquals(existing, _loadingProfileData))
@@ -333,9 +315,7 @@ public class SpheneProfileManager : MediatorSubscriberBase
         }
     }
 
-    /// <summary>Revalidates entries marked stale by a change push - lazy so
-    /// a reconnect cannot stampede, and skipped while a fetch is in
-    /// flight.</summary>
+    /// <summary>Revalidates entries marked stale by a change push - lazy so a reconnect cannot stampede, and skipped while a fetch is in flight.</summary>
     private void TryRefreshStale(UserData data)
     {
         if (!_apiController.IsConnected) return;
@@ -352,15 +332,12 @@ public class SpheneProfileManager : MediatorSubscriberBase
         }
     }
 
-    /// <summary>Seeds the memory caches from the persisted payload - runs
-    /// once per user per session, only fills entries that are still
-    /// missing/loading.</summary>
+    /// <summary>Seeds the memory caches from the persisted payload - runs once per user per session, only fills missing/loading entries.</summary>
     private void SeedFromDisk(UserData data)
     {
         try
         {
-            // a failure-parked default entry counts as missing - the disk
-            // payload is a better placeholder than the logo either way
+            // A failure-parked default entry counts as missing - the disk payload is a better placeholder than the logo either way.
             if (!_spheneProfiles.TryGetValue(data, out var current)
                 || ReferenceEquals(current, _loadingProfileData)
                 || ReferenceEquals(current, _defaultProfileData))
@@ -382,8 +359,6 @@ public class SpheneProfileManager : MediatorSubscriberBase
                 if (extras != null)
                 {
                     _spheneProfileExtras[data] = extras;
-                    // seeded extras are last-known data - the first read
-                    // revalidates them in the background
                     _staleExtras[data] = 0;
                 }
             }
@@ -394,9 +369,10 @@ public class SpheneProfileManager : MediatorSubscriberBase
         }
     }
 
-    /// <summary>Kicks compact avatar/banner decodes off the draw path when a
-    /// payload lands with changed bytes - the first rendered frame after a
-    /// seed or fetch finds the wrap already decoding.</summary>
+    /// <summary>
+    /// Kicks compact avatar/banner decodes off the draw path when a payload lands with changed bytes -
+    /// the first rendered frame finds the wrap already decoding.
+    /// </summary>
     private void PrewarmMedia(UserData data, SpheneProfileData? previous, SpheneProfileData current)
     {
         if (ReferenceEquals(current, _nsfwProfileData) || ReferenceEquals(current, _loadingProfileData)

@@ -5,11 +5,8 @@ using System.Text.RegularExpressions;
 namespace Sphene.Services.E2ee;
 
 /// <summary>
-/// Typed chat content carried INSIDE the sealed UTF-8 plaintext of the
-/// E2EE envelope. Wire format is a compact JSON object with a strict
-/// versioned marker so ordinary user text (including JSON-looking text)
-/// never collides. Adding a new <c>"t"</c> value is additive; older
-/// clients surface the raw text, which stays human-readable.
+/// Typed chat content inside the sealed UTF-8 plaintext -
+/// compact JSON with a versioned marker so ordinary text never collides; unknown types surface raw text.
 /// </summary>
 public static class ChatContentCodec
 {
@@ -36,8 +33,7 @@ public static class ChatContentCodec
     }
 
     /// <summary>
-    /// Strictly parses a GIF payload. Only returns true when the whole
-    /// decrypted body is exactly our typed object - unknown types,
+    /// Strictly parses a GIF payload - only true when the whole decrypted body is exactly our typed object; unknown types,
     /// trailing text, unknown providers and hostile ids all reject.
     /// </summary>
     public static bool TryParseGif(string? text, out GifContent? gif)
@@ -84,10 +80,10 @@ public static class ChatContentCodec
         }
     }
 
-    /// <summary>Provider ids this build can persist/parse. "klipy" is the
-    /// active provider; "giphy" stays accepted so messages sealed by the
-    /// earlier dev build still decode (they render as a bounded placeholder
-    /// since no GIPHY backend ships).</summary>
+    /// <summary>
+    /// Provider ids this build can persist/parse - "klipy" active;
+    /// "giphy" still accepted so messages sealed by the earlier dev build decode.
+    /// </summary>
     public static bool IsValidProviderId(string? provider, string? id)
         => (string.Equals(provider, "klipy", StringComparison.Ordinal)
                 || string.Equals(provider, "giphy", StringComparison.Ordinal))

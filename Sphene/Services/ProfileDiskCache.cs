@@ -6,19 +6,12 @@ using System.Text.Json;
 namespace Sphene.Services;
 
 /// <summary>
-/// Persistent warm-start cache for profile payloads under
-/// ConfigDirectory/profile-cache. Each user keeps two JSON documents
-/// (profile + extras) written through on every successful fetch, so a
-/// restart, reconnect or cache eviction can re-render the last-known
-/// avatar/blog instantly while the real fetch runs for freshness.
-/// Writes are atomic (tmp + move) and content-hashed to skip no-op
-/// rewrites; everything is best-effort - corruption just means a cold
-/// start like before.
+/// Persistent warm-start cache for profile payloads under ConfigDirectory/profile-cache - two JSON docs per user,
+/// write-through on fetch; atomic tmp+move writes.
 /// </summary>
 internal sealed class ProfileDiskCache
 {
-    /// <summary>Combined file cap (profile + extras) - pruned oldest-first
-    /// by last write on store so the directory stays bounded.</summary>
+    /// <summary>Combined file cap (profile + extras) - pruned oldest-first by last write on store so the directory stays bounded.</summary>
     private const int MaxEntries = 512;
 
     private readonly ILogger _logger;
@@ -31,8 +24,7 @@ internal sealed class ProfileDiskCache
         _directory = Path.Combine(pluginConfigDirectory, "profile-cache");
     }
 
-    /// <summary>Last persisted profile payload for the uid - null when
-    /// nothing is cached or the file cannot be read.</summary>
+    /// <summary>Last persisted profile payload for the uid - null when nothing is cached or the file cannot be read.</summary>
     public UserProfileDto? TryLoadProfile(string uid)
         => TryLoad<UserProfileDto>(PathFor(uid, ".profile.json"));
 
@@ -40,8 +32,7 @@ internal sealed class ProfileDiskCache
     public UserProfileExtrasDto? TryLoadExtras(string uid)
         => TryLoad<UserProfileExtrasDto>(PathFor(uid, ".extras.json"));
 
-    /// <summary>Write-through after a successful fetch - skipped when the
-    /// serialized payload matches the last write.</summary>
+    /// <summary>Write-through after a successful fetch - skipped when the serialized payload matches the last write.</summary>
     public void StoreProfile(UserProfileDto dto)
         => Store(PathFor(dto.User.UID, ".profile.json"), dto);
 

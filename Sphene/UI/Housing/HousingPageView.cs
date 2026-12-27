@@ -18,10 +18,8 @@ using Sphene.Utils;
 namespace Sphene.UI.Housing;
 
 /// <summary>
-/// Property-centric housing page. The list shows every detected/verified
-/// property with its region artwork · opening a property gets its own page
-/// where owned syncshells are assigned to its bound areas (outdoor, floors,
-/// interior) via GroupSetAreaBinding.
+/// Property-centric housing page - detected/verified properties with region art;
+/// each property page assigns owned syncshells to bound areas.
 /// </summary>
 public sealed class HousingPageView
 {
@@ -36,18 +34,13 @@ public sealed class HousingPageView
     private List<AreaBoundSyncshellDto> _boundShells = [];
     private Task? _refreshTask;
     private LocationInfo? _selected;
-    /// <summary>Key of the open property, or null on the list · used by the
-    /// hub to snapshot the detail location into its back/forward history.</summary>
+    /// <summary>Key of the open property, or null on the list - used by the hub to snapshot the detail location into its back/forward history.</summary>
     public string? SelectedKey => _selected is { } s ? PropertyKey(s) : null;
-    /// <summary>When set, property open/close goes through this callback
-    /// (the hub's navigation history) instead of mutating
-    /// <see cref="_selected"/> directly.</summary>
+    /// <summary>When set, property open/close goes through this callback (the hub's navigation history) instead of mutating _selected directly.</summary>
     public Action<LocationInfo?>? OnNavigate { get; set; }
-    /// <summary>Stable key for a property location · shared with the hub's
-    /// history entries.</summary>
+    /// <summary>Stable key for a property location - shared with the hub's history entries.</summary>
     public static string KeyOf(LocationInfo l) => PropertyKey(l);
-    /// <summary>Restores the open property from a history key; null closes
-    /// the detail and lands back on the list.</summary>
+    /// <summary>Restores the open property from a history key; null closes the detail and lands back on the list.</summary>
     public void SelectProperty(string? key)
     {
         if (key == null)
@@ -97,10 +90,8 @@ public sealed class HousingPageView
         }
     }
 
-    // ---------------------------------------------------------------- list
 
-    /// <summary>The Housing "?" flyout · shared by the hub rail's nav help
-    /// dock and the embedded page registration.</summary>
+    /// <summary>The Housing "?" flyout - shared by the hub rail's nav help dock and the embedded page registration.</summary>
     internal static void HousingHelpContent()
     {
         SpheneUI.Text.MutedWrapped(
@@ -155,7 +146,6 @@ public sealed class HousingPageView
         using var idScope = ImRaii.PushId("hp_" + key);
         var territoryName = AreaArt.TerritoryName(_dalamudUtilService.TerritoryData.Value, loc.TerritoryId);
 
-        // Fixed-height card: art thumb left, meta right, chevron at the edge.
         var min = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
         var scale = ImGuiHelpers.GlobalScale;
@@ -178,7 +168,6 @@ public sealed class HousingPageView
                 rounding: 8f * scale, corners: ImDrawFlags.RoundCornersLeft);
         }
 
-        // Meta text column (drawn after layout; absolute so it centers on the card).
         var boundCount = 0;
         foreach (var shell in _boundShells)
         {
@@ -202,7 +191,6 @@ public sealed class HousingPageView
             $"{territoryName} · {wardText} • {plotText}{roomText}" +
             (boundCount > 0 ? $"  ·  {boundCount} bound" : ""));
 
-        // Chevron at the right edge.
         using (SpheneUI.Icons.PushFont())
         {
             var chev = FontAwesomeIcon.ChevronRight.ToIconString();
@@ -229,17 +217,13 @@ public sealed class HousingPageView
         }
     }
 
-    // -------------------------------------------------------------- detail
 
     private void DrawDetail(LocationInfo loc)
     {
         var territoryName = AreaArt.TerritoryName(_dalamudUtilService.TerritoryData.Value, loc.TerritoryId);
         var scale = ImGuiHelpers.GlobalScale;
 
-        // Back lives in the hub's title-bar nav cluster (browser-style),
-        // no in-page back button here.
 
-        // Hero: region art cover or accent gradient · district name on scrim.
         var min = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
         var heroW = SpheneUI.Controls.BoundedAvailX();
@@ -312,8 +296,7 @@ public sealed class HousingPageView
         }
     }
 
-    /// <summary>One shell per card: identity + master toggle in the header,
-    /// fixed-size zone segments, and a collapsible settings block.</summary>
+    /// <summary>One shell per card: identity + master toggle in the header, fixed-size zone segments, and a collapsible settings block.</summary>
     private void DrawShellCard(GroupFullInfoDto group, LocationInfo loc)
     {
         var gid = group.Group!.GID;
@@ -373,8 +356,7 @@ public sealed class HousingPageView
         }, group.GroupAliasOrGID, icon: FontAwesomeIcon.Users);
     }
 
-    /// <summary>Fixed-size zone segments · they never stretch with the window
-    /// and icon + label sit centered inside each card.</summary>
+    /// <summary>Fixed-size zone segments - they never stretch with the window; icon + label sit centered inside each card.</summary>
     private void DrawZoneSegments(List<AreaBoundLocationDto> areas, LocationInfo loc,
         GroupFullInfoDto group)
     {
@@ -509,8 +491,7 @@ public sealed class HousingPageView
         Save(gid, group, areas);
     }
 
-    /// <summary>Master toggle · flips the shell's IsAreaBound flag while
-    /// keeping its bound areas intact.</summary>
+    /// <summary>Master toggle - flips the shell's IsAreaBound flag while keeping its bound areas intact.</summary>
     private void ToggleActive(string gid, GroupFullInfoDto group,
         List<AreaBoundLocationDto> areas, AreaBoundSyncshellDto? existing, bool on)
     {
@@ -540,8 +521,7 @@ public sealed class HousingPageView
         });
     }
 
-    /// <summary>Per-shell binding settings inside the card's collapse ·
-    /// writes the whole AreaBoundSettings block on change.</summary>
+    /// <summary>Per-shell binding settings inside the card's collapse - writes the whole AreaBoundSettings block on change.</summary>
     private void DrawBindingSettings(string gid, AreaBoundSyncshellDto? existing, bool saving)
     {
         var settings = existing?.Settings ?? new AreaBoundSettings();
@@ -637,7 +617,6 @@ public sealed class HousingPageView
         return false;
     }
 
-    // ---------------------------------------------------------------- data
 
     private List<GroupFullInfoDto> OwnedShells()
     {
@@ -726,8 +705,6 @@ public sealed class HousingPageView
                     }
                     await _apiController.GroupSetAreaBinding(dto).ConfigureAwait(false);
                 }
-                // Optimistic local update · without it the refresh refetches
-                // the pre-write state and the toggle visually snaps back.
                 var idx = _boundShells.FindIndex(
                     s => string.Equals(s.Group?.GID, gid, StringComparison.Ordinal));
                 if (snapshot.Count == 0)

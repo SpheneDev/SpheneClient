@@ -9,12 +9,8 @@ using Sphene.WebAPI;
 namespace Sphene.Services;
 
 /// <summary>
-/// Session-scoped pending-items store behind the icon notification bubble
-/// and the hub "Pending" card. Subscribes to the same mediator events the
-/// icon already tracks plus area-bound consents, keeps a bounded list, and
-/// lets rows acknowledge/dismiss individually. Pair requests are NOT stored
-/// here  ·  they are queried live from <see cref="PlayerData.Pairs.PairManager"/>
-/// so state never desyncs.
+/// Session-scoped pending-items store behind the icon bubble and hub "Pending" card -
+/// tracks mediator events plus area-bound consents. Pair requests stay live from PairManager.
 /// </summary>
 public class NotificationInboxService : DisposableMediatorSubscriberBase, IHostedService
 {
@@ -57,8 +53,7 @@ public class NotificationInboxService : DisposableMediatorSubscriberBase, IHoste
     public IReadOnlyList<InboxItem> GetItems() => _state.Snapshot();
     public int Count => _state.Count;
 
-    /// <summary>Removes one item (user dismissed or acted on it). Server
-    /// notifications are marked read on the server at the same time.</summary>
+    /// <summary>Removes one item (user dismissed or acted on it) - server notifications are marked read on the server at the same time.</summary>
     public void Dismiss(string id)
     {
         if (!_state.Remove(id)) return;
@@ -109,10 +104,10 @@ public class NotificationInboxService : DisposableMediatorSubscriberBase, IHoste
         _state.Add(ToInboxItem(dto));
     }
 
-    /// <summary>One row per unread conversation (stable chat:{uid} id) - the
-    /// title stays "New message from X", the detail refreshes to the latest
-    /// preview. Uses the locally resolved text (post-decryption) and is
-    /// skipped while that conversation is on screen.</summary>
+    /// <summary>
+    /// One row per unread conversation (stable chat:{uid} id) - detail refreshes to the latest preview;
+    /// skipped while that conversation is on screen.
+    /// </summary>
     private void OnChatMessage(ChatMessageReadyMessage msg)
     {
         var dto = msg.Entry.Dto;
@@ -154,8 +149,7 @@ public class NotificationInboxService : DisposableMediatorSubscriberBase, IHoste
             Source: "Sphene diagnostics"));
     }
 
-    /// <summary>Reconnect sync: pull unread durable notifications and drop
-    /// session entries the server no longer reports unread.</summary>
+    /// <summary>Reconnect sync: pull unread durable notifications and drop session entries the server no longer reports unread.</summary>
     private async Task SyncServerNotificationsAsync()
     {
         var generation = _state.BeginSync();

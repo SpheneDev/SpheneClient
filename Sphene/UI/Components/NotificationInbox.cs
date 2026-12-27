@@ -16,10 +16,8 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Shared pending-items list behind the icon notification bubble and the
-/// hub "Pending" card: live pair requests (accept / decline inline) plus
-/// the <see cref="NotificationInboxService"/> entries (mod transfers,
-/// updates, area-bound consents, notifications) with per-kind actions.
+/// Pending-items list behind the icon bubble and hub Pending card:
+/// pair requests (inline accept/decline) plus NotificationInboxService entries with per-kind actions.
 /// </summary>
 internal static class NotificationInbox
 {
@@ -227,8 +225,6 @@ internal static class NotificationInbox
         var textX = min.X + pad + avatarSize + pad;
         var textW = Math.Max(1f, min.X + rowW - pad - actionsW - spacing - textX);
 
-        // clicked rows expand to the full detail · action rows keep their
-        // click for the action itself.
         var expanded = Expanded.Contains(item.Id);
         var detailH = hasDetail
             ? (expanded
@@ -237,17 +233,13 @@ internal static class NotificationInbox
             : 0f;
         var rowH = Math.Max(avatarSize, lineH * 2 + (hasDetail ? detailH + 3f * scale : 0)) + pad * 2f;
 
-        // Card behind the item · separates entries visually inside the inbox
         var dl = ImGui.GetWindowDrawList();
         ImGui.Dummy(new Vector2(rowW, rowH));
         var hovered = ImGui.IsItemHovered();
         var visible = ImGui.IsItemVisible();
         var afterRow = ImGui.GetCursorScreenPos();
-        // IsItemClicked on the ID-0 dummy fires on mouse-down via rect test,
-        // while the icon buttons return on mouse-up - so a frame-level flag
-        // can never mask button hits. Instead the button strip is simply not
-        // part of the row's click zone: clicks at/inside the action buttons
-        // only ever reach those buttons.
+        // IsItemClicked on the ID-0 dummy fires on mouse-down via rect test while the icon buttons return on mouse-up -
+        // so the button strip is simply not part of the row's click zone.
         var avatarMin = min + new Vector2(pad, pad);
         var overAvatar = actor != null && hovered && ImGui.IsMouseHoveringRect(avatarMin, avatarMin + new Vector2(avatarSize));
         var rowClicked = !overAvatar && ImGui.IsItemClicked(ImGuiMouseButton.Left)
@@ -261,7 +253,6 @@ internal static class NotificationInbox
                 hovered ? tint : SpheneUI.Colors.Border,
                 hovered ? 0.55f : 0.3f)), radius);
 
-        // left text column: title + detail, vertically centered as a block
         var titleY = min.Y + pad + lineH;
         SpheneUI.Emoji.DrawEllipsizedLineAt(dl, new Vector2(textX, min.Y + pad),
             source, textW, tint);
@@ -288,7 +279,6 @@ internal static class NotificationInbox
             ImGui.SetCursorScreenPos(afterRow);
         }
 
-        // expanded rows draw the full detail, wrapped into the text column
         if (hasDetail && expanded)
         {
             SpheneUI.Emoji.DrawAt(dl,
@@ -296,10 +286,6 @@ internal static class NotificationInbox
                 item.Detail!, textW, SpheneUI.Colors.TextMuted);
         }
 
-        // action buttons · docked to the right edge, vertically centered.
-        // The → button only renders when the item actually has an action -
-        // a dead disabled button reads as a bug; the row itself is the
-        // click target for actionable items.
         var rowEnd = ImGui.GetCursorScreenPos();
         ImGui.SetCursorScreenPos(new Vector2(
             min.X + rowW - pad - actionsW,
@@ -323,7 +309,6 @@ internal static class NotificationInbox
         }
         SpheneUI.AttachTooltip("Dismiss");
 
-        // whole row activates the action · no-action rows expand instead
         if (act != null && rowClicked)
         {
             act.Invoke(mediator, inbox, item);
@@ -340,13 +325,10 @@ internal static class NotificationInbox
                 ? (expanded ? "Click to collapse" : "Click to read the full message")
                 : TooltipFor(item.Kind), hovered);
         }
-        // the button draw rewound the cursor into the card · put it back at
-        // the row end or the next item renders on top of this one.
         ImGui.SetCursorScreenPos(rowEnd);
         ImGui.PopID();
     }
 
-    /// <summary>Rows the user unfolded to read the full detail text.</summary>
     private static readonly HashSet<string> Expanded = new(StringComparer.Ordinal);
 
     private static string TooltipFor(InboxKind kind) => kind switch
@@ -392,21 +374,17 @@ internal static class NotificationInbox
         _ => null,
     };
 
-    /// <summary>Deep-links a durable server notification into the hub -
-    /// community content rows land on the shell's community page opened at
-    /// the notified item; everything else opens the community page when a
-    /// group is attached. Rows without any target dismiss only.</summary>
+    /// <summary>
+    /// Deep-links a durable server notification into the hub -
+    /// content rows land on the shell's community page at the notified item; untargeted rows dismiss only.
+    /// </summary>
     private static Action<SpheneMediator, NotificationInboxService, InboxItem>? ServerActionFor(
         InboxItem item)
     {
         if (item.Payload is not UserNotificationDto dto) return null;
         var itemId = long.TryParse(dto.ContentId, out var parsed) ? parsed : (long?)null;
-        // SubContentId carries the inner target - the comment to focus when
-        // the row points into a thread (comments, replies, mentions and
-        // comment-target reactions all publish it server-side).
+        // SubContentId carries the inner target - the comment to focus when the row points into a thread.
         var commentId = long.TryParse(dto.SubContentId, out var cid) ? cid : (long?)null;
-        // Blog targets deep-link into the Chronicle reader on the owner's
-        // profile.
         if (string.Equals(dto.ContentKind, "blog", StringComparison.Ordinal) && itemId != null)
         {
             return (m, inbox, i) =>
@@ -422,8 +400,6 @@ internal static class NotificationInbox
         {
             "news" => SyncshellCommunitySection.News,
             "event" => SyncshellCommunitySection.Events,
-            // comment/report rows have no hub-surface target - landing
-            // on the community page itself is the honest destination.
             _ => null,
         };
         if (string.IsNullOrEmpty(dto.GroupGID)) return null;

@@ -11,12 +11,9 @@ using Sphene.UI.Design;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// The one shared emoji picker. A host draws <see cref="TriggerButton"/> next
-/// to its composer and calls <see cref="Draw"/> every frame; the flyout
-/// anchors to the trigger, offers search, categories, recents and a skin-tone
-/// selector, and reports picks through the callback registered by the
-/// trigger. Selection NEVER submits - it only hands back the UTF-16 emoji
-/// sequence for caret insertion.
+/// The shared emoji picker - host draws TriggerButton + calls Draw;
+/// flyout anchors to the trigger with search/categories/recents/skin-tone. Selection hands back the UTF-16 sequence,
+/// never submits.
 /// </summary>
 public sealed class EmojiPicker
 {
@@ -51,8 +48,7 @@ public sealed class EmojiPicker
 
     public EmojiPicker(SpheneConfigService config) => _config = config;
 
-    /// <summary>Small smiley trigger; call where the button should render.
-    /// <paramref name="ghost"/> renders the borderless in-field style.</summary>
+    /// <summary>Small smiley trigger; call where the button should render - <paramref name="ghost"/> renders the borderless in-field style.</summary>
     public void TriggerButton(string flyoutId, Action<string> onPick, string tooltip = "Insert emoji",
         bool ghost = false)
     {
@@ -73,9 +69,10 @@ public sealed class EmojiPicker
         SpheneUI.AttachTooltip(tooltip);
     }
 
-    /// <summary>Opens the flyout without rendering the trigger button -
-    /// for hosts that draw their own affordance (feed reaction pills) and
-    /// only need the picker's selection surface.</summary>
+    /// <summary>
+    /// Opens the flyout without rendering the trigger button -
+    /// for hosts that draw their own affordance and only need the selection surface.
+    /// </summary>
     public void OpenFlyout(string flyoutId, Action<string> onPick)
     {
         _onPick = onPick;
@@ -131,7 +128,6 @@ public sealed class EmojiPicker
         var cats = SpheneUI.Emoji.CategoryIds;
         var count = cats == null ? 0 : Math.Min(cats.Count, CategoryIcons.Length);
         var btnW = MathF.Floor((panelW - (count) * 2f * scale) / (count + 1));
-        // recents slot first
         DrawCatButton(-1, FontAwesomeIcon.Clock, "Recently used", btnW);
         for (var i = 0; i < count; i++)
         {
@@ -173,7 +169,6 @@ public sealed class EmojiPicker
         }
         var cols = Math.Max(1, (int)((ImGui.GetContentRegionAvail().X + 2f * scale) / (cell + 2f * scale)));
         var rows = (entries.Count + cols - 1) / cols;
-        // manual virtualization: skip fully off-screen rows
         var rowH = cell + 2f * scale;
         var scrollY = ImGui.GetScrollY();
         var firstRow = Math.Max(0, (int)(scrollY / rowH) - 1);
@@ -242,7 +237,6 @@ public sealed class EmojiPicker
         {
             Pick(entry);
         }
-        // tone-variant sprite: draw over the base when a tone is active
         if (tone is >= 0 and <= 4 && entry.ToneCells != null
             && SpheneUI.Emoji.TrySpriteForKey(ToneKey(entry, tone), out var tuv0, out var tuv1))
         {
@@ -261,7 +255,6 @@ public sealed class EmojiPicker
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         var scale = SpheneUI.Scale;
         var swatch = 20f * scale;
-        // tone swatches: default + five skin tones rendered via the 🖐 cells
         DrawToneSwatch(-1, "Default skin tone", swatch);
         for (var t = 0; t < 5; t++)
         {
@@ -287,7 +280,6 @@ public sealed class EmojiPicker
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.FrameBgHover), 4f * scale);
         }
         var drawn = false;
-        // wave-hand base 1f44b has all five tone cells
         var key = tone < 0 ? "1f44b" : "1f44b_" + (EmojiCore.SkinToneBase + tone).ToString("x");
         if (SpheneUI.Emoji.TrySpriteForKey(key, out var uv0, out var uv1))
         {
@@ -331,7 +323,6 @@ public sealed class EmojiPicker
         _config.Save();
         _onPick?.Invoke(text);
         _filtered = null;
-        // keep the picker open for rapid multi-pick - matches common emoji UX
     }
 
     private List<SpheneUI.Emoji.Entry> Filtered()
@@ -352,7 +343,6 @@ public sealed class EmojiPicker
         var query = _search.Trim();
         if (_category < 0 && query.Length == 0)
         {
-            // recents view
             foreach (var text in _config.Current.RecentEmojis)
             {
                 var entry = FindByText(catalog, text);

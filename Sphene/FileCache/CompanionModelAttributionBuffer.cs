@@ -2,13 +2,11 @@ using Sphene.PlayerData.Data;
 
 namespace Sphene.FileCache;
 
-// Buffers companion resources whose monster model mismatches the currently expected type
-// identity. During a minion/mount type switch the stable type identity lags behind the object
-// by seconds while the new model's resources stream in immediately; hard-dropping those
-// mismatches loses one-shot lazy loads (avfx/scd) for the rest of the type's lifetime. Deferred
-// entries are re-evaluated against freshened identity: a match releases them into capture,
-// entries that never match expire as genuinely foreign. Entries are never released without a
-// matching positive expectation - absence of an expectation is not evidence of belonging.
+// Buffers companion resources whose monster model mismatches the expected type identity:
+// during a minion/mount type switch the stable identity lags by seconds while the new model's resources stream in
+// immediately, and hard-dropping them loses one-shot lazy loads.
+// Deferred entries re-evaluate against freshened identity - a match releases them into capture,
+// entries that never match expire as foreign. Nothing releases without a positive expectation.
 internal sealed class CompanionModelAttributionBuffer
 {
     internal static readonly TimeSpan DeferralTtl = TimeSpan.FromSeconds(10);
@@ -26,8 +24,8 @@ internal sealed class CompanionModelAttributionBuffer
         }
     }
 
-    // Returns true when the entry was newly deferred; duplicates by game path are merged keeping
-    // the earliest observation time so the expiry reflects the first miss, not the latest retry.
+    // True when the entry was newly deferred. Duplicates merge keeping the earliest observation time so expiry reflects the
+    // first miss, not the latest retry.
     public bool Defer(string gamePath, string resolvedPath, nint gameObjectAddress, DateTime observedUtc)
     {
         lock (_entries)
@@ -48,9 +46,9 @@ internal sealed class CompanionModelAttributionBuffer
         }
     }
 
-    // Partitions the buffer against the current expectation: matching entries come out for
-    // capture, entries older than the TTL are dropped as genuinely foreign, the rest stay
-    // deferred. expectedModelId of 0 means no positive expectation exists and nothing releases.
+    // Partitions the buffer against the current expectation: matching entries come out for capture,
+    // entries older than the TTL drop as foreign, the rest stay deferred -
+    // expectedModelId 0 means no positive expectation and nothing releases.
     public List<DeferredEntry> Reevaluate(ushort expectedModelId, DateTime nowUtc, out int expiredCount)
     {
         var released = new List<DeferredEntry>();

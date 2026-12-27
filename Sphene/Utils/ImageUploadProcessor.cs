@@ -7,17 +7,13 @@ using SixLabors.ImageSharp.Processing;
 namespace Sphene.Utils;
 
 /// <summary>
-/// Prepares picked image files for upload: decodes, downscales to a sane
-/// resolution and re-encodes to a storage-friendly format instead of
-/// rejecting large sources outright. Still frames become WebP (quality is
-/// stepped down until the byte cap fits), multi-frame sources stay GIF so
-/// animation survives the resize.
+/// Prepares picked images for upload: decode, downscale, re-encode -
+/// still frames become WebP (quality stepped until the cap fits), multi-frame stays GIF.
 /// </summary>
 public static class ImageUploadProcessor
 {
     /// <summary>A fully prepared upload payload.</summary>
-    /// <param name="Compressed">True when the source had to be re-encoded or
-    /// downscaled - the UI can surface that the file was adjusted.</param>
+    /// <param name="Compressed">True when the source had to be re-encoded or downscaled - the UI can surface that the file was adjusted.</param>
     public sealed record Prepared(byte[] Bytes, string Base64, string FileName,
         string ContentType, int Width, int Height, bool Compressed);
 
@@ -31,9 +27,8 @@ public static class ImageUploadProcessor
     private static readonly int[] QualitySteps = [85, 70, 55, 40, 25];
 
     /// <summary>
-    /// Reads <paramref name="filePath"/>, decodes and prepares an upload payload.
-    /// Returns null when the file is not a readable/supported image or stays
-    /// above <see cref="HardLimitBytes"/> after every compression step.
+    /// Reads filePath, decodes and prepares an upload payload -
+    /// null when the file is not a readable/supported image or stays above HardLimitBytes after every compression step.
     /// </summary>
     /// <param name="maxDimension">Longest edge in pixels - larger sources downscale.</param>
     /// <param name="softLimitBytes">Target byte cap the encoder tries to fit under.</param>
@@ -58,9 +53,8 @@ public static class ImageUploadProcessor
     }
 
     /// <summary>
-    /// Encodes an already-decoded image the same way <see cref="PrepareAsync"/>
-    /// does - used by the photo studio so editor output lands on the identical
-    /// upload format without a disk roundtrip.
+    /// Encodes an already-decoded image the same way PrepareAsync does -
+    /// used by the photo studio so editor output lands on the identical upload format without a disk roundtrip.
     /// </summary>
     /// <param name="fileNameBase">Name without extension for the produced file.</param>
     public static Prepared? PrepareFromImage(Image<Rgba32> image, string fileNameBase,
@@ -83,8 +77,7 @@ public static class ImageUploadProcessor
             softLimitBytes, compressed);
     }
 
-    /// <summary>Runs the WebP quality ladder, the halved-retry and the hard-cap
-    /// last resort on a working image.</summary>
+    /// <summary>Runs the WebP quality ladder, the halved-retry and the hard-cap last resort on a working image.</summary>
     private static Prepared? EncodeStill(Image<Rgba32> working, string fileNameBase,
         long softLimitBytes, bool compressed)
     {

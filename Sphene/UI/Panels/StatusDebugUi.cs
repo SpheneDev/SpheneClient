@@ -163,17 +163,14 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         
         Flags = ImGuiWindowFlags.None;
         
-        // Subscribe to communication events for logging
         Mediator.Subscribe<ConnectedMessage>(this, OnConnected);
         Mediator.Subscribe<DisconnectedMessage>(this, OnDisconnected);
         
-        // Subscribe to acknowledgment events
         Mediator.Subscribe<AcknowledgmentStatusChangedMessage>(this, OnAcknowledgmentStatusChanged);
         Mediator.Subscribe<AcknowledgmentReceivedMessage>(this, OnAcknowledgmentReceived);
         Mediator.Subscribe<AcknowledgmentTimeoutMessage>(this, OnAcknowledgmentTimeout);
         Mediator.Subscribe<AcknowledgmentBatchCompletedMessage>(this, OnAcknowledgmentBatchCompleted);
         
-        // Subscribe to notification events
         Mediator.Subscribe<NotificationMessage>(this, OnNotification);
         Mediator.Subscribe<CharacterDataApplicationCompletedMessage>(this, OnCharacterDataApplicationCompleted);
         Mediator.Subscribe<HubReconnectingMessage>(this, OnHubReconnecting);
@@ -186,8 +183,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         Mediator.Subscribe<CharacterDataCreatedMessage>(this,
             (msg) => _lastCreatedCharacterData = msg.CharacterData);
 
-        // Subscribe to health monitor events by monitoring the health status changes
-        // We'll use a timer to periodically check and log health status changes
+        // Monitor health status changes via a periodic check.
         _healthStatusTimer = new Timer(CheckHealthStatus, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
         
         LogCommunication("Status Debug UI initialized", "INFO");
@@ -205,7 +201,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             var healthStatus = _healthMonitor.GetHealthStatus();
             var circuitStatus = _circuitBreaker.GetStatus();
             
-            // Log health status changes
             if (healthStatus.IsHealthy != _lastHealthyState)
             {
                 var statusText = healthStatus.IsHealthy ? "HEALTHY" : "UNHEALTHY";
@@ -213,14 +208,12 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
                 _lastHealthyState = healthStatus.IsHealthy;
             }
             
-            // Log circuit breaker state changes
             if (circuitStatus.State != _lastCircuitBreakerState)
             {
                 LogCommunication($"Circuit breaker state changed from {_lastCircuitBreakerState} to {circuitStatus.State}", "CIRCUIT");
                 _lastCircuitBreakerState = circuitStatus.State;
             }
             
-            // Log consecutive failure count changes
             if (healthStatus.ConsecutiveFailures != _lastConsecutiveFailures && healthStatus.ConsecutiveFailures > 0)
             {
                 LogCommunication($"Consecutive failures: {healthStatus.ConsecutiveFailures}", "HEALTH");
@@ -291,8 +284,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.EndScrollArea();
     }
 
-    /// <summary>The active page body · shared by the standalone sidebar layout
-    /// and the hub-embedded surface.</summary>
+    /// <summary>The active page body - shared by the standalone sidebar layout and the hub-embedded surface.</summary>
     private void DrawActivePage(int unseenInboundRequestCount,
         IReadOnlyList<Pair> inboundRequests, IReadOnlyList<Pair> outboundRequests)
     {
@@ -407,10 +399,13 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         return min.X - marginX;
     }
 
-    /// <summary>Raised when the active debug page changes through user navigation · args are (previous, next, embedded). The hub folds embedded-surface changes into its own breadcrumb/history.</summary>
+    /// <summary>
+    /// Raised when the active debug page changes - args are (previous, next, embedded);
+    /// the hub folds embedded changes into its own breadcrumb/history.
+    /// </summary>
     internal event Action<StatusDebugPage, StatusDebugPage, bool>? SubPageChanged;
 
-    /// <summary>The page the Hub-embedded debug section shows · read by the hub for its crumb. The standalone window keeps its own state.</summary>
+    /// <summary>The page the Hub-embedded debug section shows - read by the hub for its crumb.</summary>
     internal StatusDebugPage ActiveSubPageValue => _embeddedPage;
 
     /// <summary>Label of the embedded debug page for the hub breadcrumb.</summary>
@@ -423,9 +418,8 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Fresh entry into the Hub-embedded debug section lands on Summary ·
-    /// the embedded surface doesn't resurrect its last page on a new visit.
-    /// History restores (SubPage on the hub location) bypass this.
+    /// Fresh entry into the Hub-embedded debug section lands on Summary -
+    /// the embedded surface does not resurrect its last page; history restores (SubPage on the hub location) bypass this.
     /// </summary>
     internal void ResetEmbeddedNavigation()
     {
@@ -455,10 +449,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         _ => "Summary",
     };
 
-    /// <summary>
-    /// The debug nav rendered inside the Sphene Hub rail · same pages as the
-    /// standalone sidebar, grouped by concern.
-    /// </summary>
+    /// <summary>The debug nav rendered inside the Sphene Hub rail - same pages as the standalone sidebar, grouped by concern.</summary>
     internal void DrawEmbeddedRail(
         List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories = null,
         float pinnedCenterY = 0f)
@@ -506,10 +497,7 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// The active debug page rendered inside an already-scrollable
-    /// container (the Sphene Hub nav content child) · no own scroll area.
-    /// </summary>
+    /// <summary>The active debug page rendered inside an already-scrollable container - no own scroll area.</summary>
     internal void DrawEmbeddedContent()
     {
         SpheneUI.Layout.RegisterPageHelp("statusdebug", () =>
@@ -1241,9 +1229,8 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
 
                     if (info.RecentScdLoads != null && info.RecentScdLoads.Count > 1)
                     {
-                        // parallel sound evidence: the headline row only carries the newest load, so
-                        // coexisting sounds - looping minion music vs a pair emote sound - would
-                        // overwrite each other. the trailing entries keep the other paths visible.
+                        // Parallel sound evidence: the headline row only carries the newest load,
+                        // so coexisting sounds would overwrite each other - trailing entries keep the other paths visible.
                         for (var loadIndex = 1; loadIndex < info.RecentScdLoads.Count; loadIndex++)
                         {
                             var observation = info.RecentScdLoads[loadIndex];
@@ -1474,14 +1461,12 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         SpheneUI.Text.Plain("Acknowledgment System Status");
         SpheneUI.Layout.Separator();
         
-        // Get metrics and configuration
         var sendMetrics = _acknowledgmentManager.GetMetrics();
         var resultMetrics = _sessionAcknowledgmentManager.GetResultMetrics();
         var config = _acknowledgmentManager.GetConfiguration();
         var pendingAcks = _sessionAcknowledgmentManager.GetPendingAcknowledgments();
         var successRate = resultMetrics.Total > 0 ? (double)resultMetrics.Success / resultMetrics.Total * 100d : 0d;
         
-        // Metrics overview
         SpheneUI.Text.Plain("Metrics Overview:");
         using (var metricsTable = SpheneUI.Tables.Begin("##AckMetrics", 4,
             ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
@@ -1507,7 +1492,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         }
         SpheneUI.Layout.VerticalSpace();
         
-        // Configuration settings
         if (SpheneUI.Controls.CollapsibleSection("Configuration"))
         {
             SpheneUI.Text.Plain($"Max Batch Size: {config.MaxBatchSize}");
@@ -1518,7 +1502,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             SpheneUI.Text.Plain($"Auto Retry Enabled: {(config.EnableAutoRetry ? "Yes" : "No")}");
         }
         
-        // Pending acknowledgments table
         if (SpheneUI.Controls.CollapsibleSection("Pending Acknowledgments"))
         {
             if (pendingAcks.Count == 0)
@@ -1602,7 +1585,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             }
         }
         
-        // Error statistics
         if (SpheneUI.Controls.CollapsibleSection("Error Statistics"))
         {
             if (resultMetrics.ErrorCounts.Count == 0)
@@ -1631,7 +1613,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             }
         }
         
-        // Priority statistics
         if (SpheneUI.Controls.CollapsibleSection("Priority Statistics"))
         {
             if (sendMetrics.PriorityCounts.Count == 0)
@@ -1739,7 +1720,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         
         SpheneUI.Layout.VerticalSpace();
         
-        // Circuit Breaker Status
         SpheneUI.Text.Plain("Circuit Breaker:");
         ImGui.SameLine();
         var stateColor = circuitStatus.State switch
@@ -1764,7 +1744,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         
         SpheneUI.Layout.VerticalSpace();
         
-        // Reset buttons
         if (SpheneUI.Controls.Button("Reset Circuit Breaker"))
         {
             _circuitBreaker.Reset();
@@ -2069,7 +2048,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         petActiveByPathRaw ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var petActiveByPath = NormalizePathMap(petActiveByPathRaw);
 
-        // Only show paths that were delivered as active
         var activeDeliveredPaths = deliveredByPath
             .Where(kvp => kvp.Value.IsActive)
             .Select(kvp => kvp.Key)
@@ -2108,7 +2086,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             deliveredByPath.TryGetValue(path, out var deliveredState);
             loadedByPath.TryGetValue(path, out var loadedSource);
             
-            // Check correct active paths based on ObjectKind
             var isMinionOrMountPath = deliveredState?.ObjectKinds.Contains("MinionOrMount") ?? false;
             var isPetPath = deliveredState?.ObjectKinds.Contains("Pet") ?? false;
             var activeByPath = isMinionOrMountPath ? minionActiveByPath 
@@ -2267,7 +2244,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         {
             _activePenumbraPathsErrors.Remove(uid);
             
-            // Get Player active paths
             var activePaths = await pair.GetCurrentPenumbraActivePathsByGamePathAsync().ConfigureAwait(false);
             _activePenumbraPathsByUid[uid] = NormalizePathMap(activePaths);
             
@@ -2322,7 +2298,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
             if (!state.IsActive) continue; // Only track paths flagged as active
             if (!ShouldTrackMismatchTrackerPath(gamePath, state.ObjectKinds)) continue;
 
-            // Check correct active paths based on ObjectKind
             var isMinionOrMountPath = state.ObjectKinds.Contains("MinionOrMount");
             var isPetPath = state.ObjectKinds.Contains("Pet");
             if ((isMinionOrMountPath || isPetPath) && !trackCompanions) continue;
@@ -2376,7 +2351,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         SpheneUI.Text.Wrapped("Tracks paths flagged as IsActive=true in delivered data but not active in Penumbra collection. Auto-refreshes every 10 seconds.");
         SpheneUI.Layout.Separator();
 
-        // Filter settings
         SpheneUI.Text.Plain("Filter Settings:");
         
         var trackEquipment = _configService.Current.MismatchTrackerTrackEquipmentPaths;
@@ -2467,9 +2441,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
         SpheneUI.Tables.Column("Object Kinds", ImGuiTableColumnFlags.WidthStretch, 0.8f);
         SpheneUI.Tables.HeaderRow();
 
-        // Sort by global mismatch percentage (based on total checks across all paths)
-        // A path with 500 mismatches out of 1000 global checks = 50%
-        // A path with 1 mismatch out of 1000 global checks = 0.1%
         foreach (var record in records
             .OrderByDescending(r => r.GlobalMismatchPercentage)
             .ThenByDescending(r => r.MismatchCount)
@@ -2527,7 +2498,6 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
 
     private string GetDisplayName(string uid)
     {
-        // Try to find the pair and get its alias
         foreach (var pair in _pairManager.DirectPairs)
         {
             if (string.Equals(pair.UserData.UID, uid, StringComparison.Ordinal))
@@ -3288,9 +3258,10 @@ public class StatusDebugUi : WindowMediatorSubscriberBase
     }
 
 
-    /// <summary>Builds the support-report debug-event snapshot independently
-    /// of the interactive Logs filters. The capture is always Debug+ and always
-    /// carries details, including APPLY details, while remaining bounded.</summary>
+    /// <summary>
+    /// Builds the support-report debug-event snapshot independently of the interactive Logs filters -
+    /// always Debug+ and always carries details, including APPLY details, while remaining bounded.
+    /// </summary>
     internal string BuildSupportDebugReportJson(int maxEntries = 1000, int maxBytes = 512 * 1024)
     {
         List<DebugLogEntry> snapshot;

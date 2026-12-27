@@ -8,17 +8,7 @@ using Sphene.WebAPI;
 
 namespace Sphene.Services;
 
-/// <summary>
-/// Session cache for the aggregated community feed (news, events, photos
-/// across the user's syncshells). Fetched once on demand and on hub
-/// reconnect  ·  never polled, so the UI reads a snapshot and a manual
-/// <see cref="Refresh"/> is the only network path.
-///
-/// Requests bind to the feed generation (<see cref="CommunityFeedStore"/>):
-/// a response landing after <see cref="Invalidate"/> - disconnect, profile
-/// switch, reconnect - is discarded instead of repopulating the stale cache,
-/// and the unlatched request flag lets the next render refetch cleanly.
-/// </summary>
+/// <summary>Session cache for the aggregated community feed - fetched on demand/reconnect, never polled; requests bind to the generation.</summary>
 public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedService
 {
     private readonly ApiController _apiController;
@@ -32,10 +22,6 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         _apiController = apiController;
         Mediator.Subscribe<HubReconnectedMessage>(this, (_) => Invalidate());
         Mediator.Subscribe<HubClosedMessage>(this, (_) => Invalidate());
-        // Community writes push per shell · invalidate lazily so the next
-        // render refetches once instead of fetching on every push.
-        // Reaction toggles push too - but likes/chips patch in place, so a
-        // reaction-only change must not collapse the whole feed into a reload
         Mediator.Subscribe<CommunityChangedMessage>(this, (msg) =>
         {
             var change = msg.Community;
@@ -45,9 +31,8 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         Mediator.Subscribe<UserReactionChangedMessage>(this, _ => ActivityChanged());
         Mediator.Subscribe<CommunityReactionWrittenMessage>(this, _ => ActivityChanged());
         Mediator.Subscribe<ClearProfileDataMessage>(this, (_) => Invalidate());
-        // Follow/unfollow changes the eligible set (followed shells feed
-        // public events) - a cached result, including an empty one, must
-        // re-resolve against the new set.
+        // Follow/unfollow changes the eligible set (followed shells feed public events) - a cached result,
+        // including an empty one, must re-resolve against the new set.
         Mediator.Subscribe<SyncshellFavoritesChangedMessage>(this, (_) => Invalidate());
     }
 
@@ -60,22 +45,16 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
     /// <summary>Another page is available via <see cref="LoadMoreAsync"/>.</summary>
     public bool HasMore => _store.HasMore;
 
-    /// <summary>The last first-page fetch failed - visible items stay up and
-    /// the feed surfaces a retry instead of the plain empty state.</summary>
+    /// <summary>The last first-page fetch failed - visible items stay up and the feed surfaces a retry instead of the plain empty state.</summary>
     public bool RefreshFailed => _store.RefreshFailed;
 
-    /// <summary>The last <see cref="LoadMoreAsync"/> failed - items and cursor
-    /// are untouched, so the same page can be retried.</summary>
+    /// <summary>The last LoadMoreAsync failed - items and cursor are untouched, so the same page can be retried.</summary>
     public bool PageFailed => _store.PageFailed;
 
-    /// <summary>The earliest eligible upcoming event for the highlight tile,
-    /// resolved by the server independently of feed paging - a later page
-    /// can never swap in a farther event. Null until the lookup lands.</summary>
+    /// <summary>Earliest eligible upcoming event for the highlight tile, resolved server-side independent of feed paging.</summary>
     public SyncshellCommunityFeedItemDto? NextEvent => _store.NextEvent;
 
-    /// <summary>Kicks the next-event lookup the first time the highlights
-    /// strip renders (idempotent, deduped per generation). Bound to the
-    /// feed generation - a profile switch discards a stale response.</summary>
+    /// <summary>Kicks the next-event lookup on first highlight render - generation-bound, so a profile switch discards stale responses.</summary>
     public void EnsureNextEventRequested()
     {
         if (!_store.ShouldRequestNextEvent(DateTime.UtcNow))
@@ -86,17 +65,9 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         _ = LoadNextEvent();
     }
 
-    /// <summary>
-    /// Kicks a fetch the first time a feed surface renders (idempotent).
-    /// Safe to call every frame  ·  deduped against in-flight requests.
-    /// After a failed attempt the request flag is released again, gated by
-    /// <see cref="CommunityFeedStore.RetryBackoff"/>, so the feed recovers on
-    /// its own instead of requiring a manual refresh.
-    /// </summary>
+    /// <summary>Kicks a fetch on first feed render (idempotent, deduped against in-flight). After failure the flag releases under RetryBackoff.</summary>
     public void EnsureRequested()
     {
-        // fetching while the hub is still building throws - stay pending
-        // and let the first post-connect ensure trigger the real request
         if (!_apiController.IsConnected
             || !_store.ShouldRequest(DateTime.UtcNow))
         {
@@ -106,9 +77,11 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         _ = Refresh();
     }
 
-    /// <summary>Marks the cache stale; the next <see cref="EnsureRequested"/>
-    /// refetches in the background while the last page stays visible.
-    /// In-flight responses bound to the old generation are discarded.</summary>
+    /// <summary>
+    /// Marks the cache stale;
+    /// the next EnsureRequested refetches in the background while the last page stays visible. In-flight responses bound to
+    /// the old generation are discarded.
+    /// </summary>
     public void Invalidate()
     {
         _store.Refresh();
@@ -121,9 +94,6 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         _forYouStore.ActivityChanged(DateTime.UtcNow);
     }
 
-    // ------------------------------------------------------------------
-    //  "For You" digest - a server-ranked slice, no client paging
-    // ------------------------------------------------------------------
 
     /// <summary>Ranked For You rows; empty until the first fetch lands.</summary>
     public IReadOnlyList<SyncshellCommunityFeedItemDto> ForYouItems => _forYouStore.Items;
@@ -134,8 +104,7 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
     /// <summary>The last For You fetch failed - the tab surfaces retry.</summary>
     public bool ForYouRefreshFailed => _forYouStore.RefreshFailed;
 
-    /// <summary>Same first-touch trigger as <see cref="EnsureRequested"/>,
-    /// bound to the For You store's own generation.</summary>
+    /// <summary>Same first-touch trigger as EnsureRequested, bound to the For You store's own generation.</summary>
     public void EnsureForYouRequested()
     {
         if (!_apiController.IsConnected
@@ -144,8 +113,7 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         _ = RefreshForYou();
     }
 
-    /// <summary>Development-only workbench seed for already-authorized live
-    /// presentation state. The production client never calls this path.</summary>
+    /// <summary>Development-only workbench seed for already-authorized live presentation state - the production client never calls this path.</summary>
     internal void DevSeed(IReadOnlyList<SyncshellCommunityFeedItemDto> items,
         bool hasMore, bool refreshFailed, bool pageFailed,
         SyncshellCommunityFeedItemDto? nextEvent,
@@ -192,9 +160,7 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         finally { _store.EndRequest(request); }
     }
 
-    /// <summary>Appends the next cursor page; no-op at the end or while a
-    /// fetch is in flight. New inserts between pages are deduped by identity.
-    /// A failed append leaves the visible items untouched and can be retried.</summary>
+    /// <summary>Appends the next cursor page; no-op at end or in-flight. Dedupes by identity; failed appends keep visible items.</summary>
     public async Task LoadMoreAsync()
     {
         if (!_store.TryBeginPage(out var request)) return;
@@ -212,9 +178,10 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         finally { _store.EndRequest(request); }
     }
 
-    /// <summary>Fetches the true next community event - a single narrow
-    /// call, not a feed page, so the result is correct no matter how far
-    /// the feed has paged.</summary>
+    /// <summary>
+    /// Fetches the true next community event - a single narrow call, not a feed page,
+    /// so the result is correct no matter how far the feed has paged.
+    /// </summary>
     private async Task LoadNextEvent()
     {
         if (!_store.TryBeginNextEvent(out var generation)) return;

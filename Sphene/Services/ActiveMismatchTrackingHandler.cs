@@ -21,14 +21,12 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
     private const int RequiredCriticalBoneDeformerScans = 2;
     private readonly Dictionary<string, int> _criticalBoneDeformerMismatchScans = new(StringComparer.OrdinalIgnoreCase);
     
-    // Critical files that require redraw when mismatched
     private static readonly HashSet<string> CriticalBoneDeformerFiles = new(StringComparer.OrdinalIgnoreCase)
     {
         "chara/xls/bonedeformer/human.pbd",
         "chara/xls/bonedeformer/human.pdb" // common typo variant
     };
     
-    // Equipment path prefixes to filter
     private static readonly string[] EquipmentPathPrefixes =
     {
         "chara/weapon/",
@@ -111,10 +109,8 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
 
         try
         {
-            // Count this as ONE scan/check for this pair (not per-path)
             var deliveredByPath = BuildDeliveredPathState(characterData);
             
-            // Get active paths for Player
             var playerActivePaths = pair.GetCurrentPenumbraActivePathsByGamePathAsync().GetAwaiter().GetResult();
 
             var trackCompanions = _configService.Current.MismatchTrackerTrackMinionMountAndPetPaths;
@@ -138,10 +134,8 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
 
                 if (!state.IsActive) continue;
 
-                // Apply path filtering based on config
                 if (!ShouldTrackPath(gamePath)) continue;
 
-                // Determine which active paths to check based on ObjectKind
                 var isMinionOrMountPath = state.ObjectKinds.Contains("MinionOrMount");
                 var isPetPath = state.ObjectKinds.Contains("Pet");
                 if ((isMinionOrMountPath || isPetPath) && !trackCompanions)
@@ -160,7 +154,6 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
                     mismatchCount++;
                     hasAnyMismatch = true;
 
-                    // Check if this is a critical bone deformer file
                     if (CriticalBoneDeformerFiles.Contains(gamePath) && !isMinionOrMountPath && !isPetPath)
                     {
                         var mismatchKey = uid + "|" + gamePath;
@@ -186,7 +179,6 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
                 _criticalBoneDeformerMismatchScans.Remove(staleKey);
             }
 
-            // Record one scan for this pair with mismatch status
             _tracker.RecordScan(uid, hasAnyMismatch);
 
             if (mismatchCount > 0)
@@ -194,13 +186,11 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
                 _logger.LogDebug("[MismatchTracker] {uid}: {active} active delivered, {mismatch} mismatches found", uid, activeDeliveredCount, mismatchCount);
             }
             
-            // the redraw escalation for bone deformers is intentionally retired: receiver evidence
-            // (2026-12-23, pair Z6NUXNPPVR) showed the file resolving ACTIVE for 20-30s after every
-            // redraw and then leaving the enumerable resource set again - the game reads bone deformer
-            // tables into memory structures and releases them, so 'not active' is the normal permanent
-            // state of a perfectly applied redirect, not breakage. every escalation redraw was pure
-            // cost: it interrupted emote playback, flickered the pair and restarted companion sounds
-            // without changing any user-visible outcome. the scans stay as diagnostics only.
+            // Redraw escalation for bone deformers is intentionally retired:
+            // receiver evidence showed the file resolving ACTIVE for 20-30s after every redraw then leaving the enumerable resource set -
+            // the game reads bone deformer tables into memory and releases them, so "not active" is the normal state of a perfectly applied redirect.
+            // Every escalation redraw was pure cost (interrupted emotes, flicker, restarted companion sounds). The scans stay as
+            // diagnostics only.
             if (hasCriticalBoneDeformerMismatch)
             {
                 foreach (var key in currentCriticalMismatchKeys)
@@ -253,29 +243,24 @@ public sealed class ActiveMismatchTrackingHandler : IMediatorSubscriber, IHosted
     {
         var config = _configService.Current;
         
-        // Check equipment paths (weapon, equipment, accessory)
         var isEquipmentPath = EquipmentPathPrefixes.Any(prefix => gamePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         if (isEquipmentPath && !config.MismatchTrackerTrackEquipmentPaths)
         {
             return false;
         }
         
-        // Check file extension filters
         var extension = System.IO.Path.GetExtension(gamePath).ToLowerInvariant();
         
-        // .phyb files
         if (string.Equals(extension, ".phyb", StringComparison.Ordinal) && !config.MismatchTrackerTrackPhybFiles)
         {
             return false;
         }
         
-        // .skp files
         if (string.Equals(extension, ".skp", StringComparison.Ordinal) && !config.MismatchTrackerTrackSkpFiles)
         {
             return false;
         }
         
-        // .pbd files
         if (string.Equals(extension, ".pbd", StringComparison.Ordinal) && !config.MismatchTrackerTrackPbdFiles)
         {
             return false;

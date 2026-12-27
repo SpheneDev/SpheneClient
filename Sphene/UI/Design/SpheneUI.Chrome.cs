@@ -15,18 +15,12 @@ namespace Sphene.UI.Design;
 
 public static partial class SpheneUI
 {
-    /// <summary>
-    /// Window chrome: custom title bars, collapse animations, window blur and
-    /// the shared surface/border rendering used by cards and scroll areas.
-    /// </summary>
+    /// <summary>Window chrome: custom title bars, collapse animations, window blur and the shared surface/border rendering.</summary>
     public static class Chrome
     {
         internal const float TitleBarPaddingX = 12f;
 
-        /// <summary>
-        /// Vertical title bar padding · density-aware so the chrome itself
-        /// shrinks in Compact windows and breathes in Comfortable ones.
-        /// </summary>
+        /// <summary>Vertical title bar padding - density-aware.</summary>
         internal static float TitleBarPaddingY => Density.Current switch
         {
             DensityProfile.Compact => 5f,
@@ -68,12 +62,7 @@ public static partial class SpheneUI
         private const float WindowBlurNoiseOpacity = 0f;
         private static readonly Vector4 WindowBlurTint = new(0.02f, 0.02f, 0.03f, 0.08f);
 
-        /// <summary>
-        /// Largest useful window size in unscaled units · 94% of the main
-        /// viewport's work area (screen minus taskbar), so a window can never
-        /// demand more than the display has. Falls back to the IO display
-        /// size when the viewport reports nothing.
-        /// </summary>
+        /// <summary>Largest useful window size in unscaled units - 94% of the main viewport work area; falls back to IO display size.</summary>
         public static Vector2 WorkAreaMax
         {
             get
@@ -89,11 +78,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Clamps the window's <see cref="Window.SizeConstraints"/> minimum
-        /// and its default <see cref="Window.Size"/> to <see cref="WorkAreaMax"/>.
-        /// Called every PreDraw by the window base class - resolution and UI
-        /// scale changes are picked up live. <c>ImGuiCond.Always</c> sizes
-        /// (fold animation) are left alone.
+        /// Clamps the window's SizeConstraints minimum and default Size to WorkAreaMax -
+        /// called every PreDraw so resolution/scale changes apply live.
         /// </summary>
         public static void FitToWorkArea(Window window)
         {
@@ -105,8 +91,7 @@ public static partial class SpheneUI
             if (window.SizeConstraints is { } constraints)
             {
                 var min = Vector2.Min(constraints.MinimumSize, fit);
-                // MaximumSize Zero is the "unbounded" sentinel - clamping it
-                // to min would pin the window at its minimum size forever.
+                // MaximumSize Zero is the "unbounded" sentinel - clamping it would pin the window at minimum size forever.
                 var max = constraints.MaximumSize == Vector2.Zero
                     ? fit
                     : Vector2.Max(constraints.MaximumSize, min);
@@ -133,7 +118,7 @@ public static partial class SpheneUI
         public static float TitleBarHeight =>
             ImGui.GetFrameHeight() + TitleBarPaddingY * 2f * SpheneUI.Scale;
 
-        /// <summary>Title bar height in unscaled units · for <c>Window.Size</c> math.</summary>
+        /// <summary>Title bar height in unscaled units - for Window.Size math.</summary>
         public static float TitleBarHeightUnscaled => TitleBarHeight / SpheneUI.Scale;
 
         /// <summary>A button on the right side of a <see cref="TitleBar"/>.</summary>
@@ -145,8 +130,6 @@ public static partial class SpheneUI
         {
             public bool Collapsed;
             public float Amount;
-            // Workbench live-mirror override: applied and cleared inside
-            // UpdateCollapse where the window context is available.
             public bool? OverrideCollapsed;
             public Vector2 OpenSize;
             public WindowSizeConstraints? SavedConstraints;
@@ -155,12 +138,8 @@ public static partial class SpheneUI
             public Vector2? SavedPos;
             public ImGuiCond SavedPosCondition;
             public ImGuiWindowFlags SavedFlags;
-            // Right edge + top of the window at toggle time · width-collapsing
-            // windows shrink toward this anchor so the fold control stays
-            // under the cursor.
             public Vector2 AnchorRightTop;
-            // Set while the collapse animation forces the window position  · 
-            // released once the animation settles so the strip drags again.
+            // Set while the collapse animation forces the window position - released once settled so the strip drags again.
             public bool PositionPinned;
         }
 
@@ -182,16 +161,13 @@ public static partial class SpheneUI
             => t < 0.5f ? 4f * t * t * t : 1f - MathF.Pow(-2f * t + 2f, 3f) * 0.5f;
 
         /// <summary>
-        /// Call in <c>PreDraw</c> of a collapsible window before
-        /// <c>base.PreDraw()</c>. Animates the window height between its open
-        /// size and the title bar. <paramref name="collapsedWidthUnscaled"/>,
-        /// when positive, shrinks the width alongside the height toward that
-        /// collapsed size instead of keeping the open width.
+        /// Call in PreDraw of a collapsible window before base.PreDraw() - animates height between open size and title bar;
+        /// a positive collapsedWidthUnscaled shrinks the width too.
         /// </summary>
-        /// <summary>Requests a fold-state change from outside the window draw.
-        /// Consumed inside <see cref="UpdateCollapse"/> where window context is
-        /// available; the target is snapped without animation so a time-frozen
-        /// renderer still lands on the requested end state.</summary>
+        /// <summary>
+        /// Requests a fold-state change from outside the window draw - consumed inside UpdateCollapse;
+        /// the target is snapped without animation.
+        /// </summary>
         internal static void SetFoldOverride(string windowName, bool collapsed)
         {
             GetFold(windowName).OverrideCollapsed = collapsed;
@@ -231,9 +207,8 @@ public static partial class SpheneUI
                     window.Flags = fold.SavedFlags;
                     if (collapsedWidthUnscaled > 0f && fold.AnchorRightTop != Vector2.Zero)
                     {
-                        // The ease can leave the previous frame just short of
-                        // the open width. Hold the final position/size for one
-                        // more frame or the right edge overshoots permanently.
+                        // The ease can leave the previous frame just short of the open width -
+                        // hold the final pos/size one more frame or the right edge overshoots permanently.
                         window.Size = fold.OpenSize / SpheneUI.Scale;
                         window.SizeCondition = ImGuiCond.Always;
                         window.Position = new Vector2(fold.AnchorRightTop.X - fold.OpenSize.X,
@@ -286,18 +261,13 @@ public static partial class SpheneUI
             var width = collapsedWidthUnscaled > 0f
                 ? float.Lerp(fold.OpenSize.X, collapsedWidthUnscaled * scale, t)
                 : window.Size?.X * scale ?? fold.OpenSize.X;
-            // ImGui window rects rasterize to whole pixels; anchoring a
-            // fractional size lets each fold cycle shave off the right edge.
             var widthPixels = collapsedWidthUnscaled > 0f
                 ? MathF.Max(1f, MathF.Ceiling(width))
                 : MathF.Max(width, 1f);
             window.Size = new Vector2(widthPixels / scale, MathF.Max(height, 1f) / scale);
             window.SizeCondition = ImGuiCond.Always;
-            // While the size animates, pin the window so its right edge stays
-            // on the toggle-time anchor · the fold button rides along under
-            // the cursor instead of sliding away to the left. Once the
-            // animation settles the position is released again so the
-            // collapsed strip stays draggable.
+            // While the size animates, pin the window so its right edge stays on the toggle-time anchor -
+            // the fold button rides along under the cursor. Released once settled.
             if (collapsedWidthUnscaled > 0f && animating && fold.AnchorRightTop != Vector2.Zero)
             {
                 window.Position = new Vector2(fold.AnchorRightTop.X - widthPixels, fold.AnchorRightTop.Y);
@@ -313,15 +283,15 @@ public static partial class SpheneUI
             window.Flags |= ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
         }
 
-        /// <summary>Fold amount 0..1 for the window (0 = fully open). Draw content with alpha fade while &lt; 1.</summary>
+        /// <summary>Fold amount 0..1 for the window (0 = fully open). Fade content while < 1.</summary>
         public static float CollapseAmount(string windowName)
             => EaseCollapse(GetFold(windowName).Amount);
 
-        /// <summary>True once the window is fully folded · skip drawing the content.</summary>
+        /// <summary>True once fully folded - skip drawing the content.</summary>
         public static bool IsCollapsed(string windowName)
             => CollapseAmount(windowName) >= 1f;
 
-        /// <summary>Current fold target state · drives chevron icons on custom bars.</summary>
+        /// <summary>Current fold target state - drives chevron icons on custom bars.</summary>
         internal static bool FoldCollapsed(string windowName)
             => GetFold(windowName).Collapsed;
 
@@ -337,10 +307,7 @@ public static partial class SpheneUI
             fold.Collapsed = !fold.Collapsed;
         }
 
-        /// <summary>
-        /// Restores a folded window instantly · reopening a window that was
-        /// closed while collapsed lands maximized, not mid-fold.
-        /// </summary>
+        /// <summary>Restores a folded window instantly - reopening a window closed while collapsed lands maximized.</summary>
         public static void ResetFold(Window window, string windowName)
         {
             var fold = GetFold(windowName);
@@ -368,10 +335,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Draws a custom title bar at the current cursor position and moves the
-        /// cursor below it. The bar area drags the window when clicked and held.
-        /// Call as the first thing inside <c>DrawInternal</c> on windows that
-        /// set <see cref="ImGuiWindowFlags.NoTitleBar"/>.
+        /// Draws a custom title bar at the cursor and moves the cursor below it; the bar area drags the window.
+        /// Call first inside DrawInternal on NoTitleBar windows.
         /// </summary>
         public static void TitleBar(string windowName, string title,
             FontAwesomeIcon? leadingIcon = null, Vector4? accentColor = null,
@@ -387,7 +352,6 @@ public static partial class SpheneUI
                     fold.Collapsed ? "Expand" : "Collapse",
                     () => ToggleFold(windowName));
                 var buttons = rightButtons?.ToList() ?? [];
-                // Keep leading brand-icon buttons grouped on the far left, collapse after them
                 var insertAt = 0;
                 while (insertAt < buttons.Count && buttons[insertAt].BrandIcon.HasValue)
                 {
@@ -412,9 +376,7 @@ public static partial class SpheneUI
             DrawWindowSurface(drawList, windowPos, windowPos + ImGui.GetWindowSize(), style.WindowRounding);
             DrawTitleBarBackground(drawList, min, max, windowPos.Y + ImGui.GetWindowSize().Y,
                 style.WindowRounding, accent);
-            // No item covers the bar · ImGui's native window move handles
-            // dragging at Begin time (moving the window mid-frame via
-            // SetWindowPos leaves that frame's content behind).
+            // No item covers the bar - ImGui's native window move handles dragging at Begin time.
             var leftEndX = DrawTitleBarLeft(min, headerHeight, title, leadingIcon, accent, leadingTexture);
             if (middleContent != null)
             {
@@ -435,11 +397,7 @@ public static partial class SpheneUI
                 max.Y + TitleBarContentGap * scale));
         }
 
-        /// <summary>
-        /// Draws the window surface: an opaque gradient body plus a border ring
-        /// built from two rounded fills so the frame keeps uniform thickness at
-        /// the corners.
-        /// </summary>
+        /// <summary>Draws the window surface: opaque gradient body plus a border ring built from two rounded fills for uniform corner thickness.</summary>
         internal static void DrawWindowSurface(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float windowRounding)
         {
@@ -461,9 +419,6 @@ public static partial class SpheneUI
         internal static void WindowSurfaceGradient(out Vector4 topColor, out Vector4 bottomColor)
         {
             var bg = ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg];
-            // Flat: any top/bottom difference quantizes into visible bands on
-            // large dark surfaces · the depth cue comes from rails and cards
-            // instead, and the nav-content backing samples the same tone.
             topColor = bg;
             bottomColor = bg;
         }
@@ -497,9 +452,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Width the right-side buttons plus trailing text will occupy  · 
-        /// mirrors <see cref="DrawTitleBarRight"/>'s layout so middle content
-        /// can size itself without overlapping the button zone.
+        /// Width the right-side buttons plus trailing text will occupy -
+        /// mirrors DrawTitleBarRight's layout so middle content can size itself.
         /// </summary>
         private static float MeasureTitleBarRightWidth(float buttonSize, float barHeight,
             IReadOnlyList<TitleBarButton>? rightButtons, string? trailingText, float scale)
@@ -579,7 +533,6 @@ public static partial class SpheneUI
                     var button = rightButtons[i];
                     if (button.BrandIcon.HasValue)
                     {
-                        // Consecutive brand buttons form one joined strip
                         var runStart = i;
                         while (runStart - 1 >= 0 && rightButtons[runStart - 1].BrandIcon.HasValue)
                         {
@@ -621,10 +574,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Draws a small notification badge at the top-right corner of a title
-        /// bar button · a filled circle with a counter (clamped to 9+).
-        /// </summary>
+        /// <summary>Draws a notification badge at the top-right corner of a title bar button - filled circle with counter clamped to 9+.</summary>
         internal static void DrawTitleBarButtonBadge(Vector2 buttonPos, float buttonSize,
             int badgeCount, float scale)
         {
@@ -651,11 +601,7 @@ public static partial class SpheneUI
             drawList.AddText(center - textSize * 0.5f, textColor, label);
         }
 
-        /// <summary>
-        /// Draws a run of brand-icon title bar buttons as one joined strip
-        /// spanning the full bar height minus the accent line, using the shared
-        /// <see cref="SpheneBrandIcons.BrandStrip"/> renderer.
-        /// </summary>
+        /// <summary>Draws a run of brand-icon title bar buttons as one joined strip via the shared BrandStrip renderer.</summary>
         private static void DrawBrandButtonStrip(
             IReadOnlyList<TitleBarButton> buttons, int start, int count,
             Vector2 pos, float segWidth, float height)
@@ -672,10 +618,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Breadcrumb pill ("Parent › Current") for title bars and header
-        /// rows · a dark scrim + thin border keeps it legible over imagery.
-        /// The parent segment is clickable when <paramref name="onParentClick"/>
-        /// is set; overlong text ellipsizes (parent drops first, then the label).
+        /// Breadcrumb pill ("Parent - Current") for title bars - the parent segment is clickable when onParentClick is set;
+        /// overlong text ellipsizes.
         /// </summary>
         internal static void CrumbPill(Vector2 pillMin, float maxWidth,
             string? parentLabel, string currentLabel, Action? onParentClick = null)
@@ -693,7 +637,7 @@ public static partial class SpheneUI
             var currentText = Text.Ellipsize(currentLabel, MathF.Max(24f * scale, maxTextW - parentW));
             if (ImGui.CalcTextSize(currentText).X + parentW > maxTextW)
             {
-                // still too wide · drop the parent before shrinking further
+                // Still too wide - drop the parent before shrinking further.
                 parentLabel = null;
                 parentW = 0f;
                 currentText = Text.Ellipsize(currentLabel, maxTextW);
@@ -742,11 +686,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Prepends Dalamud's blur-behind effect to the current window draw
-        /// list so the scene behind the window shows through frosted. Must be
-        /// called inside the window (after ImGui.Begin). Only takes effect on
-        /// the main viewport; <paramref name="strengthFactor"/> is the
-        /// user-facing [0,1] blur amount.
+        /// Prepend Dalamud's blur-behind effect to the window draw list so the scene shows through frosted -
+        /// call inside the window after Begin; main viewport only; strengthFactor is the user-facing blur amount.
         /// </summary>
 #if SPHENE_DEV_BRIDGE
         private static bool _devReferenceRenderingActive;
@@ -783,9 +724,7 @@ public static partial class SpheneUI
                 noiseOpacity: noiseOpacity);
         }
 
-        /// <summary>
-        /// Applies the general window blur theme setting for the current window.
-        /// </summary>
+        /// <summary>Applies the general window blur theme setting for the current window.</summary>
         public static void ThemedWindowBlur()
         {
             var theme = Theme.Current;
@@ -796,11 +735,7 @@ public static partial class SpheneUI
 
         internal static float SmoothStep(float t) => t * t * (3f - 2f * t);
 
-        /// <summary>
-        /// Opaque lip color for a scroll fade. Stays fully solid until the last
-        /// third of the shrink range, then dissolves so the band disappears
-        /// without a hard pop at the scroll boundary.
-        /// </summary>
+        /// <summary>Opaque lip color for a scroll fade - solid until the last third of the shrink range, then dissolves.</summary>
         internal static Vector4 FadeLip(Vector4 baseColor, float strength)
         {
             var alpha = ScrollFadeMaxAlpha * Math.Clamp(strength / 0.35f, 0f, 1f);
@@ -808,10 +743,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Fills a vertical gradient band. Corners with a radius are drawn as
-        /// horizontal strips whose per-side inset follows the circle so the
-        /// fade hugs the rounding instead of stopping short of it or painting
-        /// past it.
+        /// Fills a vertical gradient band -
+        /// corners are drawn as horizontal strips whose per-side inset follows the circle so the fade hugs the rounding.
         /// </summary>
         internal static void VerticalFade(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             Vector4 topColor, Vector4 bottomColor,
@@ -872,10 +805,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Paints the corner squares outside the child's rounding with the
-        /// window surface color so content can never visually spill past the
-        /// rounded edge. The border must be redrawn afterwards since the mask
-        /// covers its arcs.
+        /// Paints the corner squares outside the child's rounding with the window surface color so content cannot spill past the
+        /// edge; the border must be redrawn afterwards.
         /// </summary>
         internal static void CornerSpillMasks(Vector2 min, Vector2 max,
             Vector2 parentMin, Vector2 parentMax)
@@ -897,12 +828,7 @@ public static partial class SpheneUI
             drawList.PopClipRect();
         }
 
-        /// <summary>
-        /// Fills the area inside a corner square but outside the corner circle
-        /// using thin horizontal strips so spilled content is covered without
-        /// touching the rounded frame. Each strip is tinted with the surface
-        /// gradient at its Y.
-        /// </summary>
+        /// <summary>Fills the area inside a corner square but outside the corner circle via thin horizontal strips tinted with the surface gradient.</summary>
         internal static void CornerCrescent(ImDrawListPtr drawList, Vector2 corner,
             float dirX, float dirY, float radius, Vector2 parentMin, Vector2 parentMax)
         {
@@ -924,11 +850,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Draws a child frame as filled edge strips and annulus corner sectors
-        /// so every part · including the corner arcs · keeps exactly borderSize
-        /// thickness. With <paramref name="openTop"/> the straight top segment
-        /// is omitted while the top corner arcs are kept, making the frame read
-        /// as open at the top.
+        /// Draws a child frame as filled edge strips and annulus corner sectors so every part keeps exactly borderSize thickness;
+        /// openTop omits the straight top segment while keeping the top arcs.
         /// </summary>
         internal static void RoundedFrame(Vector2 min, Vector2 max, float rounding,
             float borderSize, bool openTop)
@@ -940,9 +863,7 @@ public static partial class SpheneUI
             const float halfPi = MathF.PI * 0.5f;
             const int segments = 10;
 
-            // Intersect, not replace: the strips live inside min..max anyway,
-            // and a child that overflows the parent viewport must never paint
-            // its frame below the window edge.
+            // Intersect, not replace: a child that overflows the parent viewport must never paint its frame below the window edge.
             drawList.PushClipRect(min - new Vector2(2f, 2f), max + new Vector2(2f, 2f), true);
             drawList.AddRectFilled(new Vector2(min.X, min.Y + r), new Vector2(min.X + b, max.Y - r), color);
             drawList.AddRectFilled(new Vector2(max.X - b, min.Y + r), new Vector2(max.X, max.Y - r), color);
@@ -978,10 +899,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Re-strokes the parent window border when a scroll area reaches a
-        /// window edge. Fades and overlays draw after ImGui's own border pass,
-        /// so a fresh stroke on top keeps the border visually dominant at every
-        /// edge.
+        /// Re-strokes the parent window border when a scroll area reaches a window edge -
+        /// keeps the border visually dominant over fades/overlays.
         /// </summary>
         internal static void RedrawWindowBorder(Vector2 min, Vector2 max,
             Vector2 parentMin, Vector2 parentMax, float tolerance)
@@ -1001,8 +920,7 @@ public static partial class SpheneUI
             {
                 return;
             }
-            // Window draw list keeps this in the window's z-order so overlapping
-            // windows cover it; the explicit clip reaches past the child bounds.
+            // Window draw list keeps this in the window's z-order. The explicit clip reaches past the child bounds.
             ImGui.PushClipRect(parentMin, parentMax, false);
             ImGui.GetWindowDrawList().AddRect(parentMin, parentMax,
                 ImGui.GetColorU32(ImGuiCol.Border), style.WindowRounding,
@@ -1016,20 +934,12 @@ public static partial class SpheneUI
             float? fadeMinY = null, float strength = 1f, bool drawHints = true)
         {
             var scale = SpheneUI.Scale;
-            // Below a small dead zone there is no meaningful "more content" to
-            // hint at. Above it the strength ramps below ease the band in and
-            // out over the whole fade range, so the lip dissolves smoothly
-            // instead of popping off at a hard line-height cut - that cut
-            // flickered the fade on/off whenever scrollMax jittered across the
-            // line at the overflow boundary.
+            // Below a small dead zone there is no meaningful "more content" to hint at. Above it the strength ramps ease the band
+            // in/out over the whole fade range instead of popping at a hard cut.
             if (scrollMaxY <= ScrollFadeDeadZone * scale)
             {
                 return;
             }
-            // Fade strength: 1 while far from the end, shrinks to 0 as the edge
-            // approaches so the band narrows and its opaque lip dissolves softly.
-            // The external strength factor lets callers keep the hints hidden
-            // while the content they would hint at is not revealed yet.
             var fadeRange = ScrollFadeHeight * scale;
             var upStrength = Math.Clamp(scrollY / fadeRange, 0f, 1f) * strength;
             var downStrength = Math.Clamp((scrollMaxY - scrollY) / fadeRange, 0f, 1f) * strength;
@@ -1055,15 +965,11 @@ public static partial class SpheneUI
             innerMax.X = MathF.Min(innerMax.X, parentMax.X - outerBorder);
             innerMax.Y = MathF.Min(innerMax.Y, parentMax.Y - outerBorder);
 
-            // An explicit fade span overrides the child bounds (e.g. a rail that
-            // reaches the window edge while its child is inset by padding).
             if (fadeSpanX.HasValue)
             {
                 inner.X = Math.Clamp(fadeSpanX.Value.X, parentMin.X, innerMax.X);
                 innerMax.X = Math.Clamp(fadeSpanX.Value.Y, inner.X, parentMax.X);
             }
-            // A non-negative edge padding anchors the fade to the window's inner
-            // edge so it can span wider or narrower than the child itself.
             else if (edgePaddingX >= 0f)
             {
                 inner.X = parentMin.X + outerBorder + edgePaddingX;
@@ -1074,8 +980,6 @@ public static partial class SpheneUI
                 }
             }
 
-            // An explicit top edge lets the fade reach above the child bounds,
-            // e.g. docking under a title bar accent line.
             if (fadeMinY.HasValue)
             {
                 inner.Y = Math.Clamp(fadeMinY.Value, parentMin.Y, innerMax.Y);
@@ -1089,9 +993,7 @@ public static partial class SpheneUI
             var childRadius = border ? MathF.Max(0f, style.ChildRounding - edgeInset) : 0f;
             var windowRadius = MathF.Max(0f, style.WindowRounding - outerBorder);
 
-            // A fade reaching the window's inner edge must hug the window's
-            // corner arcs so it never paints over the border or outside the
-            // silhouette.
+            // A fade reaching the window's inner edge must hug the corner arcs so it never paints over the border.
             var edgeTol = 1.5f * scale;
             var touchTop = inner.Y <= parentMin.Y + outerBorder + edgeTol;
             var touchBottom = innerMax.Y >= parentMax.Y - outerBorder - edgeTol;
@@ -1139,10 +1041,8 @@ public static partial class SpheneUI
         private const float GripAnimSpeed = 8f;
 
         /// <summary>
-        /// Stamps the window's bottom-right corner with a background triangle
-        /// on the window draw list so the native resize grip is fully hidden,
-        /// then draws a themed grip on top with hover/active feedback. The real
-        /// ImGui resize hit test stays functional underneath.
+        /// Stamps the bottom-right corner with a background triangle hiding the native resize grip,
+        /// then draws a themed grip with hover/active feedback - the real ImGui hit test stays functional.
         /// </summary>
         internal static void GripCorner(Vector2 corner, bool gripHeld, float gripAnim,
             out bool newHeld, out float newAnim)
@@ -1176,8 +1076,7 @@ public static partial class SpheneUI
             var t = newAnim;
 
             var normal = style.Colors[(int)ImGuiCol.ResizeGrip];
-            // Hover/active are derived instead of read: scopes may hide the
-            // native variants (alpha 0) to suppress ImGui's border-resize ticks.
+            // Hover/active are derived instead of read - scopes may hide the native variants to suppress border-resize ticks.
             var hover = GripHighlight(normal, 0.18f);
             var active = GripHighlight(normal, 0.34f);
             var background = style.Colors[(int)ImGuiCol.WindowBg];
@@ -1198,10 +1097,6 @@ public static partial class SpheneUI
             }
             else
             {
-                // The stamp follows the window's rounded silhouette: right
-                // edge down to the arc, the quarter-circle corner, the bottom
-                // edge · the hypotenuse closes it. Same triangle minus the
-                // notch the rounding carved out.
                 var arcCenter = corner - new Vector2(rounding, rounding);
                 drawList.PathLineTo(new Vector2(corner.X, corner.Y - stampSize));
                 drawList.PathLineTo(new Vector2(corner.X, arcCenter.Y));
@@ -1264,13 +1159,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Fills a rounded horizontal gradient · used by progress bars,
-        /// transmission bars, primary buttons and active nav pills.
-        /// <paramref name="corners"/> selects which corners round - absent
-        /// corners stay square (segmented bars). Rendered as a
-        /// vertex-coloured fan (<see cref="Media.FillRoundedGradient"/>) so
-        /// the blend follows the exact rounded silhouette - pill toggles
-        /// keep their shape and show no cap seams at any size.
+        /// Fills a rounded horizontal gradient - used by progress/transmission bars, primary buttons and active nav pills.
+        /// Rendered as a vertex-coloured fan so the blend follows the exact silhouette.
         /// </summary>
         internal static void RoundedHorizontalGradient(ImDrawListPtr drawList, Vector2 a, Vector2 b,
             float rounding, Vector4 startColor, Vector4 endColor,
@@ -1281,9 +1171,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Section card backdrop: a breathing bloom that follows the
-        /// bottom-right corner arc, a few star glints riding it, and
-        /// slow-twinkling motes near the top.
+        /// Section card backdrop: a breathing bloom following the bottom-right corner arc, star glints,
+        /// and slow-twinkling motes near the top.
         /// </summary>
         internal static void SectionCardBackdrop(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float rounding, Vector4 accent)
@@ -1297,13 +1186,10 @@ public static partial class SpheneUI
 
             var scale = SpheneUI.Scale;
             var time = (float)ImGui.GetTime();
-            // Clip at the card bounds minus a pixel so the glow hugs the border
-            // instead of leaving a dark gap in front of it.
             drawList.PushClipRect(min + new Vector2(1f, 1f), max - new Vector2(1f, 1f), true);
 
             CardBloom(drawList, max, rounding, accent, time);
 
-            // A few slow-twinkling motes scattered near the top of the card.
             for (var k = 0; k < SectionCardMoteCount; k++)
             {
                 var twinkle = MathF.Max(0f, MathF.Sin(time * SectionCardMoteSpeed + k * 2.1f));
@@ -1323,13 +1209,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Breathing corner bloom: one radial fan centred on the
-        /// bottom-right arc centre whose rim is literally the card's
-        /// silhouette · along the bottom edge, around the corner arc, up
-        /// the right edge, then back around on the disc's own arc. Vertex
-        /// alpha follows the radial profile per point, so the glow is the
-        /// exact crop of a soft disc by the rounded card: round
-        /// everywhere, no clipped straight edges.
+        /// Breathing corner bloom: one radial fan centred on the bottom-right arc whose rim is literally the card's silhouette -
+        /// the exact crop of a soft disc by the rounded card.
         /// </summary>
         private static void CardBloom(ImDrawListPtr drawList, Vector2 max,
             float rounding, Vector4 accent, float time)
@@ -1413,10 +1294,7 @@ public static partial class SpheneUI
             return CardBloomRingAlpha * falloff * falloff * pulse;
         }
 
-        /// <summary>
-        /// Accent card backdrop: a soft top glow plus the shared corner
-        /// bloom that follows the bottom-right arc.
-        /// </summary>
+        /// <summary>Accent card backdrop: soft top glow plus the shared corner bloom.</summary>
         internal static void AccentCardBackdrop(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float rounding, Vector4 accent)
         {
@@ -1443,19 +1321,16 @@ public static partial class SpheneUI
     }
 
     /// <summary>
-    /// The shared content-bounds stack. Card regions and scroll areas push the
-    /// screen-space (left, right) edge content must stay inside; labeled
-    /// controls dock to <see cref="CurrentRight"/>.
+    /// The shared content-bounds stack - card regions and scroll areas push the screen-space (left,
+    /// right) edge content must stay inside; labeled controls dock to CurrentRight.
     /// </summary>
     internal static class ContentBounds
     {
         private static readonly Stack<Vector2> _stack = new();
 
         /// <summary>
-        /// Sentinel bound entry meaning "no active bound". Pushed while a
-        /// separate window (styled popup, modal) is drawn so helpers dock
-        /// against that window's own content region instead of a stale bound
-        /// rendered underneath it.
+        /// Sentinel bound entry meaning "no active bound" - pushed while a separate window (styled popup,
+        /// modal) is drawn so helpers dock against that window's region.
         /// </summary>
         private static readonly Vector2 NoBound = new(-1f, -1f);
 

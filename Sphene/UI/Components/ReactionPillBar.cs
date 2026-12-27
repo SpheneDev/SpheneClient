@@ -6,33 +6,24 @@ using Sphene.UI.Design;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// The one reactions capsule - a rounded pill holding emoji chips (sprite +
-/// count, own reactions accent-lit) with a trailing ghost smiley+plus
-/// add button (the Discord/Slack/Material add-reaction idiom). Shared by feed rows and comment-thread reaction bars so the
-/// reaction surface looks and behaves identically everywhere. Rendering is
-/// drawlist-based like the feed rows: hit zones come back as screen rects
-/// and the host routes clicks (row buttons or an overlay invisible button).
-/// Chips clamp to the available width; hidden ones collapse into a muted
-/// overflow count before the add button.
+/// The reactions capsule - pill of emoji chips (sprite+count, own accent-lit) with a trailing ghost add button.
+/// Drawlist-based: hit zones return as rects; hidden chips collapse into an overflow count.
 /// </summary>
 internal static class ReactionPillBar
 {
-    /// <summary>Vertical air inside the capsule, scaled - total height is
-    /// lineH + 2×pad.</summary>
+    /// <summary>Vertical air inside the capsule, scaled - total height is lineH + 2x pad.</summary>
     public static float PadY(float scale) => 3.5f * scale;
 
     public static float Height(float lineH, float scale)
         => lineH + 2f * PadY(scale);
 
-    /// <summary>Noto Sans cap-height ratio - digit ink spans baseline-capH
-    /// to baseline, so optical centering needs the cap geometry, not the
-    /// line box.</summary>
+    /// <summary>
+    /// Noto Sans cap-height ratio - digit ink spans baseline-capH to baseline, so optical centering needs the cap geometry,
+    /// not the line box.
+    /// </summary>
     private const float CapHeightRatio = 0.71f;
 
-    /// <summary>AddText y position so digit/capital glyph ink lands
-    /// optically centered on <paramref name="centerY"/> - plain line-box
-    /// centering leaves digits floating high because the box carries
-    /// ascender/descender air the digits never use.</summary>
+    /// <summary>AddText y position so digit/capital ink lands optically centered on centerY - line-box centering floats digits high.</summary>
     public static float OpticalTextY(float centerY, float lineH)
     {
         var ascent = ImGui.GetFont().Ascent;
@@ -40,17 +31,13 @@ internal static class ReactionPillBar
         return centerY - (ascent - capH * 0.5f);
     }
 
-    /// <summary>Width of a FontAwesome icon rendered at pill glyph height.
-    /// Measure and draw share this ratio so capsules wrap exactly.</summary>
+    /// <summary>Width of a FontAwesome icon rendered at pill glyph height - measure and draw share this ratio so capsules wrap exactly.</summary>
     public static float CenteredIconWidth(FontAwesomeIcon icon, float lineH)
         => IconGlyphH(lineH) * IconWidthRatio(icon);
 
-    /// <summary>Glyph height for icons inside pills - slightly under the
-    /// line height so strokes keep air to the capsule edge.</summary>
+    /// <summary>Glyph height for icons inside pills - slightly under the line height for air to the capsule edge.</summary>
     public static float IconGlyphH(float lineH) => lineH * 0.90f;
 
-    /// <summary>Width-to-height ratio of the icon glyph measured in the
-    /// icon font at natural size.</summary>
     private static float IconWidthRatio(FontAwesomeIcon icon)
     {
         using (SpheneUI.Icons.PushFont())
@@ -60,10 +47,10 @@ internal static class ReactionPillBar
         }
     }
 
-    /// <summary>Draws a FontAwesome icon with its em box centered on
-    /// <paramref name="centerY"/> at x; returns the consumed width. Every
-    /// icon shares the same geometric treatment, so per-glyph shapes
-    /// (tall thumb, wide eye) stay mutually aligned.</summary>
+    /// <summary>
+    /// Draws a FontAwesome icon with its em box centered on centerY at x; returns consumed width -
+    /// every icon shares the same treatment so per-glyph shapes stay aligned.
+    /// </summary>
     public static float DrawCenteredIcon(ImDrawListPtr drawList, FontAwesomeIcon icon,
         float x, float centerY, float lineH, uint col)
     {
@@ -79,31 +66,24 @@ internal static class ReactionPillBar
     internal static bool Contains(Vector4 rect, Vector2 point) => rect != Vector4.Zero
         && point.X >= rect.X && point.X < rect.Z && point.Y >= rect.Y && point.Y < rect.W;
 
-    /// <summary>Chip tooltip shows the emoji glyph itself, not the catalog
-    /// name - the CLDR names carry the raw glyph plus an "E0.6"-style version
-    /// tag, which read as noise ("Remove your ❤️ E0.6 red heart reaction"),
-    /// and the glyph inside the name rendered as tofu in the tooltip font.
-    /// AttachTooltip renders the sequence as an inline atlas sprite instead.</summary>
+    /// <summary>
+    /// Chip tooltip shows the emoji glyph itself, not the catalog name -
+    /// the names carry an "E0.6"-style version tag and raw-glyph tofu;
+    /// AttachTooltip renders the sequence as an inline sprite.
+    /// </summary>
     internal static string ChipTooltip(ChipHit chip)
         => chip.ByMe ? $"Remove your {chip.Emoji} reaction" : $"React with {chip.Emoji}";
 
     private static float ChipWidth(int count, float lineH, float scale)
         => lineH + 4f * scale + ImGui.CalcTextSize(count.ToString()).X;
 
-    /// <summary>The width the reactions capsule will occupy for these
-    /// chips within <paramref name="maxWidth"/> - runs the same trailing-
-    /// chip drop pass as Draw, so hit zones sized from it always match the
-    /// rendered capsule. Hosts need this before submitting overlay buttons
-    /// (the overlay must span the pill exactly, never the whole line -
-    /// full-width overlays push same-line followers off the card edge).</summary>
+    /// <summary>Width the capsule occupies for these chips within maxWidth - runs the same drop pass as Draw so overlay hit zones match exactly.</summary>
     public static float MeasureWidth(float lineH, float scale,
         IReadOnlyList<(string Emoji, int Count, bool ByMe)> chips, bool clickable,
         float maxWidth)
         => Measure(lineH, scale, chips, clickable, maxWidth).Width;
 
-    /// <summary>Capsule width plus the leading-chip count surviving the
-    /// width clamp - the single layout computation both Draw and overlay
-    /// sizing use, so hit zones can never diverge from the rendering.</summary>
+    /// <summary>Capsule width plus the leading-chip count surviving the clamp - the single layout computation both Draw and overlay sizing use.</summary>
     private static (float Width, int Visible) Measure(float lineH, float scale,
         IReadOnlyList<(string Emoji, int Count, bool ByMe)> chips, bool clickable,
         float maxWidth)
@@ -140,8 +120,7 @@ internal static class ReactionPillBar
         return (clickable && addOnly <= maxWidth ? addOnly : 0f, 0);
     }
 
-    /// <summary>Add-affordance width - the smiley+plus composite plus its
-    /// margins. Shared by measure and draw.</summary>
+    /// <summary>Add-affordance width - the smiley+plus composite plus margins, shared by measure and draw.</summary>
     private static float AddWidth(float lineH, float scale)
     {
         var smileyH = lineH * 0.80f;
@@ -152,9 +131,7 @@ internal static class ReactionPillBar
         return smileyW + plusW * 0.75f + 5f * scale * 2f;
     }
 
-    /// <summary>Draws the capsule at <paramref name="pos"/> and reports the
-    /// add-button hit rect plus one rect per visible chip. Returns the
-    /// capsule width actually used (clamped to <paramref name="maxWidth"/>).</summary>
+    /// <summary>Draws the capsule at pos and reports the add-button hit rect plus one rect per visible chip; returns the used width.</summary>
     public static float Draw(ImDrawListPtr drawList, Vector2 pos, float maxWidth,
         float lineH, float scale, Vector4 accent,
         IReadOnlyList<(string Emoji, int Count, bool ByMe)> chips, bool clickable,
@@ -176,25 +153,18 @@ internal static class ReactionPillBar
         var chipH = lineH;
         addRect = Vector4.Zero;
 
-        // smiley+plus composite (Material add_reaction idiom): quiet and
-        // compact - the smiley reads "emoji", the small plus reads "add"
         var smileyGlyph = FontAwesomeIcon.Smile.ToIconString();
         var smileyH = chipH * 0.80f;
-        // Measure in the icon font itself: text fonts carry no FontAwesome
-        // glyphs, so ambient measurement yields the fallback width (or zero
-        // in host reconstructions) and the plus badge lands off the smiley.
+        // Measure in the icon font itself - ambient measurement yields the fallback width and the plus badge lands off the smiley.
         var smileyW = smileyH * IconWidthRatio(FontAwesomeIcon.Smile);
         var plusH = smileyH * 0.72f;
         var plusW = plusH * (ImGui.CalcTextSize("+").X
             / MathF.Max(1f, ImGui.GetTextLineHeight()));
         var addMargin = 5f * scale;
         var addW = clickable ? smileyW + plusW * 0.75f + addMargin * 2f : 0f;
-        // the one layout computation - overlay sizing and drawing share it,
-        // so hit zones can never diverge from the rendered capsule
         var measured = Measure(lineH, scale, chips, clickable, maxWidth);
         var pillW = measured.Width;
         if (pillW <= 0f) return 0f;
-        // the surviving leading chips, sized for the layout pass
         var widths = new List<float>(measured.Visible);
         for (var c = 0; c < measured.Visible; c++)
         {
@@ -242,9 +212,7 @@ internal static class ReactionPillBar
         }
         if (clickable)
         {
-            // ghost add-reaction button: muted smiley+plus at rest, a faint
-            // tonal plate and accent glyphs on hover - quiet in the pill but
-            // unmistakably interactive once approached
+            // Ghost add-reaction button: muted at rest, tonal plate + accent glyphs on hover.
             var addX = rx;
             var addHovered = ImGui.IsMouseHoveringRect(
                 new Vector2(addX, pos.Y + 1f), new Vector2(addX + addW, pos.Y + pillH - 1f));
@@ -261,8 +229,6 @@ internal static class ReactionPillBar
             var smileyY = centerY - smileyH * 0.5f;
             drawList.AddText(UiBuilder.IconFont, smileyH,
                 new Vector2(smileyX, smileyY), glyphCol, smileyGlyph);
-            // plus badge overlapping the smiley's lower right (the Material
-            // add_reaction composition) - large enough to read as a plus
             drawList.AddText(ImGui.GetFont(), plusH,
                 new Vector2(smileyX + smileyW - plusW * 0.55f,
                     smileyY + smileyH - plusH * 0.78f),
@@ -272,16 +238,16 @@ internal static class ReactionPillBar
         return pillW;
     }
 
-    /// <summary>One stats-capsule segment: icon with optional count. Active
-    /// renders accent (the viewer's like); clickable segments report a hit
-    /// rect and tint on hover, passive ones stay muted.</summary>
+    /// <summary>
+    /// One stats-capsule segment: icon with optional count - active renders accent;
+    /// clickable segments report a hit rect and tint on hover.
+    /// </summary>
     [System.Runtime.InteropServices.StructLayout(
         System.Runtime.InteropServices.LayoutKind.Auto)]
     public readonly record struct StatsSegment(
         FontAwesomeIcon Icon, int? Count, bool Active, bool Clickable);
 
-    /// <summary>Width the stats capsule will occupy - measure and draw
-    /// share this so overlay hit zones match the rendering exactly.</summary>
+    /// <summary>Width the stats capsule will occupy - shared by measure and draw so hit zones match.</summary>
     public static float MeasureStatsWidth(float lineH, float scale,
         IReadOnlyList<StatsSegment> segments)
     {
@@ -300,11 +266,7 @@ internal static class ReactionPillBar
         return w;
     }
 
-    /// <summary>Draws the stats capsule (like/comment/views idiom) at
-    /// <paramref name="pos"/>; clickable segments report hit rects as
-    /// (slot index, screen rect) for the host's click routing. Returns the
-    /// capsule width. Shares the pill geometry, centerline and optical
-    /// centering of the reactions capsule - the two read as one family.</summary>
+    /// <summary>Stats capsule (like/comment/views) - clickable segments report (slot, rect); shares the reactions capsule's geometry.</summary>
     public static float DrawStats(ImDrawListPtr drawList, Vector2 pos,
         float lineH, float scale, Vector4 accent,
         IReadOnlyList<StatsSegment> segments,

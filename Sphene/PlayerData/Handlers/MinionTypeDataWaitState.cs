@@ -1,19 +1,8 @@
 namespace Sphene.PlayerData.Handlers;
 
 /// <summary>
-/// Tracks the type-change wait state for minion/mount data on the receiving side.
-/// When the observed minion/mount type changes, the character data that is currently
-/// cached cannot be proven to belong to the new type. Data whose minion content hash
-/// equals the hash captured at the type change may be used as a transient fallback
-/// after the wait timeout, but must never be stored or persisted as type-specific
-/// data when it was received after the type change - such content is either stale
-/// in-flight data from before the change or unproven fallback. Content received
-/// before the type change carries its own independent type correlation and is not
-/// subject to the exclusion. The exclusion is episode-scoped: it survives the first
-/// successful store so oscillating stale data cannot overwrite a proven entry, and it
-/// is only replaced when the type changes again. No exclusion is engaged for the very
-/// first type observation of a pair, because there is no previous type whose data
-/// could be stale.
+/// Type-change wait state for minion/mount data - after a type change,
+/// cached data cannot be proven to belong to the new type; episode-scoped until the next change.
 /// </summary>
 internal sealed class MinionTypeDataWaitState
 {
@@ -50,10 +39,7 @@ internal sealed class MinionTypeDataWaitState
         return nowUtc - WaitStartUtc < TypeDataWaitTimeout;
     }
 
-    /// <summary>
-    /// Marks the wait as timed out. Returns true exactly once on the transition so
-    /// callers can log the timeout a single time per type change.
-    /// </summary>
+    /// <summary>Marks the wait as timed out - returns true exactly once on the transition so callers can log it a single time per type change.</summary>
     public bool TryMarkWaitTimedOut(DateTime nowUtc, string? currentContentHash)
     {
         if (!AwaitingTypeData || WaitTimedOut) return false;
@@ -64,15 +50,8 @@ internal sealed class MinionTypeDataWaitState
     }
 
     /// <summary>
-    /// Data may only be stored as type-specific data when it does not look like
-    /// unproven pre-type-change content. Content matching the at-change hash is
-    /// unproven when it was received after the type change: it is either stale
-    /// in-flight data from before the change or fallback data reused during the
-    /// wait. Content received before the type change carries independent type
-    /// correlation from its receipt observation and is exempt. The guard does not
-    /// depend on the wait state: the at-change hash predates the current type
-    /// episode, so post-change content matching it can never become evidence for
-    /// the episode - not even after newer content was stored in between.
+    /// Data may persist as type-specific only when it does not match the unproven at-change hash (post-change receipt) -
+    /// pre-change content carries independent correlation. Guard is wait-state-independent.
     /// </summary>
     public bool ShouldStoreObservedData(string? contentHash, DateTime receiptUtc)
     {

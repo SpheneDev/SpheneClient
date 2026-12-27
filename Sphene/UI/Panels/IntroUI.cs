@@ -44,10 +44,8 @@ public partial class IntroUi : WindowMediatorSubscriberBase
     private string[]? _tosParagraphs;
     private bool _useLegacyLogin = false;
     private readonly SupporterNameplateStudioUi _supporterStudio;
-    // ShrinkU integration dependencies
     
 
-    // Page navigation flag
     private bool _showShrinkUPage = false;
     private int? _viewPage;
     private int _lastPage = -1;
@@ -189,7 +187,6 @@ public partial class IntroUi : WindowMediatorSubscriberBase
         }
         SpheneUI.Layout.EndScrollArea();
 
-        // Sticky button area at bottom
         SpheneUI.Layout.Separator();
         SpheneUI.Layout.VerticalSpace();
         DrawStickyButtons(page);
@@ -215,10 +212,10 @@ public partial class IntroUi : WindowMediatorSubscriberBase
         return 6;
     }
 
-    /// <summary>The hard setup gate of the plugins step: both required plugins
-    /// installed and operational, plus a valid Penumbra mod directory. Readiness is
-    /// externally observable Dalamud state - no config flag, so users who already
-    /// satisfy it pass straight through to the archive step.</summary>
+    /// <summary>
+    /// Hard setup gate for the plugins step: required plugins operational + valid Penumbra mod dir.
+    /// Readiness is observable Dalamud state, not a flag.
+    /// </summary>
     private bool RequiredPluginsReady()
         => _pluginInstaller.PenumbraOperational
             && _pluginInstaller.GlamourerOperational
@@ -360,8 +357,6 @@ public partial class IntroUi : WindowMediatorSubscriberBase
             SpheneUI.Text.SectionHeader(Strings.ToS.AgreementLabel);
             var afterHeader = ImGui.GetCursorScreenPos();
 
-            // language combo overlaid right into the header's own line - the
-            // control is self-explanatory, no "Language" label needed
             var comboW = 140f * SpheneUI.Scale;
             var rightX = afterHeader.X + ImGui.GetContentRegionAvail().X;
             var comboY = MathF.Max(headerMin.Y, headerMin.Y + (ImGui.GetTextLineHeight() - ImGui.GetFrameHeight()) * 0.5f);
@@ -374,7 +369,6 @@ public partial class IntroUi : WindowMediatorSubscriberBase
             }
             ImGui.SetCursorScreenPos(afterHeader);
 
-            // Prominent warning
             SpheneUI.Layout.VerticalSpace();
             SpheneUI.Layout.Callout(Strings.ToS.ReadLabel,
                 Dalamud.Interface.FontAwesomeIcon.ExclamationTriangle,
@@ -383,8 +377,6 @@ public partial class IntroUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.Separator();
             SpheneUI.Layout.VerticalSpace();
             
-            // Terms fill the remaining content height · scrollable, padded,
-            // numbered paragraphs so the document reads structured
             var tosH = SpheneUI.Layout.FillToViewBottomHeight();
             if (SpheneUI.Layout.BeginScrollArea("TermsContent", new Vector2(0, tosH),
                     border: true,
@@ -650,9 +642,6 @@ public partial class IntroUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.SectionCard(() =>
         {
 
-            // brand links fill the card width in quarters · taller for bigger
-            // glyphs · Patreon carries the perks half as a joined split button,
-            // Ko-fi stays a plain tip link (no perks attached)
             var brandH = 36f * SpheneUI.Scale;
             var quarterW = (ImGui.GetContentRegionAvail().X - 24f * SpheneUI.Scale) / 4f;
             if (SpheneBrandIcons.IconTextButton(SpheneBrandIcons.Brand.Discord, "Discord",
@@ -698,7 +687,7 @@ public partial class IntroUi : WindowMediatorSubscriberBase
 
         SpheneUI.Layout.VerticalSpace();
 
-        // Single canonical server - no selection UI needed; still pin legacy key auth
+        // Single canonical server - no selection UI needed. Still pin legacy key auth
         _useLegacyLogin = true;
         var selectedServer = _serverConfigurationManager.GetServerByIndex(0);
         selectedServer.UseOAuth2 = false;
@@ -706,7 +695,6 @@ public partial class IntroUi : WindowMediatorSubscriberBase
 
         SpheneUI.Layout.VerticalSpace();
         
-        // Authentication Key Input
         if (_useLegacyLogin)
         {
             SpheneUI.Layout.SectionCard(() =>

@@ -4,12 +4,8 @@ using System.Threading.Tasks;
 namespace Sphene.Services.Gifs;
 
 /// <summary>
-/// Pluggable GIF backend for private chat. Implementations own everything
-/// provider-specific: endpoint shape, key delivery, content filtering,
-/// media host allowlist, attribution strings and share/recency reporting.
-/// The picker and chat renderer only ever see this contract. Providers are
-/// never queried or combined in parallel - their terms require separate
-/// result sets and preserved ordering.
+/// Pluggable GIF backend - implementations own endpoint shape, key delivery, filtering, allowlist, attribution.
+/// Providers never combine (terms).
 /// </summary>
 public interface IGifProvider
 {
@@ -25,10 +21,7 @@ public interface IGifProvider
     /// <summary>Footer attribution text required by the provider's guidelines.</summary>
     string AttributionText { get; }
 
-    /// <summary>Whether the server granted this account GIF capability
-    /// (<c>ServerInfo.GifEnabled</c>) AND a provider key is available.
-    /// When false the UI must not expose GIF search and no provider API
-    /// calls may run.</summary>
+    /// <summary>Server-granted GIF capability AND a provider key - when false the UI must not expose GIF search.</summary>
     bool IsConfigured { get; }
 
     /// <summary>Whether the user consented to contacting the external provider.</summary>
@@ -40,8 +33,7 @@ public interface IGifProvider
     /// <summary>Provider is actively rate-limiting (test keys cap at 100 req/h).</summary>
     bool RateLimited { get; }
 
-    /// <summary>Rolling 60-minute usage counters for the diagnostics view.
-    /// Local-only - never authoritative global key usage.</summary>
+    /// <summary>Rolling 60-minute usage counters for the diagnostics view - local-only, never authoritative global key usage.</summary>
     GifApiMetrics.Snapshot Usage { get; }
 
     /// <summary>Keyword search; <paramref name="page"/> is a zero-based page index.</summary>
@@ -50,9 +42,7 @@ public interface IGifProvider
     /// <summary>Trending page used as the picker's empty-query state.</summary>
     Task<GifPage> TrendingAsync(int page, CancellationToken ct);
 
-    /// <summary>Keyword search in the provider's sticker catalog; same
-    /// paging contract as <see cref="SearchAsync"/>. Items carry
-    /// <see cref="GifItem.IsSticker"/>.</summary>
+    /// <summary>Keyword search in the provider's sticker catalog - same paging contract as SearchAsync; items carry GifItem.IsSticker.</summary>
     Task<GifPage> SearchStickersAsync(string query, int page, CancellationToken ct);
 
     /// <summary>Trending sticker page for the sticker picker's empty state.</summary>

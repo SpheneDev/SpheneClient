@@ -58,10 +58,8 @@ public sealed class UiService : DisposableMediatorSubscriberBase
 
         Mediator.Publish(new UiServiceInitializedMessage());
 
-        // Mediator messages are processed on the mediator queue thread, while
-        // WindowSystem.Draw() enumerates its window lists on the draw thread.
-        // AddWindow/RemoveWindow must therefore be marshalled onto the
-        // framework thread so they can never race with a draw in progress.
+        // Mediator messages run on the mediator queue thread while WindowSystem.Draw enumerates window lists on the draw thread
+        // - AddWindow/RemoveWindow must be marshalled to the framework thread.
         Mediator.Subscribe<OpenSyncshellAdminPanel>(this, (msg) =>
         {
             _ = _framework.RunOnFrameworkThread(() =>

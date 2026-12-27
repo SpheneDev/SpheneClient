@@ -5,9 +5,9 @@ using Dalamud.Bindings.ImGui;
 namespace Sphene.UI.Design;
 
 /// <summary>
-/// Base class for theme scopes: derived scopes push ImGui colors/style vars in
-/// their constructor via the <see cref="PushColor"/>/<see cref="PushStyleVar"/>
-/// helpers; dispose pops the exact same counts.
+/// Base class for theme scopes:
+/// derived scopes push ImGui colors/style vars in their constructor via PushColor/PushStyleVar;
+/// dispose pops the exact same counts.
 /// </summary>
 internal abstract class ThemeStyleScope : IDisposable
 {
@@ -49,9 +49,8 @@ internal abstract class ThemeStyleScope : IDisposable
 }
 
 /// <summary>
-/// The standard window theme scope: pushes every <see cref="ImGuiCol"/> and
-/// style var from <see cref="SpheneTheme.Current"/>. Applied to all design-
-/// system windows (everything except CompactUI) by the window base class.
+/// The standard window theme scope: pushes every ImGuiCol and style var from SpheneTheme.Current -
+/// applied to all design-system windows (everything except CompactUI) by the window base class.
 /// </summary>
 internal sealed class WindowThemeScope : ThemeStyleScope
 {
@@ -99,8 +98,6 @@ internal sealed class WindowThemeScope : ThemeStyleScope
         PushColor(ImGuiCol.FrameBgHovered, theme.FrameBgHovered);
         PushColor(ImGuiCol.FrameBgActive, theme.FrameBgActive);
 
-        // Overlay scrollbars idle at a thin strip - the track stays faint so
-        // the grab reads as a floating line until the bar expands on hover.
         PushColor(ImGuiCol.ScrollbarBg,
             new Vector4(theme.ScrollbarBg.X, theme.ScrollbarBg.Y, theme.ScrollbarBg.Z,
                 theme.ScrollbarBg.W * 0.35f));
@@ -165,19 +162,17 @@ internal sealed class WindowThemeScope : ThemeStyleScope
 }
 
 /// <summary>
-/// The CompactUI window theme scope: pushes the <c>Compact*</c> color set and
-/// style vars. Owned by CompactUI until it receives its own design system.
-/// Separator/grip hover-active colors stay transparent so ImGui's native
-/// border-resize ticks do not show on the panel.
+/// The CompactUI window theme scope: pushes the Compact* colors + vars;
+/// separator/grip hovers stay transparent so ImGui's native border-flash never fires.
 /// </summary>
 internal sealed class CompactThemeScope : ThemeStyleScope
 {
     private readonly string? _hostWindowName;
 
     /// <summary>
-    /// Pushes the CompactUI token set. <paramref name="hostWindowName"/> lets
-    /// the scrollbar overlay resolve the host window - the compact scope is
-    /// created in PreDraw, before ImGui's current window is the host.
+    /// Pushes the CompactUI token set -
+    /// hostWindowName lets the scrollbar overlay resolve the host window since the compact scope is created in PreDraw,
+    /// before ImGui's current window is the host.
     /// </summary>
     public CompactThemeScope(string? hostWindowName = null)
     {
@@ -290,8 +285,9 @@ internal sealed class CompactThemeScope : ThemeStyleScope
 }
 
 /// <summary>
-/// Tooltip styling scope: applies the theme's tooltip rounding and border so
-/// tooltips render consistently regardless of the owning window's rounding.
+/// Tooltip styling scope:
+/// applies the theme's tooltip rounding and border so tooltips render consistently regardless of the owning window's
+/// rounding.
 /// </summary>
 internal sealed class TooltipThemeScope : ThemeStyleScope
 {
@@ -310,8 +306,8 @@ internal sealed class TooltipThemeScope : ThemeStyleScope
 }
 
 /// <summary>
-/// Context menu styling scope: overrides popup rounding/border/padding and
-/// frame rounding so context menus share the design-system popup language.
+/// Context menu styling scope:
+/// overrides popup rounding/border/padding and frame rounding so context menus share the design-system popup language.
 /// </summary>
 internal sealed class ContextMenuThemeScope : ThemeStyleScope
 {

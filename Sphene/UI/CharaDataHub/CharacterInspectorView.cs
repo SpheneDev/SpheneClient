@@ -15,9 +15,9 @@ using System.Numerics;
 namespace Sphene.UI.CharaDataHub;
 
 /// <summary>
-/// Production Character Inspector renderer. Acquisition, activation and host
-/// navigation stay outside this type so the same renderer can execute in the
-/// plugin and in the development Workbench with deterministic fixtures.
+/// Production Character Inspector renderer - acquisition,
+/// activation and host navigation stay outside this type so the same renderer runs in the plugin and in the development
+/// Workbench with deterministic fixtures.
 /// </summary>
 internal sealed class CharacterInspectorView
 {

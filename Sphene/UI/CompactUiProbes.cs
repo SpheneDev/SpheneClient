@@ -2,11 +2,10 @@ using System.Numerics;
 
 namespace Sphene.UI;
 
-/// <summary>Measured item rectangles of key CompactUI interactive elements,
-/// captured at their actual render sites. Consumed by the UI workbench
-/// verification harness so interaction tests use measured positions instead
-/// of hardcoded coordinates. Call sites are compiled only in dev-bridge or
-/// workbench builds; production never reports.</summary>
+/// <summary>
+/// Measured rects of key CompactUI elements captured at render sites - consumed by the workbench verification harness;
+/// dev-bridge/workbench builds only.
+/// </summary>
 public static class CompactUiProbes
 {
     public static Vector2 FilterInputMin { get; private set; }

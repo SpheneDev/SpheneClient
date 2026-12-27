@@ -16,32 +16,22 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Community-style profile rendering shared between the hub's own profile
-    /// page, the in-hub friend view and the standalone/popout profile windows.
-    /// Applies a user's <see cref="SpheneProfileTheme"/> (banner image or
-    /// custom gradient, accent color) with graceful fallbacks.
+    /// Community-style profile rendering shared between the hub profile page,
+    /// the in-hub friend view and the standalone/popout windows; applies the user's SpheneProfileTheme with fallbacks.
     /// </summary>
     public static class Profile
     {
         /// <summary>A clickable action button rendered in the hero's top-right corner.</summary>
         public sealed record HeroAction(FontAwesomeIcon Icon, string Label, string? Tooltip, Action OnClick);
 
-        /// <summary>
-        /// The surface a hero banner bleeds into: the banner fills
-        /// <see cref="Min"/>.X-<see cref="Max"/>.X starting at <see cref="Min"/>.Y,
-        /// optionally rounding the given top corners. When no host is passed,
-        /// the banner bleeds to the enclosing scroll child's full width · and
-        /// its top edge, when the hero opens the page.
-        /// </summary>
+        /// <summary>The surface a hero banner bleeds into - without a host, to the enclosing scroll child's full width.</summary>
         [StructLayout(LayoutKind.Auto)]
         public readonly record struct HeroHost(Vector2 Min, Vector2 Max,
             float CornerRounding = 0f, ImDrawFlags Corners = ImDrawFlags.RoundCornersNone);
 
         /// <summary>
-        /// Edit-mode state for the hero of the user's own profile: enables
-        /// click overlays on banner + avatar and swaps the status/description
-        /// display for inline inputs writing into <see cref="StatusBuffer"/> /
-        /// <see cref="DescriptionBuffer"/>. Commits fire on Enter or focus loss.
+        /// Edit-mode state for the own-profile hero: click overlays on banner/avatar, inline inputs for status/description;
+        /// commits on Enter or focus loss.
         /// </summary>
         public sealed class HeroEdit
         {
@@ -52,13 +42,12 @@ public static partial class SpheneUI
             public Action<string>? OnStatusCommitted { get; set; }
             public string DescriptionBuffer { get; set; } = string.Empty;
             public Action<string>? OnDescriptionCommitted { get; set; }
-            /// <summary>Pending emoji insertions for the bio input (picker → callback splice).
-            /// Ref-returned so the input callback can bind it as its context.</summary>
+            /// <summary>Pending emoji insertions for the bio input - ref-returned so the input callback binds it as context.</summary>
             public ref Helpers.Emoji.EmojiEditQueue EmojiQueue => ref _emojiQueue;
 #pragma warning disable S2933 // ref-returned by the property above - readonly would break the ref contract
             private Helpers.Emoji.EmojiEditQueue _emojiQueue = new();
 #pragma warning restore S2933
-            /// <summary>Full comma-joined tag string after an add/remove · the hero never parses it itself.</summary>
+            /// <summary>Full comma-joined tag string after an add/remove.</summary>
             public Action<string>? OnTagsCommitted { get; set; }
             /// <summary>Fired when the NSFW chip is toggled in edit mode.</summary>
             public Action<bool>? OnNsfwToggled { get; set; }
@@ -88,7 +77,7 @@ public static partial class SpheneUI
             public bool EditingHandle { get; set; }
             /// <summary>Set when the handle input opens so the hero can focus it once.</summary>
             public bool HandleFocusPending { get; set; }
-            /// <summary>Cooldown gate · a locked handle shows the hint instead of opening the input.</summary>
+            /// <summary>Cooldown gate - a locked handle shows the hint instead of opening the input.</summary>
             public bool HandleLocked { get; set; }
             /// <summary>Muted hint under the handle (rules / next rename date).</summary>
             public string? HandleHint { get; set; }
@@ -124,22 +113,13 @@ public static partial class SpheneUI
             string? Handle,
             Vector4 Accent);
 
-        /// <summary>
-        /// Own-name chain for identity surfaces: the display name when set,
-        /// else the bare alias. Never the game character name · that is not
-        /// the Sphene-facing identity · and never the raw UID either: the
-        /// handle is the identity. The "@" belongs to the handle meta line,
-        /// not the name slot.
-        /// </summary>
+        /// <summary>Own-name chain for identity surfaces: display name when set, else the bare alias - never the game character name or the raw UID.</summary>
         public static string OwnName(string? displayName, string? alias)
             => !string.IsNullOrWhiteSpace(displayName) ? displayName
              : !string.IsNullOrWhiteSpace(alias) ? alias
              : "--";
 
-        /// <summary>
-        /// Status line for the own-identity strip: the status message when
-        /// set, else a real description, else the set-a-status hint.
-        /// </summary>
+        /// <summary>Status line for the own-identity strip: status message, else description, else the set-a-status hint.</summary>
         public static string StatusLineText(SpheneProfileData? profile, out Vector4 color)
         {
             if (profile != null && !string.IsNullOrWhiteSpace(profile.StatusMessage))
@@ -161,24 +141,14 @@ public static partial class SpheneUI
         private static readonly Vector4 IdentityScrimColor = new(0.02f, 0.02f, 0.04f, 1f);
         private const float IdentityScrimAlpha = 0.55f;
 
-        /// <summary>
-        /// Dark scrim behind <see cref="Identity"/> · the same dim the hub
-        /// header card applies. Deliberately translucent: a caller's banner
-        /// or row backdrop underneath still reads through.
-        /// </summary>
+        /// <summary>Dark scrim behind Identity - deliberately translucent so a banner underneath still reads through.</summary>
         public static void IdentityScrim(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float rounding = 0f, ImDrawFlags corners = ImDrawFlags.RoundCornersAll)
             => drawList.AddRectFilled(min, max,
                 ColorUtils.ToU32(ColorUtils.WithAlpha(IdentityScrimColor, IdentityScrimAlpha)),
                 rounding, corners);
 
-        /// <summary>
-        /// Self-contained own-identity card · <see cref="IdentityScrim"/>,
-        /// hover sheen, hairline and the <see cref="Identity"/> strip as one
-        /// darker container floating on the caller's backdrop. The caller
-        /// owns click handling and hover detection (bar variants must not
-        /// swallow drag presses).
-        /// </summary>
+        /// <summary>Self-contained own-identity card - scrim, sheen, hairline and the Identity strip as one container; the caller owns click handling.</summary>
         public static void IdentityCard(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float padX, IdentityContent content, bool hovered, float rounding,
             ImDrawFlags corners, string tooltipHint, float trailingReserve = 0f)
@@ -197,12 +167,7 @@ public static partial class SpheneUI
                 tooltipHint, trailingReserve);
         }
 
-        /// <summary>
-        /// Own-identity strip shared by the hub header card and the CompactUI
-        /// profile bar: accent-haloed avatar with presence dot, name and
-        /// status line. Draws no background · the caller's backdrop (row
-        /// image, <see cref="IdentityScrim"/>) stays visible behind it.
-        /// </summary>
+        /// <summary>Own-identity strip shared by hub header card and CompactUI profile bar: accent-haloed avatar, name, status; draws no background.</summary>
         public static void Identity(ImDrawListPtr drawList, Vector2 min, float height, float width,
             float padX, IdentityContent content, bool hovered, string tooltipHint,
             float trailingReserve = 0f)
@@ -244,11 +209,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Draws the profile banner strip: the user's banner image (cover),
-        /// optionally blended with the owner's banner top/bottom colors via
-        /// the theme's <c>BannerTopOver</c>/<c>BannerBottomOver</c> flags, a
-        /// theme-colored gradient when no image exists, and the default accent
-        /// gradient as last resort.
+        /// Draws the profile banner strip: banner image (cover) optionally blended with owner colors,
+        /// theme gradient when no image, accent gradient last.
         /// </summary>
         public static void Banner(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             IDalamudTextureWrap? bannerTexture, SpheneProfileTheme theme,
@@ -272,7 +234,6 @@ public static partial class SpheneUI
                 {
                     Media.ImageInRect(drawList, bannerTexture, min, max, ImageFit.Cover);
                 }
-                // owner's banner colors blended over the image, per half
                 var overTop = theme.BannerTopOver && theme.BannerTop.HasValue
                     ? ColorUtils.WithAlpha(theme.BannerTopColor(fallbackA), 0.55f)
                     : Vector4.Zero;
@@ -284,7 +245,6 @@ public static partial class SpheneUI
                     FillGradient(drawList, min, max,
                         overTop, overTop, overBottom, overBottom, r, corners);
                 }
-                // darken toward the bottom so overlaid content stays readable
                 FillGradient(drawList, min, max,
                     darkTop, darkTop, darkBottom, darkBottom, r, corners);
             }
@@ -306,12 +266,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Four-corner gradient fill honoring <paramref name="rounding"/>:
-        /// uses <see cref="Media.FillRoundedGradient"/>'s vertex-colored fan
-        /// when rounded (the 2×2 texture + <c>AddImageRounded</c> path visibly
-        /// offset the blend), otherwise <c>AddRectFilledMultiColor</c>.
-        /// </summary>
+        /// <summary>Four-corner gradient fill honoring rounding - vertex-colored fan when rounded, AddRectFilledMultiColor otherwise.</summary>
         private static void FillGradient(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             Vector4 topLeft, Vector4 topRight, Vector4 bottomRight, Vector4 bottomLeft,
             float rounding, ImDrawFlags corners = ImDrawFlags.RoundCornersAll)
@@ -343,21 +298,17 @@ public static partial class SpheneUI
             _ => 68f,
         };
 
-        /// <summary>Fraction of the banner height that dissolves into the
-        /// card body via a fade of the card's own accent tint.</summary>
+        /// <summary>Fraction of the banner height that dissolves into the card body.</summary>
 
         /// <summary>
-        /// The profile hero surface: a full-bleed banner dissolving into the
-        /// host surface, avatar half-overlapping the banner edge with a
-        /// surface-colored cut-out ring, name + meta + status + tags +
-        /// optional stats row and actions. No card chrome · the region is
-        /// anchored by a hairline when it opens a page.
+        /// The profile hero surface: full-bleed banner dissolving into the host, avatar overlapping the banner edge,
+        /// name/meta/status/tags/stats/actions - no card chrome.
         /// </summary>
         /// <param name="displayName">Primary name shown in the big font.</param>
-        /// <param name="metaLine">Secondary line under the name · "@handle" renders white, anything else muted. In edit mode a "@" line becomes the handle-rename entry point.</param>
+        /// <param name="metaLine">Secondary line under the name - "@handle" renders white, anything else muted.</param>
         /// <param name="profile">Profile data for status/tags; may be a placeholder.</param>
         /// <param name="avatar">Avatar texture (caller caches per user).</param>
-        /// <param name="banner">Optional banner texture · falls back to theme gradient.</param>
+        /// <param name="banner">Optional banner texture - falls back to theme gradient.</param>
         /// <param name="theme">The user's profile theme.</param>
         /// <param name="fallbackAccentA">Gradient/ring fallback color A.</param>
         /// <param name="fallbackAccentB">Gradient fallback color B.</param>
@@ -366,10 +317,8 @@ public static partial class SpheneUI
         /// <param name="actions">Buttons at the banner's bottom-right edge.</param>
         /// <param name="drawStats">Optional full-width content under the identity block (e.g. stat tiles).</param>
         /// <param name="edit">Own-profile edit mode: click overlays on banner/avatar + inline status/description inputs.</param>
-        /// <param name="host">Surface the banner bleeds into · a panel rect for
-        /// embedded hosts like the CompactUI popout; omit on full pages to bleed
-        /// to the enclosing scroll child's edges.</param>
-        /// <param name="presence">Optional presence dot on the avatar's bottom-right edge (community-style online marker).</param>
+        /// <param name="host">Surface the banner bleeds into - omit on full pages to bleed to the scroll child's edges.</param>
+        /// <param name="presence">Optional presence dot on the avatar's bottom-right edge.</param>
         public static void Hero(string displayName, string metaLine,
             SpheneProfileData profile, IDalamudTextureWrap? avatar, IDalamudTextureWrap? banner,
             SpheneProfileTheme theme, Vector4 fallbackAccentA, Vector4 fallbackAccentB,
@@ -390,16 +339,12 @@ public static partial class SpheneUI
                 out var bannerMin, out var bannerMax,
                 out var bannerRounding, out var bannerCorners);
 
-            // Full-bleed banner straight onto the host surface · no card
-            // chrome; the bottom edge dissolves into the window surface.
             drawList.PushClipRect(bannerMin, bannerMax, true);
             Banner(drawList, bannerMin, bannerMax, banner, theme,
                 fallbackAccentA, fallbackAccentB, watermark,
                 rounding: bannerRounding, corners: bannerCorners);
             drawList.PopClipRect();
-            // Identity rides the banner, so the bottom edge is a hard scrim
-            // for legibility - the dissolve-into-surface fade belonged to
-            // the split hero where content continued below the cover.
+            // Identity rides the banner - a hard scrim keeps the bottom edge legible.
             var fadeH = bannerHeight * 0.62f;
             Media.FillRoundedGradient(drawList,
                 new Vector2(bannerMin.X, bannerMax.Y - fadeH), bannerMax,
@@ -410,10 +355,6 @@ public static partial class SpheneUI
             ImGui.Dummy(new Vector2(contentWidth, bannerMax.Y - cursor.Y));
             var editing = edit?.Enabled == true;
 
-            // The avatar sits fully inside the banner's bottom-left -
-            // community-style, so the hero ends at the banner edge and the
-            // tab strip docks flush below it. The surface-colored ring
-            // keeps the silhouette crisp against the art.
             var avatarPos = cursor + new Vector2(10f * scale,
                 bannerMax.Y - cursor.Y - avatarSize - 10f * scale);
             ImGui.SetCursorScreenPos(avatarPos);
@@ -437,9 +378,7 @@ public static partial class SpheneUI
             }
             if (editing && edit!.OnAvatarClicked != null)
             {
-                // persistent affordance: a camera badge sits on the avatar's
-                // rim so the editable spot reads at its landing position ·
-                // skipped when a presence dot already owns the corner
+                // Camera badge on the avatar's rim so the editable spot reads - skipped when a presence dot owns the corner.
                 if (!presence.HasValue)
                 {
                     var badgeR = 9f * scale;
@@ -486,17 +425,12 @@ public static partial class SpheneUI
             var lineH = ImGui.GetTextLineHeight();
             var hasStatus = !string.IsNullOrWhiteSpace(profile.StatusMessage);
             var hasTags = !string.IsNullOrWhiteSpace(profile.Tags);
-            // Thought bubble · a comic trail of three growing dots rises on
-            // a curved arc from the avatar's upper-right rim into the status
-            // bubble, which sits above-right of the avatar inside the cover
-            // - never at the header's far-right edge. Falls back to the
-            // inline status line when the bubble cannot fit.
+            // Thought bubble -
+            // a trail of three growing dots rises on a curved arc from the avatar rim into the status bubble. Falls back to the
+            // inline status line when it cannot fit.
             var heroTextPad = ImGui.GetStyle().WindowPadding;
             var bubblePad = new Vector2(12f * scale, 9f * scale);
             var rim = avatarPos + new Vector2(avatarSize * 0.82f, avatarSize * 0.10f);
-            // Bubble left edge sits ~34·scale right of the rim point: with
-            // the ~40·scale climb that makes the curved trail ≈55px long,
-            // so the dot trail ends within a few px of the bubble edge.
             var trailY = 40f * scale;
             var bubbleMin = new Vector2(rim.X + 34f * scale, 0f);
             var bubbleInnerW = 0f;
@@ -506,9 +440,6 @@ public static partial class SpheneUI
             var editBubble = false;
             if (editing)
             {
-                // edit mode parks the status input inside a bubble-shaped
-                // frame at the same spot it later lands · fixed height for
-                // a single-line field, width budgeted like the view bubble
                 bubbleInnerW = MathF.Min(220f * scale,
                     textMaxX - 8f * scale - bubbleMin.X - bubblePad.X * 2f);
                 if (bubbleInnerW >= 96f * scale)
@@ -539,16 +470,8 @@ public static partial class SpheneUI
                 }
             }
             var columnMaxX = textMaxX;
-            // No child window here on purpose: a fixed-size frame keeps
-            // claiming the mouse over its empty tail and shadows whatever
-            // follows the hero (the tab bar's top half died under it).
-            // Direct flow keeps the reserve exactly content-high - but the
-            // flow's line origin must be re-anchored: SetCursorScreenPos
-            // alone leaves wrapped lines snapping back to the window's own
-            // origin (which sits under the nav rail in the fixed zone).
             ContentBounds.Push(new Vector2(textMin.X, columnMaxX));
-            // On-banner identity: no vertical window pad - the text block
-            // must end near the avatar's bottom edge inside the cover.
+            // On-banner identity: no vertical pad - the text block must end near the avatar's bottom edge.
             ImGui.SetCursorScreenPos(textMin + new Vector2(heroTextPad.X, 0f));
             var textIndent = Layout.FlowIndentTo(textMin.X + heroTextPad.X);
             var inputWidth = MathF.Max(140f, textMaxX - textMin.X);
@@ -564,8 +487,7 @@ public static partial class SpheneUI
             }
             if (editing && !editBubble)
             {
-                // narrow header fallback · the bubble spot does not fit, so
-                // the status edit keeps the inline row
+                // Narrow header fallback - the bubble spot does not fit, keep the inline row.
                 var statusBuf = edit!.StatusBuffer;
                 var statusCommit = Controls.InputTextWithHint("##hero-status",
                         "Set a status message...", ref statusBuf, 100,
@@ -593,8 +515,7 @@ public static partial class SpheneUI
 
             ImGui.SetCursorScreenPos(floatRestore);
 
-            // Thought bubble - drawn after the identity flow so its dots
-            // and text sit above the avatar edge and banner art.
+            // Thought bubble drawn after the identity flow so dots and text sit above avatar and banner art.
             if (thoughtBubble)
             {
                 DrawThoughtBubble(drawList, profile.StatusMessage, rim,
@@ -606,8 +527,6 @@ public static partial class SpheneUI
             var hasStatusEditZone = false;
             if (editBubble)
             {
-                // the status edit rides the same bubble shape it lands in ·
-                // chrome + dots by the shared helper, input inside the pad
                 var bubbleMax = bubbleMin + new Vector2(
                     bubbleInnerW + bubblePad.X * 2f, bubbleH);
                 DrawThoughtBubbleChrome(drawList, rim, bubbleMin,
@@ -634,11 +553,6 @@ public static partial class SpheneUI
 
             ImGui.SetCursorScreenPos(floatRestore);
 
-            // Action buttons dock to the banner's top-right corner on a dark
-            // translucent plate, same language as the window's title-bar
-            // controls. Their bounding box is remembered so the banner edit
-            // zone can exclude it geometrically · HoveredId arbitration alone
-            // still lets the banner overlay bleed through under the buttons.
             var hasActionsZone = false;
             var actionsZoneMin = Vector2.Zero;
             var actionsZoneMax = Vector2.Zero;
@@ -685,12 +599,9 @@ public static partial class SpheneUI
                 hasActionsZone = true;
             }
 
-            // Banner click zone comes last so action buttons and the avatar
-            // keep hover/click priority where they overlap it.
             if (editing && edit!.OnBannerClicked != null)
             {
-                // The zone ends above the identity strip - the in-place
-                // name/tag inputs live on the banner now and must win hover.
+                // The zone ends above the identity strip - the in-place inputs must win hover.
                 var bannerSize = new Vector2(bannerMax.X - bannerMin.X,
                     MathF.Max(0f, avatarPos.Y - 4f * scale - bannerMin.Y));
                 ImGui.SetCursorScreenPos(bannerMin);
@@ -723,8 +634,6 @@ public static partial class SpheneUI
                 }
                 else
                 {
-                    // persistent affordance: a small pill marks the banner's
-                    // own edit spot instead of relying on hover discovery
                     var pillText = "Change banner";
                     var pillTextSize = ImGui.CalcTextSize(pillText);
                     var iconGlyph = FontAwesomeIcon.Image.ToIconString();
@@ -735,8 +644,6 @@ public static partial class SpheneUI
                     }
                     var pillW = iconW + 4f * scale + pillTextSize.X + 16f * scale;
                     var pillH = ImGui.GetTextLineHeight() + 8f * scale;
-                    // stacks under the top-right action row (Done/Style) so
-                    // every edit affordance clusters in the banner corner
                     var pillMin = new Vector2(bannerMax.X - pillW - 10f * scale,
                         hasActionsZone ? actionsZoneMax.Y + 6f * scale
                             : bannerMin.Y + 10f * scale);
@@ -755,19 +662,12 @@ public static partial class SpheneUI
                 }
             }
 
-            // The text child reserves a worst-case estimate · the page must
-            // advance from what was actually drawn or empty optional lines
-            // leave a dead band between hero and the tab menu.
-            // The hero ends at the banner edge - the identity rides the
-            // scrim inside. Overflow text (wrapping tags) extends the block
-            // past the banner rather than clipping mid-glyph.
+            // The text child reserves a worst-case estimate -
+            // the page advances from what was actually drawn. The hero ends at the banner edge, overflow extends past it.
             var contentBottom = MathF.Max(bannerMax.Y,
                 textActualBottom + 4f * scale);
             if (drawStats != null)
             {
-                // Stats/meta align to the avatar's left edge · one continuous
-                // margin for the hero column; hosts may indent further inside
-                // their callback.
                 ImGui.SetCursorScreenPos(new Vector2(cursor.X + 10f * scale,
                     contentBottom));
                 var statsIndent = Layout.FlowIndentTo(cursor.X + 10f * scale);
@@ -777,8 +677,6 @@ public static partial class SpheneUI
             }
             if (!host.HasValue)
             {
-                // Full-width hairline anchors the cardless hero against the
-                // page sections below.
                 var divY = contentBottom + 6f * scale;
                 drawList.AddLine(new Vector2(bannerMin.X, divY),
                     new Vector2(bannerMax.X, divY),
@@ -790,10 +688,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Resolves the banner's bleed rect: an explicit <paramref name="host"/>
-        /// when embedded in a drawn panel, otherwise the enclosing window's
-        /// client bounds · and the pane's top edge when the hero opens the page,
-        /// so the banner lands flush under the title area.
+        /// Resolves the banner's bleed rect: explicit host when embedded,
+        /// else the window's client bounds (and the top edge when the hero opens the page).
         /// </summary>
         private static void ResolveHeroHost(HeroHost? host, Vector2 cursor,
             float bannerHeight, out Vector2 bannerMin, out Vector2 bannerMax,
@@ -819,16 +715,10 @@ public static partial class SpheneUI
             corners = ImDrawFlags.RoundCornersNone;
         }
 
-        /// <summary>
-        /// Loading twin of <see cref="Hero"/>: same silhouette (banner bleed,
-        /// half-overlapping avatar, name/meta/status bars) drawn as pulsing
-        /// blocks with a traveling sheen. Hosts call this while the profile
-        /// fetch is in flight · when the real hero swaps in, geometry lines
-        /// up so the transition does not jump.
-        /// </summary>
+        /// <summary>Loading twin of Hero - same silhouette drawn as pulsing blocks with a traveling sheen, so the swap does not jump.</summary>
         /// <param name="accent">Tint for the banner placeholder.</param>
         /// <param name="statsRows">Skeleton bars appended under the identity block, mirroring a caller's stats/meta lines.</param>
-        /// <param name="host">Same bleed host as <see cref="Hero"/> · pass the panel rect when embedded.</param>
+        /// <param name="host">Same bleed host as Hero - pass the panel rect when embedded.</param>
         public static void HeroSkeleton(Vector4 accent, int statsRows = 0, HeroHost? host = null)
         {
             var scale = Scale;
@@ -850,8 +740,7 @@ public static partial class SpheneUI
                 accent, accent, rounding: bannerRounding, corners: bannerCorners);
             SkeletonSheen(drawList, bannerMin, bannerMax, phase);
             drawList.PopClipRect();
-            // Same scrim edge + interior identity the live hero renders -
-            // the skeleton must silhouette the layout it stands in for.
+            // Same scrim edge + interior identity the live hero renders.
             var fadeH = bannerHeight * 0.62f;
             Media.FillRoundedGradient(drawList,
                 new Vector2(bannerMin.X, bannerMax.Y - fadeH), bannerMax,
@@ -895,11 +784,7 @@ public static partial class SpheneUI
             ImGui.Dummy(Vector2.Zero);
         }
 
-        /// <summary>
-        /// One skeleton placeholder block: pulsing fill, a traveling diagonal
-        /// sheen clipped to the block, and a faint outline. <paramref name="phase"/>
-        /// offsets the sheen so stacked blocks do not flash in lockstep.
-        /// </summary>
+        /// <summary>One skeleton placeholder block: pulsing fill, traveling sheen, faint outline; phase offsets the sheen.</summary>
         private static void SkeletonBlock(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float rounding, float phase)
         {
@@ -911,7 +796,6 @@ public static partial class SpheneUI
                 ColorUtils.ToU32(ColorUtils.WithAlpha(Vector4.One, 0.06f)), rounding);
         }
 
-        /// <summary>Diagonal light sweep moving left to right inside the rect.</summary>
         private static void SkeletonSheen(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float phase)
         {
@@ -940,12 +824,7 @@ public static partial class SpheneUI
             return size;
         }
 
-        /// <summary>
-        /// Draws the NSFW chip at an explicit position: red when
-        /// <paramref name="active"/> (with a check mark so the enabled state is
-        /// unambiguous), muted outline otherwise. <paramref name="hoverT"/>
-        /// feeds the same eased hover emphasis as <see cref="Fx.HoverT"/> rows.
-        /// </summary>
+        /// <summary>Draws the NSFW chip at an explicit position - red when active, muted outline otherwise.</summary>
         public static void NsfwChipAt(ImDrawListPtr drawList, Vector2 pos, bool active,
             float scale, float hoverT = 0f)
         {
@@ -1012,19 +891,10 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// The hero status as a comic thought bubble · three progressively
-        /// larger dots climb a curved (quadratic-bezier) trail from the
-        /// avatar's upper-right rim into a rounded bubble anchored
-        /// above-right of the avatar inside the cover. Dot centers are placed
-        /// by walking the curve's arc length so the edge-to-edge gaps stay at
-        /// the design spec (~3-6px) at any UI scale. Pure decoration: the
-        /// caller's flow cursor and line origin are restored untouched.
+        /// The hero status as a comic thought bubble - three dots climbing a bezier trail into a rounded bubble;
+        /// dots placed by arc length so gaps hold at any scale. Pure decoration.
         /// </summary>
-        /// <summary>
-        /// Thought-bubble chrome only: the rising dot trail plus the rounded
-        /// bubble frame, without any contents. Shared by the view bubble and
-        /// the edit-mode status field, which hosts an input instead of text.
-        /// </summary>
+        /// <summary>Thought-bubble chrome only (trail + frame, no contents) - shared by the view bubble and the edit-mode status field.</summary>
         private static void DrawThoughtBubbleChrome(ImDrawListPtr drawList,
             Vector2 rim, Vector2 bubbleMin, Vector2 bubbleMax,
             Vector4 accent, float scale)
@@ -1035,8 +905,6 @@ public static partial class SpheneUI
             var bubbleH = bubbleMax.Y - bubbleMin.Y;
             var entry = new Vector2(bubbleMin.X,
                 bubbleMin.Y + bubbleH * 0.75f);
-            // Control point high above the rim · the trail rises steeply off
-            // the avatar's head first, then flattens toward the bubble edge.
             var ctrl = new Vector2(
                 rim.X + (entry.X - rim.X) * 0.15f,
                 rim.Y - (rim.Y - entry.Y) * 0.80f);
@@ -1067,8 +935,7 @@ public static partial class SpheneUI
                 }
                 prev = p;
             }
-            // Short-trail fallback · any unplaced dot merges into the entry
-            // so the trail never dies mid-air on clamped geometry.
+            // Short-trail fallback - unplaced dots merge into the entry so the trail never dies mid-air.
             for (; dot < radius.Length; dot++)
             {
                 drawList.AddCircleFilled(entry, radius[dot], fillU32);
@@ -1089,10 +956,7 @@ public static partial class SpheneUI
             var bubbleMax = bubbleMin + new Vector2(bubbleW, bubbleH);
             DrawThoughtBubbleChrome(drawList, rim, bubbleMin, bubbleMax,
                 accent, scale);
-            // Wrapped text rides the window flow (AddText cannot wrap): park
-            // the cursor inside the padding, re-anchor the line origin so
-            // wrapped lines stay in the bubble, clip to the bubble, then
-            // restore everything.
+            // Wrapped text rides the window flow (AddText cannot wrap) - park the cursor inside, re-anchor the origin, clip, restore.
             var textMin = bubbleMin + pad;
             var restore = ImGui.GetCursorScreenPos();
             ImGui.SetCursorScreenPos(textMin);
@@ -1119,11 +983,7 @@ public static partial class SpheneUI
 
 
 
-        /// <summary>
-        /// Non-edit name line: the big font when it fits the column, the
-        /// display font (~26px) when it does not, ellipsized with a tooltip
-        /// as the last resort · long names never bleed past the card edge.
-        /// </summary>
+        /// <summary>Non-edit name line: big font when it fits, display font else, ellipsized with tooltip last - long names never bleed past the edge.</summary>
         private static void DrawFittedHeroName(string displayName, Vector4 accent, float availW)
         {
             var fitsBig = false;
@@ -1164,13 +1024,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Name line plus the visible meta/handle line under it. In edit mode
-        /// (own profile) both become click-to-edit inputs committing through
-        /// <see cref="HeroEdit.OnDisplayNameCommitted"/> /
-        /// <see cref="HeroEdit.OnHandleCommitted"/>; a locked handle shows the
-        /// hint instead of opening the input.
-        /// </summary>
+        /// <summary>Name line plus the meta/handle line; in own-profile edit mode both become click-to-edit inputs.</summary>
         private static void DrawHeroName(string displayName, string metaLine,
             Vector4 accent, HeroEdit? edit, float inputWidth, float scale)
         {
@@ -1182,9 +1036,8 @@ public static partial class SpheneUI
                     ImGui.SetKeyboardFocusHere();
                     edit.NameFocusPending = false;
                 }
-                // bare in-place edit: the input inherits the big name font and
-                // drops the frame chrome, so the line keeps its size · an
-                // accent underline marks it as the active edit
+                // Bare in-place edit: the input inherits the big name font and drops the frame chrome -
+                // an accent underline marks the active edit.
                 var committed = DrawInPlaceInput("##hero-displayname",
                     "Display name · Enter applies, empty removes it", edit.DisplayNameBuffer,
                     edit.DisplayNameMaxLength, ImGuiInputTextFlags.EnterReturnsTrue,
@@ -1235,9 +1088,7 @@ public static partial class SpheneUI
             {
                 Text.Colored("@", Palette.CrystalWhite);
                 ImGui.SameLine(0f, 1f * scale);
-                // focus request must sit directly before the input · the "@"
-                // prefix item would otherwise consume it and the field never
-                // becomes active, leaving the edit stuck open
+                // The focus request must sit directly before the input - a sibling item would consume it and leave the edit stuck open.
                 if (edit.HandleFocusPending)
                 {
                     ImGui.SetKeyboardFocusHere();
@@ -1329,12 +1180,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Small pen glyph right of the last item marking the line as
-        /// click-to-edit · vertically centered against the line's height,
-        /// accent on hover, muted otherwise. Returns the pen's own hover/click
-        /// so callers can merge it with the text item's input state.
-        /// </summary>
+        /// <summary>Small pen glyph right of the line marking it click-to-edit; returns the pen's own hover/click for merging.</summary>
         internal static (bool Hovered, bool Clicked) DrawEditPen(float lineHeight,
             Vector4 accent, float scale)
         {
@@ -1354,13 +1200,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// InputText that looks like the text it replaces: transparent frame,
-        /// zero padding and an accent caret-line · so click-to-edit keeps the
-        /// exact visual size of the line instead of swapping in a boxed field.
-        /// Returns true on Enter or a click-away that kept edits (caller routes
-        /// through the confirm dialog); <paramref name="cancelled"/> is set on
-        /// Escape or a click-away without changes · the caller then discards
-        /// the edit instead of saving it.
+        /// InputText that looks like the text it replaces - transparent frame, zero padding,
+        /// accent caret-line. True on Enter or click-away with edits; cancelled on Escape or click-away without.
         /// </summary>
         internal static bool DrawInPlaceInput(string id, string? hint, string value,
             int maxLength, ImGuiInputTextFlags flags, float width, Vector4 accent,
@@ -1382,13 +1223,10 @@ public static partial class SpheneUI
                 cancelled = false;
                 if (!committed && ImGui.IsItemDeactivated())
                 {
-                    // deactivated with edits = click-away save; without = Esc or plain click-away
                     if (ImGui.IsItemDeactivatedAfterEdit()) committed = true;
                     else cancelled = true;
                 }
-                // a field that never gained focus (e.g. a focus request eaten by
-                // a sibling item) cannot deactivate · still let a click elsewhere
-                // drop the edit instead of leaving it stuck open
+                // A field that never gained focus cannot deactivate - still let a click elsewhere drop the edit.
                 if (!committed && !cancelled
                     && ImGui.IsMouseClicked(ImGuiMouseButton.Left)
                     && !ImGui.IsItemHovered() && !ImGui.IsItemActive())
@@ -1405,12 +1243,7 @@ public static partial class SpheneUI
             return committed;
         }
 
-        /// <summary>
-        /// Tag chips row with inline editing when <paramref name="edit"/> is set
-        /// and enabled: chips get a hoverable "×" remove affordance and a "+"
-        /// chip opens an inline input. Commits call <see cref="HeroEdit.OnTagsCommitted"/>
-        /// with the full comma-joined list.
-        /// </summary>
+        /// <summary>Tag chips row with inline editing when enabled - "x" removes, "+" opens an inline input; commits call OnTagsCommitted.</summary>
         private static void DrawHeroTags(string? tags, HeroEdit? edit, Vector4 accent, float scale)
         {
             if (edit == null || !edit.Enabled)
@@ -1560,13 +1393,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Toggleable theme color in one settings row: a
-        /// <see cref="Controls.ColorSwatch"/> leading on the LEFT, then label
-        /// + slide toggle. The swatch is always rendered (dimmed while
-        /// disabled) so every toggle's label column and switch track stay
-        /// vertically aligned with the rows around it · optional controls
-        /// must never push the switch. Design-system rule for all future
-        /// settings rows that combine a toggle with extra controls.
+        /// Toggleable theme color in one settings row: leading ColorSwatch on the LEFT, then label + toggle -
+        /// the always-rendered swatch keeps every toggle's switch aligned.
         /// </summary>
         public static void ThemeColorRow(string label, ref bool enabled, ref Vector4 color)
         {
@@ -1582,9 +1410,8 @@ public static partial class SpheneUI
             var swatchClicked = Controls.ColorSwatch($"##themesw_{label}", swatchCol);
             if (enabled && swatchClicked)
             {
-                // inside a dropdown the native OpenPopup/BeginPopup pair loses
-                // its first frame against the menu's own Popup layer · the
-                // flyout is a plain pinned window that opens on the first click
+                // Inside a dropdown the native popup pair loses its first frame against the menu's Popup layer -
+                // the flyout is a plain pinned window.
                 if (Popups.InsideDropdown)
                 {
                     Popups.ToggleFlyout(pickerId);
@@ -1619,27 +1446,19 @@ public static partial class SpheneUI
 
             ImGui.SetCursorScreenPos(rowPos + new Vector2(swatch + gap, 0f));
             Controls.Toggle(label, ref enabled, trailingWidth: 0f);
-            // restore the cursor below the row · swatch and toggle were both
-            // drawn inside the same frame-high band
             ImGui.SetCursorScreenPos(rowPos + new Vector2(0f,
                 frameH + ImGui.GetStyle().ItemSpacing.Y));
         }
 
-        /// <summary>Aspect of the stored row-image strip · exactly the displayed
-        /// area (max 512×128), so the crop selection never wastes pixels.</summary>
+        /// <summary>Aspect of the stored row-image strip - exactly the displayed area so the crop never wastes pixels.</summary>
         public const float RowImageAspect = 4f;
 
         /// <summary>Fraction of the row-image strip where the right-edge fade starts.</summary>
         public const float RowImageFadeStart = 0.55f;
 
         /// <summary>
-        /// Draws a supporter's animated row image into <paramref name="min"/>..
-        /// <paramref name="max"/>: cover-fitted, dimmed for readability, and
-        /// fading to TRUE transparency toward the right edge · the image's own
-        /// vertex alpha dissolves so the row background shows through instead
-        /// of blending into a solid color. Tessellated as a textured perimeter
-        /// fan so corner rounding, atlas UVs and per-vertex alpha are all
-        /// baked into the mesh.
+        /// Draws a supporter's animated row image into min..max - cover-fitted, dimmed,
+        /// fading to true transparency at the right edge via a tessellated textured fan.
         /// </summary>
         public static void RowImageStrip(ImDrawListPtr drawList,
             Media.AnimatedImage anim, Vector2 min, Vector2 max, float radius,
@@ -1663,8 +1482,6 @@ public static partial class SpheneUI
             const int ringCount = 32;
             Span<Vector2> ring = stackalloc Vector2[ringCount];
             var n = 0;
-            // the strip's left corners follow the caller's silhouette; its
-            // right edge is interior (fades out), so those stay rounded
             n = AppendStripArc(ring, n, new Vector2(rMin.X, rMin.Y), new Vector2(r, r),
                 MathF.PI, r, corners.HasFlag(ImDrawFlags.RoundCornersTopLeft));
             n = AppendStripArc(ring, n, new Vector2(rMax.X, rMin.Y), new Vector2(-r, r),
@@ -1733,10 +1550,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// The complete list-row backdrop exactly as viewers see it · the
-        /// owner's animated row image (true alpha fade) under their combinable
-        /// idle + hover effect layers. Shared by the friends list and the
-        /// settings preview so the two can never drift apart.
+        /// The complete list-row backdrop as viewers see it - animated row image under the owner's idle + hover effect layers;
+        /// shared by friends list and preview.
         /// </summary>
         public static void RowBackdrop(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             Vector4 accent, bool hovered, float hoverT, SpheneProfileTheme theme,
@@ -1745,11 +1560,7 @@ public static partial class SpheneUI
             => RowBackdrop(drawList, min, max, accent, hovered, hoverT,
                 theme.RowHover, theme.RowIdle, rowImage, radius, corners);
 
-        /// <summary>
-        /// Flag-composed variant of the shared row backdrop · same render
-        /// layers and draw order as the friends list, driven by explicit
-        /// effect flags instead of a theme.
-        /// </summary>
+        /// <summary>Flag-composed variant of the shared row backdrop - same render path driven by explicit effect flags.</summary>
         public static void RowBackdrop(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             Vector4 accent, bool hovered, float hoverT,
             ProfileRowFx hover, ProfileRowFx idle,
@@ -1768,13 +1579,10 @@ public static partial class SpheneUI
                 idle | SpheneProfileTheme.RequiredRowFx, radius, corners, whiteWashScale, edgeScale);
         }
 
-        /// <summary>The data a friends-list row displays · avatar, name,
-        /// presence line, optional status message and NSFW flag.</summary>
+        /// <summary>The data a friends-list row displays.</summary>
         /// <param name="PresenceIcon">Single icon glyph leading the presence line.</param>
-        /// <param name="PresenceIcons">Multi-icon presence line (role badges,
-        /// each in its own color) - wins over <paramref name="PresenceIcon"/>.</param>
-        /// <param name="AvatarBadges">Badge pips riding the avatar's bottom
-        /// edge, right-anchored - staff/role markers.</param>
+        /// <param name="PresenceIcons">Multi-icon presence line - wins over PresenceIcon.</param>
+        /// <param name="AvatarBadges">Badge pips riding the avatar's bottom edge, right-anchored.</param>
         public readonly record struct FriendRowContent(
             IDalamudTextureWrap? Avatar, string Name, string Presence,
             Vector4 PresenceColor, string? StatusMessage, bool IsNsfw,
@@ -1782,21 +1590,9 @@ public static partial class SpheneUI
             IReadOnlyList<(FontAwesomeIcon Icon, Vector4 Color)>? PresenceIcons = null,
             IReadOnlyList<(FontAwesomeIcon Icon, Vector4 Color)>? AvatarBadges = null);
 
-        /// <summary>
-        /// The complete friends-list row exactly as viewers see it · shared
-        /// render path for the hub's friends list AND the style preview so
-        /// the two can never drift apart: row backdrop (animated image under
-        /// the owner's effect layers), avatar with accent ring, name, presence
-        /// + status message, NSFW chip and the hover chevron. Callers own the
-        /// row's hit-test and pass <paramref name="hovered"/>/
-        /// <paramref name="hoverT"/> in; drawing restores the cursor below
-        /// the row.
-        /// </summary>
-        /// <param name="rightInset">Extra width reserved at the right edge for
-        /// caller-drawn chrome (action buttons, pills) · text ellipsizes left
-        /// of it so nothing slides underneath.</param>
-        /// <param name="showChevron">Set false when the caller paints its own
-        /// right-edge affordance - otherwise the chevron overlaps it.</param>
+        /// <summary>The complete friends-list row as viewers see it - shared render path for hub list and style preview; callers own hit-testing.</summary>
+        /// <param name="rightInset">Extra width reserved at the right edge for caller chrome - text ellipsizes left of it.</param>
+        /// <param name="showChevron">Set false when the caller paints its own right-edge affordance.</param>
         public static void FriendRow(ImDrawListPtr drawList, Vector2 pos, float width,
             float height, FriendRowContent content, Vector4 accent, bool hovered,
             float hoverT, SpheneProfileTheme theme, Media.AnimatedImage? rowImage,
@@ -1816,12 +1612,9 @@ public static partial class SpheneUI
                 avatarSize * 0.5f, ImDrawFlags.RoundCornersAll,
                 MathF.Max(1f, 1.25f * scale));
 
-            // Badge pips straddle the avatar's bottom edge, anchored at the
-            // right corner - the highest-priority badge sits rightmost.
             if (content.AvatarBadges is { Count: > 0 } avatarBadges)
             {
-                // Dense rows shrink faster than the avatar does - clamp the
-                // pips inside the row rect so they can never clip outside.
+                // Clamp the pips inside the row rect so dense rows can never clip outside.
                 var badgeR = MathF.Min(7f * scale, avatarSize * 0.22f);
                 var badgeY = MathF.Min(avatarPos.Y + avatarSize - badgeR * 0.35f,
                     rowMax.Y - badgeR - 0.5f * scale);
@@ -1851,7 +1644,6 @@ public static partial class SpheneUI
             var lineH = ImGui.GetTextLineHeight();
             var textX = avatarPos.X + avatarSize + 9f * scale;
 
-            // right edge: NSFW chip (when tagged) + chevron sliding in on hover
             var chevron = "›";
             var chevW = ImGui.CalcTextSize(chevron).X;
             var rightX = pos.X + width - 10f * scale - rightInset;
@@ -1877,9 +1669,6 @@ public static partial class SpheneUI
 
             var textMaxX = rightX - (showChevron ? chevW : 0f) - chipW - 8f * scale;
 
-            // Compact rows can drop below the height two lines need · shrink
-            // the text block proportionally (downscale only - never upscale)
-            // and center it, so the second line never spills out the bottom.
             var lineGap = 1f * scale;
             var contentH = lineH * 2f + lineGap;
             var fitScale = MathF.Min(1f, (height - 2f * scale) / contentH);
@@ -1945,11 +1734,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Renders the row owner's chosen list effects behind row content:
-        /// the theme's idle layer (always visible, even unhovered) plus the
-        /// hover layer driven by the eased <paramref name="hoverT"/>. Pass the
-        /// *row owner's* theme · never the viewer's · and draw any animated
-        /// row image beneath this call.
+        /// Renders the row owner's list effects behind the content - idle layer plus eased hover layer;
+        /// pass the OWNER's theme and draw the row image beneath.
         /// </summary>
         public static void RowFx(ImDrawListPtr drawList, Vector2 min, Vector2 max, Vector4 accent,
             bool hovered, float hoverT, SpheneProfileTheme theme, float radius,
@@ -1957,12 +1743,7 @@ public static partial class SpheneUI
             => RowFx(drawList, min, max, accent, hovered, hoverT,
                 theme.RowHover, theme.RowIdle, radius, corners);
 
-        /// <summary>
-        /// Flag-composed variant of <see cref="RowFx(ImDrawListPtr, Vector2, Vector2, Vector4, bool, float, SpheneProfileTheme, float)"/>:
-        /// every set bit in <paramref name="hover"/>/<paramref name="idle"/>
-        /// draws its own layer, so owners can stack effects. Draw order is
-        /// deterministic · base wash, idle layers, then hover layers on top.
-        /// </summary>
+        /// <summary>Flag-composed RowFx variant - every set bit draws its own layer; order: base wash, idle, hover.</summary>
         public static void RowFx(ImDrawListPtr drawList, Vector2 min, Vector2 max, Vector4 accent,
             bool hovered, float hoverT, ProfileRowFx hover, ProfileRowFx idle, float radius,
             ImDrawFlags corners = ImDrawFlags.RoundCornersAll, float whiteWashScale = 1f,
@@ -1985,8 +1766,7 @@ public static partial class SpheneUI
 
             if (idle.HasFlag(ProfileRowFx.Tint))
             {
-                // AddRectFilledMultiColor can't round · FillGradient emits a
-                // vertex-colored fan so the tint respects the corner mask
+                // FillGradient emits a vertex-colored fan so the tint respects the corner mask.
                 FillGradient(drawList, min, max,
                     ColorUtils.WithAlpha(accent, 0.07f),
                     ColorUtils.WithAlpha(accent, 0.02f),
@@ -2011,8 +1791,6 @@ public static partial class SpheneUI
             }
             if (idle.HasFlag(ProfileRowFx.Glow))
             {
-                // ambient baseline glow · the same HoverRow treatment the
-                // hover layer boosts, held at a constant resting intensity
                 Fx.HoverRow(drawList, min, max, accent, 0.30f, radius, corners);
             }
 
@@ -2028,9 +1806,6 @@ public static partial class SpheneUI
             }
             if (hover.HasFlag(ProfileRowFx.Glow))
             {
-                // the glow treatment draws its own white baseline film - when a
-                // caller dampens the wash the accent edge keeps full strength
-                // so the user's configured glow color stays dominant
                 if (whiteWashScale >= 0.999f)
                 {
                     Fx.HoverRow(drawList, min, max, accent, hoverT, radius, corners);
@@ -2117,9 +1892,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>Walks the rounded-rect perimeter clockwise from the top-left
-        /// corner at distance <paramref name="d"/>; each corner radius may be 0
-        /// (sharp) so the path matches the silhouette exactly.</summary>
+        /// <summary>Walks the rounded-rect perimeter clockwise from top-left at distance d; corner radii may be 0.</summary>
         private static Vector2 RowPerimeterPoint(Vector2 min, Vector2 max, float w, float h,
             float per, float d, float rTL, float rTR, float rBR, float rBL)
         {
@@ -2168,12 +1941,7 @@ public static partial class SpheneUI
             (ProfileRowFx.Wave, "Wave"),
         ];
 
-        /// <summary>
-        /// Chip group for picking combinable <see cref="ProfileRowFx"/> bits:
-        /// one rounded toggle pill per effect contained in
-        /// <paramref name="allowed"/>, wrapping at the content bound. Active
-        /// chips fill and outline in <paramref name="accent"/>.
-        /// </summary>
+        /// <summary>Chip group for picking combinable ProfileRowFx bits - one toggle pill per allowed effect, wrapping at the bound.</summary>
         public static void FxChips(string groupLabel, ref ProfileRowFx value,
             ProfileRowFx allowed, Vector4 accent)
         {
@@ -2232,11 +2000,7 @@ public static partial class SpheneUI
             ImGui.Dummy(new Vector2(0f, gap));
         }
 
-        /// <summary>
-        /// Dashboard-style stat tile: rounded tile with a bare accent icon
-        /// glyph, big value and muted label. Clickable when
-        /// <paramref name="onClick"/> is provided.
-        /// </summary>
+        /// <summary>Dashboard-style stat tile: rounded tile with accent icon, big value, muted label; clickable with onClick.</summary>
         public static void StatTile(string label, FontAwesomeIcon icon, int value,
             Vector4 accent, string? tooltip = null, Action? onClick = null)
             => StatTile(label, icon, value.ToString(), accent, tooltip, onClick);

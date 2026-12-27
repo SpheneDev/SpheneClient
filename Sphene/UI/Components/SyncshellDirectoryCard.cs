@@ -9,9 +9,8 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Card for the public syncshell community directory: banner strip with an
-/// avatar overlap, name, tagline and member count · the "venue flyer" shape
-/// shared by the hub discover section and future directory surfaces.
+/// Card for the public syncshell community directory: banner strip with avatar overlap, name, tagline and member count -
+/// the "venue flyer" shape shared by the hub discover section and future directory surfaces.
 /// </summary>
 internal static class SyncshellDirectoryCard
 {
@@ -46,7 +45,6 @@ internal static class SyncshellDirectoryCard
             : SpheneUI.Colors.Surface;
         dl.AddRectFilled(min, max, SpheneUI.ColorUtils.ToU32(fill), radius);
 
-        // Banner strip (top corners follow the card's rounding)
         var bannerMax = new Vector2(max.X, min.Y + bannerH);
         if (entry.BannerMediaHash != null || !string.IsNullOrEmpty(entry.BannerImageBase64))
         {
@@ -73,7 +71,6 @@ internal static class SyncshellDirectoryCard
             }
         }
 
-        // Bottom fade keeps text readable over bright banners.
         dl.AddRectFilledMultiColor(
             new Vector2(min.X, bannerMax.Y - bannerH * 0.55f), bannerMax,
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.Surface, 0f)),
@@ -81,12 +78,10 @@ internal static class SyncshellDirectoryCard
             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.Surface),
             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.Surface));
 
-        // Accent seam under the banner.
         dl.AddRectFilled(bannerMax - new Vector2(0f, 1.5f * scale),
             new Vector2(max.X, bannerMax.Y), SpheneUI.ColorUtils.ToU32(
                 SpheneUI.ColorUtils.WithAlpha(accent, hovered ? 0.85f : 0.55f)));
 
-        // Avatar overlapping the banner edge.
         var avatarMin = new Vector2(min.X + padX, bannerMax.Y - avatarSize * 0.5f);
         var avatarMax = avatarMin + new Vector2(avatarSize, avatarSize);
         if (entry.AvatarMediaHash != null || !string.IsNullOrEmpty(entry.AvatarImageBase64))

@@ -1,11 +1,9 @@
 namespace Sphene.SpheneConfiguration.Models;
 
-/// <summary>Per-distance cutout tuning overrides for supporter nameplates -
-/// the two presets nearest the plate's real yalm distance are interpolated.
-/// Offsets apply per line: the title band shifts by TitleOffsetX/Y, the name
-/// band by NameOffsetX/Y on titled plates or NameOnlyOffsetX/Y on plates
-/// without a title line. When at least one preset exists it replaces every
-/// global tuning slider for that plate.</summary>
+/// <summary>
+/// Per-distance cutout tuning for supporter nameplates - the two nearest presets interpolate;
+/// offsets apply per line. With one preset it replaces all global tuning sliders for that plate.
+/// </summary>
 public class SupporterNameplateDistancePreset
 {
     public float Distance { get; set; }

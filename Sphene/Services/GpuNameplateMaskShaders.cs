@@ -46,8 +46,6 @@ internal static unsafe class GpuNameplateMaskShaders
             float scene = sceneDepth.Load(int3(depthPixel, 0));
             if (scene > 0 && iconInfo.x + iconInfo.y < scene)
                 color.a = 0;
-            // [loop] keeps the mask array a real loop - letting the compiler
-            // unroll 160 iterations made wine's d3dcompiler take ~60s
             [loop]
             for (uint m = 0; m < min((uint)maskHeader.x, 160u); m++)
             {
@@ -62,10 +60,8 @@ internal static unsafe class GpuNameplateMaskShaders
                 {
                     if (maskChannel[m].x >= 8.0)
                     {
-                        // HUD masks don't dilate - .w packs three values:
-                        // rim offset in screen px (*32), the bitmask of
-                        // sides the band ramps on (*2, 1|2|4|8 l/r/t/b),
-                        // and the region's own max alpha (fraction)
+                        // HUD masks don't dilate - .w packs: rim offset in screen px (*32), bitmask of sides the band ramps on (*2,
+                        // 1|2|4|8 l/r/t/b), and the region's own max alpha (fraction).
                         rimPx = floor(maskChannel[m].w * (1.0 / 32.0));
                         float rem = maskChannel[m].w - rimPx * 32.0;
                         edgeSide = floor(rem * 0.5);
@@ -92,31 +88,20 @@ internal static unsafe class GpuNameplateMaskShaders
                     float2 span = max(s.zw - s.xy, float2(1.0, 1.0));
                     float2 uv = u.xy + (input.position.xy - s.xy) / span
                         * (u.zw - u.xy);
-                    // game font atlases pack four glyphs per texel into
-                    // r/g/b/a - each mask carries the channel its glyph uses;
-                    // .y selects the secondary atlas (fallback font pages),
-                    // .z the cut strength (translucent text cuts less)
+                    // Game font atlases pack four glyphs per texel into r/g/b/a -
+                    // each mask carries the channel its glyph uses..y selects the secondary atlas, .z the cut strength.
                     uint channel = (uint)maskChannel[m].x;
-                    // channel >= 8 marks HUD window chrome: same linear ramp,
-                    // but each pixel is also gated by coverage/refA - the
-                    // region's own max alpha. Window parts carry a drawn
-                    // drop-shadow/AA rim below ~80% of their densest texel;
-                    // without the gate that rim fades our overlay past the
-                    // hard frame edge. Uniform translucent fills sit at
-                    // ~100% of their max, so their cut stays unchanged
+                    // Channel >= 8 marks HUD window chrome: same ramp, but each pixel is also gated by coverage/refA - window parts carry a
+                    // drawn rim below ~80% of their densest texel and without the gate that rim fades our overlay past the frame
+                    // edge. Uniform fills stay unchanged.
                     float hard = channel >= 8u ? 1.0 : 0.0;
-                    // channel 4..7 marks linear-alpha masks (target cursor):
-                    // cut strength follows the texture's real alpha gradient,
-                    // so soft halo edges fade instead of hard-clipping
                     float soft = (channel >= 4u && channel < 8u) ? 1.0 : 0.0;
                     channel = channel % 4u;
-                    // the dilated outline the game draws past each glyph box -
-                    // taps clamp into the glyph's atlas rect so pixels in the
-                    // bleed ring still sample its edge coverage
+                    // The dilated outline the game draws past each glyph box -
+                    // taps clamp into the glyph's atlas rect so bleed-ring pixels still sample edge coverage.
                     float2 edgeUv = (u.zw - u.xy) / span * float2(ex, ey);
                     float coverage = 0.0;
-                    // t2..t9 hold the bound mask textures - dominant atlases
-                    // take slots 0/1, cursor/coverage/bypass textures pin 2..7
+                    // t2..t9 hold the bound mask textures - dominant atlases take slots 0/1, cursor/coverage/bypass pin 2..7.
                     float sel = maskChannel[m].y;
                     for (int t = 0; t < 9; t++)
                     {
@@ -132,24 +117,15 @@ internal static unsafe class GpuNameplateMaskShaders
                         else ink = plateBake.Sample(sourceSampler, uv0);
                         coverage = max(coverage, ink[channel]);
                     }
-                    // cut the icon wherever real ink is visible - a narrow
-                    // feather below ~25% coverage keeps the antialiased edge
-                    // soft without hollowing out translucent letter fill.
-                    // Linear masks (HUD chrome, glow overlays, cursor) floor
-                    // faint coverage out: pixels under ~20% alpha are only
-                    // tints the game repaints anyway, so cutting there adds
-                    // a long halo fade past the real window edge.
-                    // edge bands ramp on their outer side: past the
-                    // silhouette (rimPx from that edge) the frame is window
-                    // interior - cut floored at the plateau so dips in the
-                    // texture cannot let the overlay reappear. Between the
-                    // quad edge and the silhouette lies the drawn drop
-                    // shadow - it barely occludes, so the gate stays
+                    // Cut the icon wherever real ink is visible - a narrow feather below ~25% keeps the AA edge soft.
+                    // Linear masks floor faint coverage out: pixels under ~20% are only tints the game repaints anyway.
+                    // Edge bands ramp on their outer side -
+                    // past the silhouette the cut floors at the plateau so texture dips cannot reappear the overlay. The drawn drop shadow
+                    // barely occludes, so the gate stays
                     float rel = coverage / max(refA, 0.01);
-                    // inside = past every ramping side's silhouette - a two-
-                    // sided strip floors its middle band, a one-sided column
-                    // everything inward, a four-sided whole window never
-                    // gets marked so it keeps proportional alpha
+                    // Inside = past every ramping side's silhouette -
+                    // a two-sided strip floors its middle band, a one-sided column everything inward.A four-sided whole window never gets
+                    // marked.
                     float dL = input.position.x - s.x;
                     float dR = s.z - input.position.x;
                     float dT = input.position.y - s.y;
@@ -162,9 +138,8 @@ internal static unsafe class GpuNameplateMaskShaders
                         && ((sides & 8u) == 0u || dB >= rimPx);
                     float cut = hard > 0.5
                         ? (inside
-                            // the frame band composites several parts to
-                            // ~90% - flooring at the region's own plateau
-                            // (.74) left a visible ghost over the frame
+                            // The frame band composites several parts to ~90% -
+                            // flooring at the region's own plateau left a visible ghost over the frame.
                             ? saturate((max(coverage, 0.90) - 0.20) / 0.80)
                             : saturate((coverage - 0.20) / 0.80)
                                 * smoothstep(0.80, 0.92, rel))
@@ -194,29 +169,25 @@ internal static unsafe class GpuNameplateMaskShaders
     private static ILogger? _logger;
     private static bool _skipCaches;
 
-    /// <summary>Queue wait measured for the last completed compile - the
-    /// thread-pool starvation the startup diagnostic exposed.</summary>
+    /// <summary>Queue wait measured for the last completed compile - the thread-pool starvation the startup diagnostic exposed.</summary>
     public static long LastQueueMs { get; private set; }
     /// <summary>Wall-clock time D3DCompile itself took.</summary>
     public static long LastCompileMs { get; private set; }
-    /// <summary>True when the bytecode came from the disk cache, not a fresh
-    /// compile - wine's d3dcompiler takes ~60s, so the blob is stored in the
-    /// plugin config dir keyed by a hash of the shader source.</summary>
+    /// <summary>
+    /// True when the bytecode came from the disk cache, not a fresh compile - wine's d3dcompiler takes ~60s,
+    /// so the blob is stored keyed by a hash of the source.
+    /// </summary>
     public static bool LastFromCache { get; private set; }
-    /// <summary>Where the last bytecode came from: "disk", "embedded", or
-    /// null for a fresh compile.</summary>
+    /// <summary>Where the last bytecode came from: "disk", "embedded", or null for a fresh compile.</summary>
     public static string? LastCacheKind { get; private set; }
-    /// <summary>Disk path or resource name that produced the last bytecode -
-    /// logged so users can verify which cache tier served the shader.</summary>
+    /// <summary>Disk path or resource name that produced the last bytecode - logged for cache-tier verification.</summary>
     public static string? LastCachePath { get; private set; }
     private static string? _cachePath;
 
-    /// <summary>Starts shader compilation on a dedicated background thread -
-    /// D3DCompile is free-threaded and its first call can take seconds (dll
-    /// load + optimizer), which would freeze the render thread if done inside
-    /// a draw callback. A dedicated thread, not Task.Run: at plugin load the
-    /// .NET thread pool is saturated with startup work (font atlas, SignalR),
-    /// and this compile already starved ~57s in the queue once.</summary>
+    /// <summary>
+    /// Starts shader compilation on a dedicated background thread -
+    /// D3DCompile's first call can take seconds and would freeze the render thread.
+    /// </summary>
     public static void Prewarm(string? cacheDir, ILogger? logger = null)
     {
         if (_warmTask != null)
@@ -273,8 +244,7 @@ internal static unsafe class GpuNameplateMaskShaders
         thread.Start();
     }
 
-    /// <summary>Non-blocking fetch of the prewarmed bytecode - taken exactly
-    /// once; the returned bytes only need pinning for CreatePixelShader.</summary>
+    /// <summary>Non-blocking fetch of the prewarmed bytecode - taken exactly once; the bytes only need pinning for CreatePixelShader.</summary>
     public static CompilePoll Poll(out byte[]? bytecode, out string? error)
     {
         bytecode = null;
@@ -307,9 +277,7 @@ internal static unsafe class GpuNameplateMaskShaders
         return CompilePoll.Ready;
     }
 
-    /// <summary>Drops the disk cache after a cached blob was rejected by
-    /// CreatePixelShader - the next Prewarm recompiles once instead of the
-    /// mask failing permanently.</summary>
+    /// <summary>Drops the disk cache after a cached blob was rejected by CreatePixelShader - the next Prewarm recompiles once.</summary>
     public static void InvalidateCache()
     {
         _warmTask = null;
@@ -336,8 +304,6 @@ internal static unsafe class GpuNameplateMaskShaders
 
     private static uint SourceHash()
     {
-        // everything that changes the produced blob, not only the source -
-        // flags/entry/target edits must invalidate the cached bytecode too
         var bytes = Encoding.UTF8.GetBytes($"{ImGuiPixelSource}|main|ps_5_0|{CompileFlags}");
         var h = 2166136261u;
         foreach (var b in bytes)
@@ -367,9 +333,11 @@ internal static unsafe class GpuNameplateMaskShaders
         }
     }
 
-    /// <summary>Bytecode shipped inside the assembly - the plugin package can
-    /// carry `Resources/Shaders/npsh-&lt;hash&gt;.dxbc` so users never compile.
-    /// The hash in the name makes stale shipped blobs a clean miss.</summary>
+    /// <summary>
+    /// Bytecode shipped inside the assembly -
+    /// the package can carry Resources/Shaders/npsh-<hash>.dxbc so users never compile;
+    /// the hash makes stale shipped blobs a clean miss.
+    /// </summary>
     private static byte[]? TryLoadEmbedded()
     {
         try

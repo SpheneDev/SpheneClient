@@ -9,13 +9,8 @@ using KernelDevice = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device;
 namespace Sphene.Services;
 
 /// <summary>
-/// Reads back a small screen-space region of the game's scene depth buffer via
-/// the game's own ID3D11DeviceContext. CopySubresourceRegion is issued into a
-/// ping-pong pair of staging textures; the Map() always targets the texture
-/// filled during the previous frame, so the read never stalls the GPU
-/// (one frame of depth latency). Any unsupported state (missing device,
-/// MSAA depth buffer, unknown format, staging allocation failure) disables the
-/// sampler and callers fall back to the CPU raycast path.
+/// Reads back a screen-space region of the scene depth buffer via ID3D11DeviceContext - ping-pong staging pair,
+/// Map() targets last frame's texture, never stalls the GPU.
 /// </summary>
 internal sealed unsafe class SceneDepthSampler : IDisposable
 {
@@ -63,8 +58,7 @@ internal sealed unsafe class SceneDepthSampler : IDisposable
         _logger = logger;
     }
 
-    /// <summary>True while a mapped depth frame is available and fresh enough
-    /// to be trusted for occlusion tests.</summary>
+    /// <summary>True while a mapped depth frame is available and fresh enough to be trusted for occlusion tests.</summary>
     public bool IsActive => _depth.Length > 0 && _staleFrames <= MaxStaleFrames;
 
     /// <summary>Short status token for the debug overlay (e.g. "msaa4").</summary>
@@ -79,11 +73,7 @@ internal sealed unsafe class SceneDepthSampler : IDisposable
     /// <summary>Diagnostic: source depth format.</summary>
     public int Format => (int)_srcFormat;
 
-    /// <summary>
-    /// Per-frame entry point on the render/draw thread. Resolves the scene
-    /// depth texture, maps the staging copy issued last frame into managed
-    /// memory and issues this frame's copy for the given screen-space region.
-    /// </summary>
+    /// <summary>Per-frame entry on the draw thread - maps the staging copy issued last frame and issues this frame's copy for the region.</summary>
     public void BeginFrame(float x0, float y0, float x1, float y1)
     {
         if (_disposed || _initFailed)
@@ -127,9 +117,10 @@ internal sealed unsafe class SceneDepthSampler : IDisposable
         }
     }
 
-    /// <summary>Returns the normalized scene depth (0..1, convention as stored
-    /// in the buffer) at a display-space pixel, or false when the position lies
-    /// outside the last readback region.</summary>
+    /// <summary>
+    /// Returns the normalized scene depth (0..1, convention as stored in the buffer) at a display-space pixel,
+    /// or false when the position lies outside the last readback region.
+    /// </summary>
     public bool TrySampleDepth(float screenX, float screenY, out float depth)
     {
         depth = 0f;
@@ -143,8 +134,10 @@ internal sealed unsafe class SceneDepthSampler : IDisposable
         return true;
     }
 
-    /// <summary>Checks whether the captured region contains depth other than the
-    /// far-plane clear value. An entirely cleared region cannot occlude icons.</summary>
+    /// <summary>
+    /// Checks whether the captured region contains depth other than the far-plane clear value -
+    /// an entirely cleared region cannot occlude icons.
+    /// </summary>
     public bool HasSceneDepth(bool standardZ)
     {
         if (!IsActive)

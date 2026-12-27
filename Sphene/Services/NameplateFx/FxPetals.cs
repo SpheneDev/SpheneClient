@@ -4,8 +4,8 @@ using System.Numerics;
 namespace Sphene.Services;
 
 /// <summary>
-/// Small petals drifting sideways across the name band and sinking slowly,
-/// tumbling as they fall; they wrap around and restart. Front layer.
+/// Small petals drifting sideways across the name band and sinking slowly, tumbling as they fall;
+/// they wrap around and restart. Front layer.
 /// </summary>
 internal sealed class FxPetals : INameplateFx
 {

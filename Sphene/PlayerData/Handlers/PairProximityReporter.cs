@@ -74,7 +74,6 @@ public sealed class PairProximityReporter
             return VisibilityReportAction.None;
         }
 
-        // If out of range (and not in GPose, which is handled by the caller), revoke visibility.
         if (!withinPartyRange && _proximityReportedVisible)
         {
             _proximityReportedVisible = false;
@@ -121,10 +120,8 @@ public sealed class PairProximityReporter
                 return VisibilityReportAction.ReportVisible;
             }
 
-            // While mutual visibility is not yet established, reaffirm quickly as a handshake
-            // retry. Once established, keep reporting periodically as a keepalive: the server
-            // expires visibility state that goes silent, so an established pair must keep
-            // proving its proximity or mutual visibility will be revoked.
+            // Reaffirm quickly as a handshake retry until mutual visibility is established. Afterwards keep reporting periodically -
+            // the server expires silent visibility state.
             var cooldownSeconds = isMutuallyVisible ? MutualKeepaliveCooldownSeconds : ReaffirmCooldownSeconds;
             if ((now - _lastReaffirmTime) > TimeSpan.FromSeconds(cooldownSeconds))
             {

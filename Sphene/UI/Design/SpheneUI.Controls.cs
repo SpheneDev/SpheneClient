@@ -17,11 +17,8 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// All value controls of the design system · labeled rows (label left in
-    /// the muted column tone, control docked to the shared right bound), slide
-    /// toggles, sliders, drags, inputs, combos, color edits, buttons, swatches,
-    /// chips, selectables, progress bars and status dots. Raw ImGui widgets
-    /// stay private to this module; callers always go through these members.
+    /// All value controls of the design system - labeled rows, toggles, sliders, inputs, combos, color edits, buttons,
+    /// swatches, chips, progress bars. Raw ImGui stays private.
     /// </summary>
     public static partial class Controls
     {
@@ -29,9 +26,8 @@ public static partial class SpheneUI
         public static float CompactWidth => 140f * SpheneUI.Scale;
 
         /// <summary>
-        /// Content width remaining up to the real bound (card edge inside card
-        /// regions, window content edge otherwise). <c>GetContentRegionAvail</c>
-        /// measures past card bounds inside card tables · use this instead.
+        /// Content width remaining up to the real bound (card edge inside cards, window content edge otherwise) -
+        /// GetContentRegionAvail measures past card bounds inside card tables.
         /// </summary>
         public static float BoundedAvailX()
         {
@@ -44,19 +40,13 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Remaining row width up to the shared control edge: the bound minus
-        /// the trailing icon column that labeled controls and toggles reserve,
-        /// minus optional extra trailing content drawn via SameLine.
+        /// Remaining row width up to the shared control edge -
+        /// bound minus the reserved trailing icon column and optional extra trailing content.
         /// </summary>
         public static float FillRowWidth(float extraTrailing = 0f)
             => MathF.Max(0f, BoundedAvailX() - Metrics.TrailingIconReserve - extraTrailing);
 
-        /// <summary>
-        /// Moves the cursor so a hidden-label control of <paramref name="width"/>
-        /// ends flush at the shared control edge (bound minus the trailing icon
-        /// column and <paramref name="extraTrailing"/> for items that follow on
-        /// the same row).
-        /// </summary>
+        /// <summary>Moves the cursor so a hidden-label control of width ends flush at the shared control edge.</summary>
         public static void DockToRightEdge(float width, float extraTrailing = 0f)
         {
             var reserve = Metrics.TrailingIconReserve + extraTrailing;
@@ -65,14 +55,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Moves the cursor so an item/group of <paramref name="width"/> ends
-        /// flush at the card-aligned edge: inside cards the pushed content
-        /// bound (the card's inner content edge), at page level the shared
-        /// card edge (<see cref="Layout.CardAlignedAvailX"/>). The tighter of
-        /// the two wins · the scroll area pushes its own wider bound, so the
-        /// min is required on both sides. Unlike <see cref="DockToRightEdge"/>
-        /// no trailing icon column is reserved, so docked clusters close on
-        /// the same edge help icons use.
+        /// Moves the cursor so an item of width ends flush at the card-aligned edge -
+        /// the tighter of pushed bound and shared card edge wins; unlike DockToRightEdge no trailing icon column is reserved.
         /// </summary>
         public static void DockToCardEdge(float width)
         {
@@ -87,19 +71,13 @@ public static partial class SpheneUI
                 MathF.Max(cursor.X, rightEdge - width), cursor.Y));
         }
 
-        /// <summary>
-        /// SameLine only when the next item of the given width still fits
-        /// inside the real content bound; otherwise stays on the new line so
-        /// the item is never clipped at the card edge.
-        /// </summary>
+        /// <summary>SameLine only when the next item of the given width still fits inside the bound; otherwise stays on the new line.</summary>
         public static bool SameLineIfFits(float nextItemWidth)
         {
             var cursor = ImGui.GetCursorScreenPos();
             var bound = Layout.ContentRightBound;
             var rightBound = bound > 0f ? bound : cursor.X + ImGui.GetContentRegionAvail().X;
-            // SameLine continues at the previous item's right edge, not at the
-            // line start · measuring from the cursor would always claim a full
-            // line of room and let items render past the bound.
+            // SameLine continues at the previous item's right edge - measuring from the cursor would always claim a full line of room.
             var itemStartX = MathF.Max(cursor.X, ImGui.GetItemRectMax().X);
             if (itemStartX + ImGui.GetStyle().ItemSpacing.X + nextItemWidth > rightBound)
             {
@@ -110,13 +88,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Settings-style field row: a label aligned to the control's frame
-        /// text, then a fill-width control that stops
-        /// <paramref name="trailingWidth"/> short of the bound so SameLine
-        /// followers (buttons, icons) share the row. Use for
-        /// label + input + action-button rows instead of hand-computing
-        /// <c>GetContentRegionAvail</c> · that measures to the window edge
-        /// and overshoots the card bound.
+        /// Settings-style field row: label aligned to the control's frame text,
+        /// then a fill-width control stopping trailingWidth short of the bound so SameLine followers share the row.
         /// </summary>
         public static void FieldRow(string label, float trailingWidth, Action drawControl)
         {
@@ -131,24 +104,14 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Prepares a settings row for a labeled value control: a visible label
-        /// renders in the muted column tone and the control docks to the real
-        /// content bound (card edge inside card regions, the window content
-        /// edge otherwise). Standard-tier controls always dock to the bound;
-        /// only controls with an explicit <paramref name="preferredWidth"/>
-        /// narrower than ~45% of the row sit right after their label.
-        /// Hidden labels ("##id") pass through unchanged; mid-line calls only
-        /// clamp the control width. Returns the id to pass to the ImGui widget.
+        /// Prepares a settings row for a labeled value control: muted label left,
+        /// control docked right (small preferredWidth sits after the label). Hidden labels pass through. Returns the widget id.
         /// </summary>
         internal static string PrepareLabeledControl(string label, float trailingWidth = 0f,
             float preferredWidth = -1f, bool dockRight = false)
             => PrepareLabeledControl(label, trailingWidth, preferredWidth, dockRight, out _);
 
-        /// <summary>
-        /// Same as the other overload but also reports the width applied via
-        /// SetNextItemWidth · composite controls (input + attached button)
-        /// need it to subdivide their frame.
-        /// </summary>
+        /// <summary>Same overload but also reports the applied width - composite controls need it to subdivide their frame.</summary>
         internal static string PrepareLabeledControl(string label, float trailingWidth,
             float preferredWidth, bool dockRight, out float controlWidth)
         {
@@ -162,8 +125,7 @@ public static partial class SpheneUI
                 var hiddenBound = Layout.ContentRightBound;
                 if (hiddenBound > 0f)
                 {
-                    // The help column reserve also applies to hidden-label
-                    // controls so they dock flush with labeled rows.
+                    // The help column reserve also applies to hidden-label controls so they dock flush.
                     hiddenBound -= MathF.Max(trailingWidth, Metrics.TrailingIconReserve);
                 }
                 if (preferredWidth <= 0f && dockRight && hiddenBound > 0f)
@@ -202,14 +164,10 @@ public static partial class SpheneUI
                 leftBound = ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMin().X;
             }
 
-            // Line start also covers indented sub-rows: when the previous item
-            // sits on a line above the cursor nothing was drawn on this row yet.
             var isLineStart = cursor.X <= leftBound + 1f
                 || ImGui.GetItemRectMin().Y < cursor.Y - 1f;
-            // Inside a RowGroup a labeled control at line start owns a row:
-            // the ambient group centers it on the shared row height and
-            // hairline-separates it from the previous row. Pending rows
-            // auto-complete so no tail hook is needed here.
+            // A labeled control at line start owns a RowGroup row -
+            // centered on the shared height, hairline-separated. Pending rows auto-complete.
             var grouped = isLineStart && GroupState.RowStart();
             if (grouped)
             {
@@ -221,13 +179,11 @@ public static partial class SpheneUI
             {
                 rightBound = cursor.X + ImGui.GetContentRegionAvail().X;
             }
-            // Reserve the same help-icon column the toggles use so every value
-            // control ends flush with the switch edge instead of overshooting it.
+            // Reserve the same help-icon column toggles use so every control ends flush with the switch edge.
             rightBound -= MathF.Max(trailingWidth, Metrics.TrailingIconReserve);
             var avail = MathF.Max(0f, rightBound - cursor.X);
             var labelWidth = ImGui.CalcTextSize(text).X;
-            // Standard tier never exceeds half the row so labels stay readable
-            // and controls do not sprawl across the card.
+            // Standard tier never exceeds half the row so labels stay readable.
             var desiredWidth = preferredWidth > 0f
                 ? preferredWidth
                 : MathF.Min(ImGui.CalcItemWidth(), avail * 0.5f);
@@ -239,23 +195,16 @@ public static partial class SpheneUI
                 ImGui.AlignTextToFramePadding();
                 var lineY = ImGui.GetCursorScreenPos().Y;
                 Text.Colored(text, ImGuiColors.DalamudGrey);
-                // Standard-tier controls always dock to the right bound. Only
-                // compact controls with an explicit preferred width sit right
-                // after their label so no dead space opens up between them.
                 var controlX = dockRight || preferredWidth <= 0f || controlWidth >= avail * 0.45f
                     ? rightBound - controlWidth
                     : cursor.X + labelWidth + ImGui.GetStyle().ItemInnerSpacing.X * 2f;
                 ImGui.SetCursorScreenPos(new Vector2(controlX, lineY));
                 ImGui.SetNextItemWidth(controlWidth);
-                // Keep the full label inside the widget id ("##Text##id"): the
-                // leading "##" hides it from the widget while the visible text
-                // still distinguishes ids. Returning only the "##id" suffix
-                // would collapse every "Label##" + blockId control onto one id.
+                // Keep the full label inside the widget id ("##Text##id") -
+                // returning only "##id" would collapse every "Label##" + blockId control onto one id.
                 return "##" + label;
             }
 
-            // Mid-line: keep the original label so its trailing text still
-            // renders next to the control inside the reserved space.
             ImGui.SetNextItemWidth(controlWidth);
             return label;
         }
@@ -291,11 +240,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Pushes the value-control styling shared by the row wrappers: rounded
-        /// frames, a knob-shaped accent grab, a subtle outline and accent-tinted
-        /// hover/active states, plus rounded combo popups.
-        /// </summary>
+        /// <summary>Pushes the value-control styling shared by the row wrappers - rounded frames, accent grab, outline, tinted hover/active.</summary>
         public static IDisposable PushValueControlStyle()
         {
             var frameHeight = ImGui.GetFrameHeight();
@@ -319,12 +264,7 @@ public static partial class SpheneUI
             return new MultiPopScope(6, 8);
         }
 
-        /// <summary>
-        /// Pushes the shared push-button styling: the header-button corner
-        /// radius and frame border so every button · menus, pages, settings  · 
-        /// matches the title-bar look. Colors stay ambient (the active
-        /// theme's Button* slots), matching the header buttons.
-        /// </summary>
+        /// <summary>Pushes the shared push-button styling - header-button radius and frame border; colors stay ambient.</summary>
         public static IDisposable PushButtonStyle()
         {
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Metrics.ButtonRadius);
@@ -360,8 +300,6 @@ public static partial class SpheneUI
                 trackHeight * 0.5f, ImDrawFlags.RoundCornersAll);
             if (animT > 0.001f)
             {
-                // On-state rides the accent gradient ramp, faded in by the
-                // slide animation instead of cross-blending a flat color.
                 var (gDeep, gHi) = Colors.AccentRamp(Colors.Accent);
                 gDeep.W *= animT * alpha;
                 gHi.W *= animT * alpha;
@@ -375,18 +313,12 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Drop-in replacement for <c>ImGui.Checkbox</c> on settings rows:
-        /// label left, animated slide toggle docked to the row's right bound.
-        /// The whole row is clickable and tinted while hovered. A trailing icon
-        /// column is reserved so a following <see cref="HelpText"/> marker still
-        /// fits on the same line. Returns true when the value changed.
+        /// Drop-in replacement for ImGui.Checkbox on settings rows - label left, animated slide toggle docked right;
+        /// the whole row is clickable. A trailing icon column is reserved for HelpText.
         /// </summary>
         /// <param name="icon">Leading icon drawn inside the row, in the label color.</param>
         /// <param name="labelColor">Optional override for the label/icon text color.</param>
-        /// <param name="inlineHint">Muted metadata text (e.g. a default-value
-        /// note) rendered inline directly after the label text, separated by a
-        /// middot - the uniform position for value/default hints, so the switch
-        /// keeps its right-edge docking consistent with plain toggle rows.</param>
+        /// <param name="inlineHint">Muted metadata text rendered inline after the label - the uniform position for value/default hints.</param>
         public static bool Toggle(string label, ref bool value, bool indented = false,
             float trailingWidth = 0f, string? menuPopupId = null,
             FontAwesomeIcon? icon = null, Vector4? labelColor = null,
@@ -498,14 +430,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Bare slide switch without the label row · the same animated track
-        /// <see cref="Toggle"/> docks to the bound, sized to the control frame.
-        /// Use inside composite rows (trailing icon columns, table cells,
-        /// custom list rows) that place the switch themselves; for the
-        /// standard label-left/switch-right settings row use
-        /// <see cref="Toggle"/>.
+        /// Bare slide switch without the label row, sized to the control frame -
+        /// for composite rows that place the switch themselves; use Toggle for the standard settings row.
         /// </summary>
-        /// <returns>True when the switch was clicked.</returns>
         public static bool Switch(string id, ref bool value)
         {
             var height = ImGui.GetFrameHeight();
@@ -516,8 +443,6 @@ public static partial class SpheneUI
             {
                 value = !value;
             }
-            // Same proportions as Toggle: the track is drawn at 70% of the
-            // frame height, centered inside the full-height hit box.
             var trackHeight = MathF.Round(height * 0.7f);
             var trackMin = new Vector2(position.X + (width - trackHeight * 1.8f) * 0.5f,
                 position.Y + (height - trackHeight) * 0.5f);
@@ -613,10 +538,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Callback-capable <see cref="InputTextWithHint"/> · same contract as
-        /// the multiline overload: with <see cref="ImGuiInputTextFlags.CallbackAlways"/>
-        /// the callback fires each frame the widget is active, which is how
-        /// editors splice text at the live caret (UTF-8 byte offsets).
+        /// Callback-capable InputTextWithHint -
+        /// with CallbackAlways the callback fires each active frame for live-caret splicing (UTF-8 byte offsets).
         /// </summary>
         public static bool InputTextWithHint<TContext>(string label, string hint, ref string value,
             int maxLength, ImGuiInputTextFlags flags,
@@ -625,14 +548,12 @@ public static partial class SpheneUI
             bool emojiOverlay = false)
         {
             using var style = PushValueControlStyle();
-            // With emoji present the font can only render fallback glyphs -
-            // hide the native text and let Emoji.InputOverlay draw the whole
-            // visible line (text runs, atlas sprites, mirrored caret) instead.
+            // With emoji present the font renders fallback glyphs only -
+            // hide the native text and let Emoji.InputOverlay draw the visible line.
             var queue = emojiOverlay && context is Helpers.Emoji.EmojiEditQueue q ? q : null;
             var codec = queue?.Codec;
-            // The native edit buffer holds 16-bit ImWchar - astral emoji die
-            // in the TextW→TextA round-trip. The buffer view carries one BMP
-            // placeholder per emoji; the model string keeps real sequences.
+            // The native buffer holds 16-bit ImWchar -
+            // astral emoji die in the round-trip. The buffer view carries BMP placeholders, the model keeps real sequences.
             var view = codec?.Encode(value) ?? value;
             var hideText = queue != null && Emoji.ContainsEmoji(value);
             if (hideText)
@@ -643,8 +564,6 @@ public static partial class SpheneUI
                 hint, ref view, maxLength, flags, callback, ref context);
             if (codec != null)
             {
-                // sync the model only - changed keeps the widget's own
-                // semantics (Enter for EnterReturnsTrue callers, else edit)
                 var model = codec.Expand(view);
                 if (!string.Equals(model, value, StringComparison.Ordinal))
                 {
@@ -675,13 +594,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Callback-capable <see cref="InputTextMultiline"/> · the context is
-        /// handed to <paramref name="callback"/> every time ImGui invokes it
-        /// (with <see cref="ImGuiInputTextFlags.CallbackAlways"/> this is each
-        /// frame while the widget is active). Callback positions are UTF-8
-        /// byte offsets into the buffer - editors use them to splice markup
-        /// at the caret or around the selection via
-        /// <c>InsertChars</c>/<c>DeleteChars</c> on the callback data.
+        /// Callback-capable InputTextMultiline -
+        /// context handed to callback each invocation (each active frame with CallbackAlways);
+        /// positions are UTF-8 byte offsets for splicing via InsertChars/DeleteChars.
         /// </summary>
         public static bool InputTextMultiline<TContext>(string label, ref string value,
             int maxLength, Vector2 size, ImGuiInputTextFlags flags,
@@ -691,8 +606,7 @@ public static partial class SpheneUI
             Helpers.Emoji.EmojiTextCodec? encodedEmoji = null)
         {
             using var style = PushValueControlStyle();
-            // same 16-bit ImWchar boundary as the single-line overload:
-            // emoji placeholders ride the buffer, the model keeps real text.
+            // Same 16-bit ImWchar boundary as the single-line overload - placeholders ride the buffer, the model keeps real text.
             var codec = context is Helpers.Emoji.EmojiEditQueue q ? q.Codec : null;
             var view = codec?.Encode(value) ?? value;
             var widgetLabel = PrepareLabeledControl(label, trailingWidth, preferredWidth);
@@ -707,10 +621,7 @@ public static partial class SpheneUI
                 ImGui.PopStyleColor();
                 Emoji.DrawEditorText(widgetId, view, renderCodec!, textColor);
             }
-            // the write-back is unconditional: the codec path expands
-            // placeholders into the model, the passthrough path hands the
-            // buffer content back verbatim - a null codec must never turn
-            // the input write-only (typed text never reaching the model)
+            // The write-back is unconditional - a null codec must never turn the input write-only.
             if (codec != null)
             {
                 var model = codec.Expand(view);
@@ -728,16 +639,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Private-chat composer field: a borderless multiline input meant
-        /// to sit inside a caller-drawn composite frame. ImGui's multiline
-        /// only breaks on hard newlines, so the buffer gets real '\n'
-        /// characters injected at the measured wrap points and they are
-        /// verified/stripped back out when the buffer returns - wrapping,
-        /// scrolling and caret/selection behavior all stay native.
-        /// Emoji-containing models hide the native text and get the
-        /// per-line overlay. Wrap width mirrors the widget's inner child:
-        /// <paramref name="size"/>.X minus window padding (and the
-        /// scrollbar once the content scrolls).
+        /// Private-chat composer field: borderless multiline for a caller-drawn frame -
+        /// real newlines injected at wrap points and stripped back out; emoji models get the per-line overlay.
         /// </summary>
         public static bool InputComposerMultiline(string label, ref string value,
             int maxLength, Vector2 size,
@@ -747,18 +650,14 @@ public static partial class SpheneUI
             using var style = PushValueControlStyle();
             var codec = context.Codec;
             var view = codec.Encode(value);
-            // the multiline's inner child insets text by FramePadding -
-            // wrap against that width or the injected breaks disagree with
-            // the widget's own layout
             var wrapInnerWidth = MathF.Max(40f,
                 size.X - ImGui.GetStyle().FramePadding.X * 2f);
             var (buf, soft) = Helpers.Emoji.ChatComposerWrap.Wrap(view, wrapInnerWidth,
                 s => ImGui.CalcTextSize(s).X);
             if (Helpers.Emoji.ChatComposerWrap.Lines(buf) > 3)
             {
-                // the field caps at 3 visible lines - past that the native
-                // scrollbar steals inner width, so wrap against the
-                // reduced width or text slides under it
+                // The field caps at 3 visible lines - past that the native scrollbar steals inner width,
+                // so wrap against the reduced width.
                 (buf, soft) = Helpers.Emoji.ChatComposerWrap.Wrap(view,
                     MathF.Max(40f, wrapInnerWidth - ImGui.GetStyle().ScrollbarSize),
                     s => ImGui.CalcTextSize(s).X);
@@ -771,7 +670,7 @@ public static partial class SpheneUI
             context.WrapSoft = soft;
             var submitted = buf;
             var hideText = Emoji.ContainsEmoji(value);
-            // the composite owns the frame - the field's own visuals stay off
+            // The composite owns the frame - the field's own visuals stay off.
             ImGui.PushStyleColor(ImGuiCol.FrameBg, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.FrameBgActive, Vector4.Zero);
@@ -806,19 +705,13 @@ public static partial class SpheneUI
             return changed;
         }
 
-        /// <summary>
-        /// One action cap fused to the right edge of an input · an icon glyph,
-        /// or <paramref name="Label"/> for labeled caps (e.g. "Browse").
-        /// </summary>
+        /// <summary>One action cap fused to the right edge of an input - icon glyph or labeled cap.</summary>
         public readonly record struct InputButtonSpec(FontAwesomeIcon Icon = FontAwesomeIcon.None,
             string? Tooltip = null, bool Enabled = true, string? Label = null);
 
         /// <summary>
-        /// Text input with action buttons fused into its right edge: one
-        /// rounded frame encloses the field and every cap (input-group look).
-        /// The composite keeps the control width a plain <see cref="InputText"/>
-        /// would occupy, so the buttons live inside the field's footprint.
-        /// Returns whether the text changed and which cap was pressed (-1 = none).
+        /// Text input with action buttons fused into its right edge (input-group look); keeps a plain InputText's footprint.
+        /// Returns whether text changed and which cap was pressed (-1 = none).
         /// </summary>
         public static (bool Changed, int PressedButton) InputTextWithButtons(
             string label, ref string value, int maxLength,
@@ -855,8 +748,6 @@ public static partial class SpheneUI
 
             drawList.AddRectFilled(pos, pos + size, ColorUtils.ToU32(Colors.FrameBg), radius);
 
-            // The field renders with a stripped frame so the composite frame
-            // stays the only visible border.
             ImGui.SetNextItemWidth(fieldWidth);
             bool fieldChanged;
             using (ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 0f))
@@ -983,10 +874,7 @@ public static partial class SpheneUI
 
         private static readonly Dictionary<string, object?> _selectedComboItems = new(StringComparer.Ordinal);
 
-        /// <summary>
-        /// Typed combo with the settings-row convention: remembers the selected
-        /// item per <paramref name="comboName"/> and reports it back.
-        /// </summary>
+        /// <summary>Typed combo with the settings-row convention - remembers the selection per comboName.</summary>
         public static T? Combo<T>(string comboName, IEnumerable<T> comboItems, Func<T?, string> toName,
             Action<T?>? onSelected = null, T? initialSelectedItem = default, float trailingWidth = 0f,
             float preferredWidth = -1f)
@@ -1033,14 +921,10 @@ public static partial class SpheneUI
         private static readonly Stack<IDisposable> _comboStyleStack = new();
 
         /// <summary>
-        /// <see cref="ImGui.BeginCombo"/> wrapped in the value-control style, so
-        /// pickers whose items don't fit <see cref="Combo{T}"/> (icons,
-        /// mixed types, custom rows) still get the themed frame and popup
-        /// chrome. Call <see cref="EndComboBox"/> only when this returns true;
-        /// populate with <see cref="Selectable"/> items.
+        /// ImGui.BeginCombo wrapped in the value-control style for custom pickers - call EndComboBox only when true;
+        /// populate with Selectable items.
         /// </summary>
-        /// <param name="width">Item width in pixels; ≤ 0 keeps ImGui's default
-        /// width. Pass <see cref="FillRowWidth"/> results for fill rows.</param>
+        /// <param name="width">Item width in px; <= 0 keeps ImGui's default.</param>
         /// <param name="flags">Combo flags, e.g. <see cref="ImGuiComboFlags.NoPreview"/>
         /// for arrow-only dropdown buttons.</param>
         public static bool BeginComboBox(string id, string previewLabel, float width = -1f,
@@ -1071,11 +955,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Renders a comma-separated tag list as rounded accent chips, wrapping
-        /// to the next line when they exceed the available width. Empty input
-        /// renders nothing. Capped at <paramref name="maxChips"/> chips.
-        /// </summary>
+        /// <summary>Renders a comma-separated tag list as rounded chips wrapping at the bound; empty input renders nothing; capped at maxChips.</summary>
         public static void TagChips(string? tags, Vector4? accent = null, int maxChips = 10)
         {
             if (string.IsNullOrWhiteSpace(tags))
@@ -1123,10 +1003,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Draws a ? help marker in the reserved right column of the current
-        /// row (same line as the previous item when it shares the line,
-        /// right-aligned on the next line otherwise) so all help icons share
-        /// one flush column. Never climbs back onto a finished line.
+        /// Draws a ? help marker in the reserved right column of the current row so all help icons share one flush column;
+        /// never climbs back onto a finished line.
         /// </summary>
         public static void HelpText(string helpText)
         {
@@ -1140,21 +1018,14 @@ public static partial class SpheneUI
             var targetX = bound - iconW;
             var lastMin = ImGui.GetItemRectMin();
             var lastMax = ImGui.GetItemRectMax();
-            // Join the previous line only when the last item is real content  · 
-            // zero-width spacers (VerticalSpace, ScaledDummy, trailing chip
-            // gaps) must not pull the marker back up next to titles or rows
-            // that already ended.
             var joinable = lastMax.X - lastMin.X > 2f;
             if (joinable && targetX > lastMax.X + 1f)
             {
-                // Pin to the reserved right column so every help icon sits
-                // flush behind the row's control or switch.
+                // Pin to the reserved right column so every help icon sits flush behind the row's control.
                 ImGui.SameLine(0f, targetX - lastMax.X);
             }
             else
             {
-                // Spacer above or no room left: dock to the reserved column
-                // on its own line instead of climbing back or overlapping.
                 ImGui.SetCursorScreenPos(new Vector2(
                     MathF.Max(cursor.X, targetX), cursor.Y));
                 if (GroupState.InGroup)
@@ -1162,10 +1033,6 @@ public static partial class SpheneUI
                     Lint.RecordDetachedHelp(helpText);
                 }
             }
-            // The glyph is painted through the draw list, centered inside the
-            // row's frame box · IconText would render at the line's text base
-            // offset, which differs per row type. A Dummy registers the frame
-            // box as the item so hover and the tooltip cover exactly the glyph.
             var markerPos = ImGui.GetCursorScreenPos();
             var frameH = Metrics.ControlHeight;
             var glyph = FontAwesomeIcon.QuestionCircle.ToIconString();
@@ -1180,12 +1047,7 @@ public static partial class SpheneUI
             SpheneUI.AttachTooltip(helpText);
         }
 
-        /// <summary>
-        /// Color picker in the settings-row convention: muted label left, a
-        /// right-docked <see cref="ColorSwatch"/> that opens a
-        /// <see cref="Popups.BeginStyled"/> popup hosting ImGui's full
-        /// ColorPicker4.
-        /// </summary>
+        /// <summary>Color picker in the settings-row convention - muted label left, right-docked ColorSwatch opening a styled popup with ColorPicker4.</summary>
         public static bool ColorEdit(string label, ref Vector4 color, float trailingWidth = 0f)
         {
             var swatchSize = Metrics.SwatchSize;
@@ -1207,12 +1069,7 @@ public static partial class SpheneUI
             return changed;
         }
 
-        /// <summary>
-        /// ImGui's ColorPicker4 (alpha bar, no label) meant to be hosted inside
-        /// a caller-managed <see cref="Popups.BeginStyled"/> popup or styled
-        /// child · the raw widget behind <see cref="ColorEdit"/> for custom
-        /// picker popups that need more than a swatch row.
-        /// </summary>
+        /// <summary>ImGui's ColorPicker4 hosted inside a caller-managed styled popup - the raw widget behind ColorEdit.</summary>
         public static bool ColorPicker(string id, ref Vector4 color)
         {
             var changed = ImGui.ColorPicker4(id, ref color,
@@ -1222,12 +1079,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Label-less swatch that opens a <see cref="Popups.BeginStyled"/>
-        /// ColorPicker popup on click · the toolbar counterpart of
-        /// <see cref="ColorEdit"/> for inline/icon rows. Use
-        /// <paramref name="selected"/> to mark the swatch as the active state.
+        /// Label-less swatch opening a styled ColorPicker popup on click - the toolbar counterpart of ColorEdit;
+        /// selected marks the active state.
         /// </summary>
-        /// <returns>True while the picker reports a change.</returns>
         public static bool ColorPickerSwatch(string id, ref Vector4 color, bool selected = false)
         {
             var pickerPopupId = id + "_picker";
@@ -1245,54 +1099,41 @@ public static partial class SpheneUI
             return changed;
         }
 
-        /// <summary>Gap between the icon zone's seam and the label.</summary>
         private const float SegTextPadX = 10f;
 
-        /// <summary>Trailing padding after the label.</summary>
         private const float SegTrailPadX = 12f;
 
-        /// <summary>Idle pill fill (white alpha) · deliberately brighter than
-        /// the surrounding band so push buttons read as clickable.</summary>
+        /// <summary>Idle pill fill - deliberately brighter than the band so push buttons read as clickable.</summary>
         private const float SegPillIdle = 0.075f;
         private const float SegPillHover = 0.13f;
         private const float SegPillHeld = 0.17f;
         private const float SegPillActive = 0.18f;
 
-        /// <summary>Icon zone fill · always a step brighter than the pill.</summary>
+        /// <summary>Icon zone fill - always a step brighter than the pill.</summary>
         private const float SegZoneIdle = 0.13f;
         private const float SegZoneHover = 0.27f;
         private const float SegZoneHeld = 0.38f;
         private const float SegZoneActive = 0.92f;
 
-        /// <summary>Hairline seam between zone and label.</summary>
         private const float SegSeamIdle = 0.13f;
         private const float SegSeamActive = 0.55f;
 
-        /// <summary>Opaque theme base drawn under the tint layers so busy
-        /// backdrops (banner art, images) cannot bleed through · the frosted
-        /// look without paying for a per-rect blur pass.</summary>
+        /// <summary>Opaque theme base under the tint layers so busy backdrops cannot bleed through.</summary>
         private const float SegScrimAlpha = 0.66f;
 
-        /// <summary>How far the scrim is pulled toward near-black · keeps
-        /// button bodies clearly darker than the band they sit on.</summary>
+        /// <summary>How far the scrim is pulled toward near-black - keeps button bodies darker than their band.</summary>
         private const float SegScrimDarken = 0.5f;
 
-        /// <summary>Hairline around the pill · idle keeps it quiet, states
-        /// brighten it for definition without an outlined-box look.</summary>
+        /// <summary>Hairline around the pill - quiet idle, brightened on states.</summary>
         private const float SegBorderIdle = 0.30f;
         private const float SegBorderHover = 0.50f;
         private const float SegBorderHeld = 0.58f;
         private const float SegBorderActive = 0.55f;
 
-        /// <summary>Max corner radius relative to button height · keeps
-        /// short buttons reading as buttons instead of full pills.</summary>
+        /// <summary>Max corner radius relative to button height - keeps short buttons reading as buttons.</summary>
         private const float SegRadiusFactor = 0.25f;
 
-        /// <summary>
-        /// Auto-fit width for the segmented button: square zone (or square
-        /// button for icon-only) plus label padding, matching
-        /// <see cref="SegCore"/>'s draw math.
-        /// </summary>
+        /// <summary>Auto-fit width for the segmented button matching SegCore's draw math.</summary>
         internal static float SegAutoWidth(string? label, FontAwesomeIcon? icon, float height)
         {
             var scale = SpheneUI.Scale;
@@ -1305,8 +1146,7 @@ public static partial class SpheneUI
             return height + SegTextPadX * scale + textW + SegTrailPadX * scale;
         }
 
-        /// <summary>Drops the ImGui "##id" suffix so only the visible label
-        /// part is measured and drawn.</summary>
+        /// <summary>Drops the "##id" suffix so only the visible label is measured and drawn.</summary>
         private static string? StripLabelId(string? label)
         {
             if (label == null)
@@ -1318,14 +1158,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Shared renderer for the segmented button family · the same visual
-        /// language as <c>Layout.NavRailSegmentItem</c>: a tonal pill with a
-        /// square icon zone on the left separated by a hairline seam.
-        /// Modes: icon + label → segmented button, icon only → square zone
-        /// button, label only → zone with a subdued default chevron. Idle is
-        /// a quiet gray,
-        /// hover lifts toward the accent, <paramref name="active"/> is an
-        /// optional pressed/toggled look (content buttons usually stay off).
+        /// Shared renderer for the segmented button family - tonal pill with square icon zone; modes icon+label/icon/label.
+        /// Idle gray, hover lifts, active solid.
         /// </summary>
         internal static bool SegCore(string id, string? label, FontAwesomeIcon? icon,
             Vector2? size, Vector4 accent, bool active = false, bool enabled = true,
@@ -1336,19 +1170,12 @@ public static partial class SpheneUI
             var scale = SpheneUI.Scale;
             var display = StripLabelId(label);
             var hasLabel = !string.IsNullOrEmpty(display);
-            // Every labeled button carries a zone · the semantic icon when
-            // given, otherwise a subdued default chevron marking it as an
-            // actionable button. zoneContent swaps the glyph for caller-drawn
-            // content (e.g. a brand texture glyph).
             var glyph = icon?.ToIconString()
                 ?? (hasLabel ? FontAwesomeIcon.ChevronRight.ToIconString() : null);
             var hasZone = glyph != null || zoneContent != null;
             var isDefaultGlyph = !icon.HasValue && hasLabel;
             var h = size?.Y is > 0f ? size.Value.Y : ImGui.GetFrameHeight();
             var w = size?.X is > 0f or < 0f ? size.Value.X : SegAutoWidth(display, icon, h);
-            // Fixed FrameRounding turns short buttons into pills · cap it
-            // relative to the height so proportions stay button-like at
-            // any control size.
             var radius = MathF.Min(Metrics.ButtonRadius, h * SegRadiusFactor);
 
             ImGui.PushID(id);
@@ -1369,10 +1196,6 @@ public static partial class SpheneUI
                 new Vector4(0.02f, 0.02f, 0.035f, 1f), SegScrimDarken);
             scrim.W = MathF.Max(scrim.W, SegScrimAlpha) * dim;
             drawList.AddRectFilled(min, max, ColorUtils.ToU32(scrim), radius);
-            // solidFill: the whole pill carries the accent as a two-stop
-            // gradient ramp plus a top sheen and a soft ambient glow (the
-            // primary-action look) · hover/held only brighten the ramp
-            // instead of tinting a neutral fill.
             if (solidFill)
             {
                 var (gDeep, gHi) = Colors.AccentRamp(accent);
@@ -1383,8 +1206,6 @@ public static partial class SpheneUI
                     (hovered ? 1.4f : 0.8f) * dim);
                 Chrome.RoundedHorizontalGradient(drawList, min, max, radius, gDeep, gHi);
                 var sheen = ColorUtils.ToU32(ColorUtils.WithAlpha(gHi, 0.30f * fillAlpha));
-                // Fade in from the left cap tangent - a hard edge inside the
-                // corner arc would nick the pill silhouette.
                 var sheenIn = MathF.Min(10f * scale, (w - radius * 1.2f) * 0.35f);
                 drawList.AddRectFilledMultiColor(
                     new Vector2(min.X + radius * 0.6f, min.Y + 1f * scale),
@@ -1405,9 +1226,6 @@ public static partial class SpheneUI
                 drawList.AddRectFilled(min, max, ColorUtils.ToU32(pillFill), radius);
             }
 
-            // Press feedback: held buttons dip their contents by a pixel and
-            // pick up a faint top inner shadow · reads as a physical push
-            // rather than a flat tint swap.
             var pressShift = held ? scale : 0f;
             if (held)
             {
@@ -1445,13 +1263,9 @@ public static partial class SpheneUI
                 }
                 else
                 {
-                    // solidFill pills are fully accent · zone glyph and label
-                    // both need contrast text to stay readable on the fill.
                     var glyphColor = solidFill || active ? ColorUtils.ContrastTextColor(accent)
                         : hovered ? ColorUtils.LerpColor(accent, Vector4.One, 0.3f)
                         : ColorUtils.LerpColor(accent, Vector4.One, 0.1f);
-                    // The default chevron stays quieter than a semantic icon so
-                    // real iconography keeps standing out.
                     glyphColor.W *= dim * (isDefaultGlyph ? 0.55f : 1f);
                     using (PushIconFont())
                     {
@@ -1505,11 +1319,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Segmented push button in the nav-menu language: optional square
-        /// icon zone + seam + label on a tonal pill. The single helper for
-        /// action buttons across the app · use it instead of raw ImGui
-        /// buttons. <paramref name="active"/> is an optional toggled state;
-        /// <paramref name="accent"/> overrides the theme accent per button.
+        /// Segmented push button in the nav-menu language - icon zone + seam + label on a tonal pill;
+        /// the single helper for action buttons across the app.
         /// </summary>
         public static bool SegmentButton(string label, FontAwesomeIcon? icon = null,
             Vector2? size = null, Vector4? accent = null, bool active = false, bool enabled = true)
@@ -1524,12 +1335,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Primary call-to-action in the same segmented pill language · the
-        /// whole pill carries the accent and the label renders in contrast
-        /// text, so it reads as the one action that matters on a page
-        /// (capture, confirm, apply). Everything else should stay a
-        /// <see cref="SegmentButton"/>, <see cref="Button"/> or icon button.
-        /// Width matches <see cref="Icons.TextButtonWidth"/>.
+        /// Primary call-to-action in the same pill language - the whole pill carries the accent with contrast text.
+        /// Width matches Icons.TextButtonWidth.
         /// </summary>
         public static bool PrimaryButton(string label, FontAwesomeIcon? icon = null,
             Vector2? size = null, Vector4? accent = null, bool enabled = true)
@@ -1549,11 +1356,7 @@ public static partial class SpheneUI
             return (maxText + pad * 2f) * items.Length + 2f * scale;
         }
 
-        /// <summary>
-        /// Connected segment bar · the modern replacement for a dropdown when
-        /// only a handful of options exist: one tonal track, N equal segments,
-        /// the active one filled with the accent, dividers between them.
-        /// </summary>
+        /// <summary>Connected segment bar - the modern dropdown replacement for a handful of options: one track, N equal segments, active filled.</summary>
         public static bool Segmented(string id, ref int index, string[] items,
             float? width = null)
         {
@@ -1595,8 +1398,6 @@ public static partial class SpheneUI
                     }
                     if (active)
                     {
-                        // Selected segment rides the accent ramp so the bar
-                        // matches the nav/primary gradient language.
                         var (gDeep, gHi) = Colors.AccentRamp(Colors.Accent);
                         gDeep.W = 0.34f * ImGui.GetStyle().Alpha;
                         gHi.W = 0.34f * ImGui.GetStyle().Alpha;
@@ -1630,33 +1431,20 @@ public static partial class SpheneUI
             return changed;
         }
 
-        /// <summary>
-        /// Design-system push button: segmented pill in the shared button
-        /// language. <paramref name="danger"/> tints the zone red for
-        /// destructive actions. Use instead of raw ImGui.Button.
-        /// </summary>
+        /// <summary>Design-system push button - segmented pill; danger tints the zone red. Use instead of raw ImGui.Button.</summary>
         public static bool Button(string label, Vector2 size = default, bool danger = false)
             => SegCore(label, label, null, size == default ? null : size,
                 danger ? Colors.Danger : Colors.Accent);
 
-        /// <summary>
-        /// Compact text button for dense rows and inline actions · same
-        /// segmented fill language as <see cref="Button"/>.
-        /// </summary>
+        /// <summary>Compact text button for dense rows - same segmented fill language as Button.</summary>
         public static bool SmallButton(string label)
             => SegCore(label, label, null, null, Colors.Accent);
 
-        /// <summary>Rendered width of a <see cref="SmallButton"/> · zone plus
-        /// label padding, for callers that dock the button to a bound.</summary>
+        /// <summary>Rendered width of a SmallButton - zone plus label padding.</summary>
         public static float SmallButtonWidth(string label)
             => SegAutoWidth(label, null, ImGui.GetFrameHeight());
 
-        /// <summary>
-        /// Prominent call-to-action button: custom accent color, centered
-        /// FontAwesome icon plus display-font label across the given rect.
-        /// Use for primary page actions (setup flows, confirmations) where a
-        /// standard <see cref="Button"/> is too subtle.
-        /// </summary>
+        /// <summary>Prominent call-to-action: custom accent, centered icon + display-font label across the given rect.</summary>
         public static bool HeroButton(string id, string label, FontAwesomeIcon? icon = null,
             Vector2 size = default, Vector4? color = null, bool enabled = true, float? textScale = null)
         {
@@ -1683,8 +1471,7 @@ public static partial class SpheneUI
 
             if (enabled)
             {
-                // soft top sheen · inset by the radius so its square corners
-                // never reach the rounded edge
+                // Soft top sheen inset by the radius so its square corners never reach the edge.
                 var sheenMin = new Vector2(start.X + Metrics.ButtonRadius, start.Y + scale);
                 var sheenMax = new Vector2(end.X - Metrics.ButtonRadius, start.Y + buttonSize.Y * 0.55f);
                 var sheenCol = ImGui.ColorConvertFloat4ToU32(
@@ -1713,7 +1500,6 @@ public static partial class SpheneUI
                 if (textScale.HasValue) ImGui.SetWindowFontScale(1f);
             }
 
-            // shrink the label instead of clipping it when the button is too narrow
             var textAvail = buttonSize.X - iconSize.X - spacing - 12f * scale;
             if (textSize.X > textAvail && textSize.X > 1f)
             {
@@ -1743,10 +1529,7 @@ public static partial class SpheneUI
             return clicked && enabled;
         }
 
-        /// <summary>
-        /// Compact checkbox for dense rows and table cells · keeps the classic
-        /// box footprint where a row-spanning <see cref="Toggle"/> would not fit.
-        /// </summary>
+        /// <summary>Compact checkbox for dense rows and table cells where a row-spanning Toggle would not fit.</summary>
         public static bool Checkbox(string label, ref bool value)
         {
             using var style = PushValueControlStyle();
@@ -1755,20 +1538,12 @@ public static partial class SpheneUI
             return changed;
         }
 
-        /// <summary>
-        /// Square icon-only ghost button · no resting frame or background,
-        /// centered FontAwesome glyph with a CompactUI-style glyph glow on
-        /// hover. Pair with <see cref="SpheneUI.AttachTooltip"/>.
-        /// </summary>
+        /// <summary>Square icon-only ghost button - no resting frame, glyph glow on hover; pair with AttachTooltip.</summary>
         public static bool IconButton(string id, FontAwesomeIcon icon,
             bool enabled = true, float? size = null)
             => GhostIconButton(id, icon, enabled, size);
 
-        /// <summary>
-        /// Icon-only ghost button with optional semantic state tinting and
-        /// horizontal glyph mirroring. The hitbox remains square and identical
-        /// to the old framed icon button.
-        /// </summary>
+        /// <summary>Icon-only ghost button with optional state tinting and glyph mirroring; hitbox stays square.</summary>
         public static bool GhostIconButton(string id, FontAwesomeIcon icon,
             bool enabled = true, float? size = null, Vector4? stateColor = null,
             bool active = false, bool mirrorIcon = false, Vector2? controlSize = null)
@@ -1820,9 +1595,7 @@ public static partial class SpheneUI
             return clicked && enabled;
         }
 
-        /// <summary>Horizontal mirror for glyph vertices appended since
-        /// <paramref name="vtxStart"/>. Used for directional state glyphs that
-        /// have no mirrored FontAwesome counterpart.</summary>
+        /// <summary>Horizontal mirror for glyph vertices appended since vtxStart - for directional glyphs without a mirrored FontAwesome counterpart.</summary>
         private static unsafe void MirrorGlyphsX(ImDrawListPtr drawList, int vtxStart, float centerX)
         {
             var buffer = drawList.VtxBuffer;
@@ -1834,10 +1607,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Confirm/cancel pair split across the bounded content width · the
-        /// modal dialog pattern. Returns which button was clicked (0/1/2).
-        /// </summary>
+        /// <summary>Confirm/cancel pair split across the bounded width - the modal pattern; returns which button was clicked.</summary>
         public static int DialogButtons(string id, string confirmLabel, string cancelLabel,
             bool confirmDanger = false)
         {
@@ -1858,11 +1628,7 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>
-        /// Compact pill toggle for inline groups (several toggles sharing one
-        /// row via SameLine): accent fill + accent text while on, frame fill +
-        /// muted text while off.
-        /// </summary>
+        /// <summary>Compact pill toggle for inline groups - accent fill + accent text on, frame fill + muted off.</summary>
         public static bool ToggleChip(string label, ref bool value)
         {
             var scale = SpheneUI.Scale;
@@ -1902,10 +1668,7 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>
-        /// Selectable list row in the value-control language · use instead of
-        /// raw ImGui.Selectable inside settings content.
-        /// </summary>
+        /// <summary>Selectable list row in the value-control language - use instead of raw ImGui.Selectable.</summary>
         public static bool Selectable(string label, bool selected,
             ImGuiSelectableFlags flags = ImGuiSelectableFlags.None, Vector2 size = default)
         {
@@ -1915,12 +1678,7 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>
-        /// Collapsible sub-section header: chevron + label, accent text while
-        /// hovered, hover row tint, open state persisted in the window storage.
-        /// Replaces ImGui.CollapsingHeader · returns whether the section is
-        /// open; draw the content inside the if-block.
-        /// </summary>
+        /// <summary>Collapsible sub-section header - chevron + label, open state persisted in window storage; replaces ImGui.CollapsingHeader.</summary>
         public static bool CollapsibleSection(string label, bool defaultOpen = false)
         {
             var displayLabel = label.Split("##", StringSplitOptions.None)[0];
@@ -1959,12 +1717,7 @@ public static partial class SpheneUI
             return open;
         }
 
-        /// <summary>
-        /// Rounded color swatch button: filled with the color, subtle border
-        /// that brightens on hover and turns accent when
-        /// <paramref name="selected"/>. Never opens a picker · the caller owns
-        /// the click.
-        /// </summary>
+        /// <summary>Rounded color swatch button - filled, border brightens on hover and turns accent when selected; never opens a picker.</summary>
         public static bool ColorSwatch(string id, Vector4 color, float size = -1f, bool selected = false)
         {
             var scale = SpheneUI.Scale;
@@ -2013,11 +1766,7 @@ public static partial class SpheneUI
             Lint.CheckBounds(id);
         }
 
-        /// <summary>
-        /// Same swatch button as <see cref="ColorSwatch"/> but renders a short
-        /// glyph (symbol, letter) centered instead of a color fill · used for
-        /// palette pickers whose entries are characters rather than colors.
-        /// </summary>
+        /// <summary>ColorSwatch variant rendering a short glyph centered instead of a color fill - for palette pickers with character entries.</summary>
         public static bool GlyphSwatch(string id, string glyph, float size = -1f, bool selected = false)
         {
             var scale = SpheneUI.Scale;
@@ -2054,12 +1803,7 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>
-        /// Same swatch button as <see cref="GlyphSwatch"/> but renders a thick
-        /// colored frame instead of a glyph · the interior keeps the neutral
-        /// control background. Used for pickers where the color acts as an
-        /// outline or edge rather than the glyph fill.
-        /// </summary>
+        /// <summary>GlyphSwatch variant rendering a thick colored frame - for pickers where the color acts as an outline.</summary>
         public static bool FrameSwatch(string id, Vector4 color, float size = -1f, bool selected = false)
         {
             var scale = SpheneUI.Scale;
@@ -2098,10 +1842,7 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>
-        /// Swatch button rendered as a transparency checkerboard · the
-        /// "no color / none" entry in palette pickers.
-        /// </summary>
+        /// <summary>Swatch rendered as a transparency checkerboard - the "no color" palette entry.</summary>
         public static bool TransparentSwatch(string id, float size = -1f, bool selected = false)
         {
             var scale = SpheneUI.Scale;
@@ -2145,10 +1886,7 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>
-        /// Status dot + label in the semantic status colors · the shared
-        /// connected/warning/error indicator.
-        /// </summary>
+        /// <summary>Status dot + label in semantic status colors - the shared connected/warning/error indicator.</summary>
         public static void StatusDot(string label, bool isActive, bool hasWarning = false,
             bool hasError = false)
         {
@@ -2181,10 +1919,7 @@ public static partial class SpheneUI
             Text.Colored(label, theme.TextPrimary);
         }
 
-        /// <summary>
-        /// Theme-aware progress bar with the crystalline styling (rounded fill,
-        /// optional gradient, centered overlay text).
-        /// </summary>
+        /// <summary>Theme-aware progress bar with crystalline styling - rounded fill, optional gradient, centered overlay text.</summary>
         public static void ProgressBar(string label, float progress, string? overlay = null,
             Vector4? color = null)
         {
@@ -2195,10 +1930,7 @@ public static partial class SpheneUI
             ProgressBar(progress, barSize, overlay, color);
         }
 
-        /// <summary>
-        /// Theme-aware progress bar with the crystalline styling (rounded fill,
-        /// optional gradient, centered overlay text).
-        /// </summary>
+        /// <summary>Theme-aware progress bar with crystalline styling - rounded fill, optional gradient, centered overlay text.</summary>
         public static void ProgressBar(float progress, Vector2? size = null, string? overlay = null,
             Vector4? color = null)
         {
@@ -2241,10 +1973,7 @@ public static partial class SpheneUI
             ImGui.SetCursorPosY(ImGui.GetCursorPosY() + barSize.Y + ImGui.GetStyle().ItemSpacing.Y);
         }
 
-        /// <summary>
-        /// Indeterminate variant of <see cref="ProgressBar"/> - a rounded gradient
-        /// segment ping-pongs across the track for work of unknown length.
-        /// </summary>
+        /// <summary>Indeterminate ProgressBar variant - a gradient segment ping-pongs across the track.</summary>
         public static void ProgressBarIndeterminate(Vector2? size = null, string? overlay = null)
         {
             var theme = Theme.Current;
@@ -2256,8 +1985,7 @@ public static partial class SpheneUI
 
             drawList.AddRectFilled(pos, endPos, ColorUtils.ToU32(theme.CompactProgressBarBackground), borderRadius);
 
-            // ping-pong travel - the segment never leaves the track, so its
-            // rounded caps are always visible and match the bar's rounding
+            // Ping-pong travel - the segment never leaves the track so its rounded caps always show.
             var segW = barSize.X * 0.30f;
             var t = (float)(ImGui.GetTime() % 2.2) / 2.2f;
             var s = t < 0.5f ? t * 2f : 2f - t * 2f;
@@ -2389,20 +2117,16 @@ public static partial class SpheneUI
             ImGui.SetCursorPosY(ImGui.GetCursorPosY() + size.Y + ImGui.GetStyle().ItemSpacing.Y);
         }
 
-        /// <summary>One entry of a <see cref="TabBar"/> · icon, label, dim state, tooltip.</summary>
+        /// <summary>One TabBar entry - icon, label, dim state, tooltip.</summary>
         public readonly record struct TabItem(FontAwesomeIcon? Icon, string Label,
             bool Dimmed = false, string? Tooltip = null);
 
-        // Eased marker position in tab-index units, per tab-bar instance.
         private static readonly ConcurrentDictionary<uint, float> _tabTracePos = new();
 
         /// <summary>
-        /// Horizontal tab strip with the aether-trace indicator: a tapered
-        /// accent line on the baseline plus a diamond node at the tab's
-        /// center. The marker eases in tab-index space · never in screen
-        /// space · so it cannot trail behind when the window is dragged.
-        /// Content (icon + label) is measured and centered per tab.
-        /// Returns the clicked index or -1; the caller owns the selection.
+        /// Horizontal tab strip with the aether-trace indicator -
+        /// tapered accent line + diamond node easing in tab-index space (cannot trail on window drag).
+        /// Returns the clicked index or -1.
         /// </summary>
         public static int TabBar(string id, IReadOnlyList<TabItem> tabs, int selected,
             Vector4 accent)
@@ -2516,7 +2240,7 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>Tapered glow line · transparent ends fading into a solid core.</summary>
+        /// <summary>Tapered glow line - transparent ends fading into a solid core.</summary>
         private static void TraceLine(ImDrawListPtr drawList, float centerX, float baseY,
             float halfWidth, Vector4 color, float scale)
         {
@@ -2532,13 +2256,8 @@ public static partial class SpheneUI
                 col, 0u, 0u, col);
         }
 
-        /// <summary>
-        /// The diamond node at the trace center · outer accent diamond, bright
-        /// core, soft halo. Swells slightly while the marker is in transit.
-        /// </summary>
-        /// <summary>Joined two-half call-to-action - both halves read as one
-        /// pill with a center divider (same family as the Patreon|perks split).
-        /// Returns which half was activated.</summary>
+        /// <summary>The diamond node at the trace center - outer diamond, bright core, soft halo; swells while in transit.</summary>
+        /// <summary>Joined two-half call-to-action - one pill with a center divider; returns which half was activated.</summary>
         public static (bool left, bool right) SplitButton(string id,
             FontAwesomeIcon leftIcon, string leftLabel, Vector4 leftTint,
             FontAwesomeIcon rightIcon, string rightLabel, Vector4 rightTint,

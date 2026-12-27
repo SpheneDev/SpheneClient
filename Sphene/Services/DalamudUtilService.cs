@@ -277,10 +277,8 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
     }
 
     /// <summary>
-    /// Reads the type identity (Mount or Companion sheet row id) of the minion/mount currently
-    /// associated with the given character from its object table entry. Mount takes precedence:
-    /// the minion stays reported while mounted but only the mount occupies the spawn slot.
-    /// Returns null when the character has neither or is not in the object table.
+    /// Reads the minion/mount type identity (sheet row id) of the character -
+    /// Mount wins since the minion stays reported while mounted; null for neither.
     /// </summary>
     public (bool IsMount, uint TypeId, ushort ModelId)? GetMinionMountTypeIdentity(IntPtr characterAddress)
     {
@@ -467,7 +465,6 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
             }
         }
         
-        // Detect if player is inside a house
         bool isIndoor = houseMan != null && houseMan->IsInside();
 
         return new LocationInfo()
@@ -492,8 +489,7 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
         agentMap->SetFlagMapMarker(map.TerritoryType.RowId, map.RowId, position);
     }
 
-    /// <summary>Opens the map without a flag marker - used when a destination
-    /// has no reliable position to pin.</summary>
+    /// <summary>Opens the map without a flag marker - used when a destination has no reliable position to pin.</summary>
     public unsafe void OpenMap(Map map)
     {
         EnsureIsOnFramework();
@@ -540,10 +536,9 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
         {
             if (!_framework.IsInFrameworkUpdateThread)
             {
-                // the continuation deliberately does not propagate failures to the awaiting
-                // caller: dozens of long application chains rely on continuing after transient
-                // IPC failures inside framework actions. the exception is still observed here
-                // so the faulted task does not die unobserved on the finalizer thread.
+                // The continuation deliberately does not propagate failures:
+                // dozens of long application chains rely on continuing after transient IPC failures.
+                // The exception is still observed so the faulted task does not die unobserved.
                 await _framework.RunOnFrameworkThread(act).ContinueWith((t) =>
                 {
                     if (t.Exception != null)
@@ -865,7 +860,6 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
 
             if (_sentBetweenAreas)
             {
-                // Update the last known zone while transitioning
                 var zone = _clientState.TerritoryType;
                 if (_lastZone != zone)
                     _lastZone = zone;
@@ -893,7 +887,6 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
             if (isNormalFrameworkUpdate)
                 return;
 
-            // Avoid emitting login/logout during area transitions to prevent connection churn
             var isBetweenAreas = _condition[ConditionFlag.BetweenAreas] || _condition[ConditionFlag.BetweenAreas51];
             if (!isBetweenAreas)
             {
@@ -1110,7 +1103,7 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
                 var territoryId = TryGetTerritoryIdFromHousingLandSetRow(row);
                 if (territoryId == 0)
                 {
-                    // HousingLandSet sometimes doesn't expose territory directly; still store by its own RowId
+                    // HousingLandSet sometimes doesn't expose territory directly. Still store by its own RowId
                     var ownRowId = TryGetRowId(row);
                     if (ownRowId == 0)
                     {
@@ -2058,7 +2051,6 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
             _ => 100f,
         };
 
-        // Use smaller ranges in housing areas (close-quarters scenario)
         if (isHousing)
         {
             const float housingScale = 1.0f;

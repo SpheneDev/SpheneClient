@@ -1,9 +1,9 @@
 namespace Sphene.Services;
 
-/// <summary>Dependency-free decision core for the Dalamud-first update
-/// detection. Rules: only a readable, post-refresh update list is
-/// authoritative - dev installs and mid-refresh or moved members degrade to
-/// the manifest fallback.</summary>
+/// <summary>
+/// Dependency-free decision core for Dalamud-first update detection - only a readable,
+/// post-refresh update list is authoritative; anything else degrades to the manifest fallback.
+/// </summary>
 internal static class UpdateDalamudProbe
 {
     /// <summary>Verdict of the Dalamud-first update probe.</summary>

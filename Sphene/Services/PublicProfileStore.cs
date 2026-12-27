@@ -3,35 +3,25 @@ using Sphene.API.Dto.User;
 namespace Sphene.Services;
 
 /// <summary>
-/// Dependency-free state machine behind <see cref="PublicProfileService"/> -
-/// search results, the per-uid public-profile cache and the "Following" feed
-/// (a dedicated <see cref="CommunityFeedStore"/> so its cursor can never
-/// collide with the All feed).
-///
-/// Every response is bound to the state that issued it: search answers to a
-/// (generation, query, position, stamp) tuple, profile answers to a per-uid
-/// generation. The result list is only ever REPLACED, never mutated in place -
-/// readers hold a stable snapshot. A monotonic invalidation stamp lets a late
-/// answer drop rows whose target was revoked or re-followed after the request
-/// was issued, without killing the whole query's remaining rows.
+/// Dependency-free state machine behind PublicProfileService - search results, per-uid profile cache, "Following" feed.
+/// Responses bind to the issuing state.
 /// </summary>
 public sealed class PublicProfileStore
 {
-    /// <summary>Bounded revalidation for open public views - older entries
-    /// refetch once on the next read instead of trusting a push that may
-    /// never arrive (block, sharing toggled off, profile disabled).</summary>
+    /// <summary>
+    /// Bounded revalidation for open public views -
+    /// older entries refetch once on the next read instead of trusting a push that may never arrive.
+    /// </summary>
     public static readonly TimeSpan ProfileTtl = TimeSpan.FromSeconds(45);
 
-    /// <summary>One in-flight search request bound to (generation, query,
-    /// skip, stamp) - page fetches share the query's generation so a query
-    /// change kills a still-flying page answer; <paramref name="Stamp"/>
-    /// records the invalidation clock at issue time so an answer issued
-    /// before a revocation can't re-insert the revoked row.</summary>
+    /// <summary>
+    /// One in-flight search request bound to (generation, query, skip, stamp) -
+    /// a query change kills a still-flying page answer; Stamp records the invalidation clock at issue time.
+    /// </summary>
     public readonly record struct SearchRequest(int Generation, string Query,
         int Skip, long Stamp);
 
-    /// <summary>Per-uid cache entry: resolved profiles and explicit
-    /// "not available" answers share one slot; only one fetch at a time.</summary>
+    /// <summary>Per-uid cache entry - resolved profiles and explicit "not available" answers share one slot; only one fetch at a time.</summary>
     private sealed class ProfileEntry
     {
         public PublicProfileDto? Dto;
@@ -48,22 +38,18 @@ public sealed class PublicProfileStore
     private bool _searchFailed;
     private bool _searchHasMore;
     private int _generation;
-    /// <summary>Server rows consumed by the held pages - the paging position,
-    /// decoupled from the VISIBLE row count (revoked rows leave the snapshot
-    /// but keep their consumed position).</summary>
+    /// <summary>Server rows consumed by the held pages - the paging position, decoupled from the VISIBLE row count.</summary>
     private int _position;
-    /// <summary>Monotonic clock for every invalidation/override - requests
-    /// bind its value at issue time; an answer only filters rows stamped
-    /// AFTER its issue stamp.</summary>
+    /// <summary>
+    /// Monotonic clock for every invalidation/override - requests bind its value at issue time;
+    /// an answer only filters rows stamped after its issue stamp.
+    /// </summary>
     private long _stamp;
-    /// <summary>Uids revoked after their stamp - late answers drop them,
-    /// fresh requests (stamped later) see through to post-revoke truth.</summary>
+    /// <summary>Uids revoked after their stamp - late answers drop them, fresh requests see through to post-revoke truth.</summary>
     private readonly Dictionary<string, long> _invalidatedUidStamps = new(StringComparer.Ordinal);
-    /// <summary>FIFO order for <see cref="_invalidatedUidStamps"/> - evicts
-    /// the oldest revoke so the bound never drops all protection at once.</summary>
+    /// <summary>FIFO order for _invalidatedUidStamps - evicts the oldest revoke so the bound never drops all protection at once.</summary>
     private readonly Queue<string> _invalidatedOrder = new();
-    /// <summary>Last locally-confirmed follow flag per uid, stamped - late
-    /// answers can't regress a confirmed toggle; cleared on fresh searches.</summary>
+    /// <summary>Last locally-confirmed follow flag per uid, stamped - late answers cannot regress a confirmed toggle.</summary>
     private readonly Dictionary<string, (bool Following, long Stamp)> _followOverrides = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ProfileEntry> _profiles = new(StringComparer.Ordinal);
 
@@ -76,8 +62,7 @@ public sealed class PublicProfileStore
         get { lock (_lock) { return _query; } }
     }
 
-    /// <summary>Results for <see cref="Query"/> - an immutable snapshot list
-    /// that is only replaced, so callers can read it between frames safely.</summary>
+    /// <summary>Results for Query - an immutable snapshot list that is only replaced, so callers can read between frames safely.</summary>
     public IReadOnlyList<PublicProfileSummaryDto> Results
     {
         get { lock (_lock) { return _results; } }
@@ -88,31 +73,28 @@ public sealed class PublicProfileStore
         get { lock (_lock) { return _searchLoading; } }
     }
 
-    /// <summary>The last search request failed - distinct from a legitimately
-    /// empty result so the UI can offer retry instead of "no matches".</summary>
+    /// <summary>The last search request failed - distinct from a legitimately empty result so the UI can offer retry.</summary>
     public bool SearchFailed
     {
         get { lock (_lock) { return _searchFailed; } }
     }
 
-    /// <summary>A follow-up page exists - the server proved it via the +1
-    /// row beyond the page size.</summary>
+    /// <summary>A follow-up page exists - the server proved it via the +1 row beyond the page size.</summary>
     public bool SearchHasMore
     {
         get { lock (_lock) { return _searchHasMore; } }
     }
 
-    /// <summary>Server rows consumed so far - the position the next page
-    /// continues from.</summary>
+    /// <summary>Server rows consumed so far - the position the next page continues from.</summary>
     public int SearchPosition
     {
         get { lock (_lock) { return _position; } }
     }
 
-    /// <summary>Starts a fresh search for <paramref name="query"/> - a changed
-    /// query resets paging state and bumps the generation immediately, so a
-    /// still-flying answer for the old query can never repopulate the list.
-    /// A same-query retry supersedes an in-flight page/refresh too.</summary>
+    /// <summary>
+    /// Starts a fresh search -
+    /// a changed query resets paging and bumps the generation so a still-flying answer cannot repopulate the list.
+    /// </summary>
     public bool TryBeginSearch(string query, out SearchRequest request)
     {
         lock (_lock)
@@ -139,11 +121,10 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Begins the next page for the current query - refused while a
-    /// request is in flight, after a failure (retry reloads the first page)
-    /// or once the server said no more rows exist. The continuation is the
-    /// consumed server-row <see cref="SearchPosition"/>, not the visible row
-    /// count - revoked rows already left the snapshot.</summary>
+    /// <summary>
+    /// Begins the next page - refused while in flight, after failure, or at the end.
+    /// The continuation is the consumed server-row SearchPosition, not the visible count.
+    /// </summary>
     public bool TryBeginSearchPage(out SearchRequest request)
     {
         lock (_lock)
@@ -160,9 +141,10 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Begins a silent revalidation of the visible result set -
-    /// chunked requests cover every held row (never one-per-row). Refused
-    /// while anything is in flight.</summary>
+    /// <summary>
+    /// Begins a silent revalidation of the visible result set - chunked requests cover every held row;
+    /// refused while anything is in flight.
+    /// </summary>
     public bool TryBeginSearchRefresh(out SearchRequest request)
     {
         lock (_lock)
@@ -179,10 +161,10 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Replaces the visible set with its revalidated truth - revoked
-    /// rows vanish, hidden avatars re-mask, follow flags resync to the newer
-    /// of server answer and confirmed override. <paramref name="hasMore"/>
-    /// is re-proved by the caller via the +1 window.</summary>
+    /// <summary>
+    /// Replaces the visible set with its revalidated truth - revoked rows vanish, avatars re-mask,
+    /// follow flags resync to the newer of server answer and confirmed override.
+    /// </summary>
     public void ApplySearchRefresh(SearchRequest request,
         List<PublicProfileSummaryDto> results, bool hasMore)
     {
@@ -197,10 +179,7 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Applies a search page - dropped when the query moved on, the
-    /// generation went stale, or the continuation no longer matches the
-    /// consumed position. Rows stamped-revoked after issue are filtered;
-    /// confirmed follow overrides stamp over stale flags.</summary>
+    /// <summary>Applies a search page - dropped when the query moved on or the generation went stale; stamped-revoked rows are filtered.</summary>
     public void ApplySearch(SearchRequest request,
         List<PublicProfileSummaryDto> results, bool hasMore)
     {
@@ -221,16 +200,15 @@ public sealed class PublicProfileStore
                 }
                 _results = merged;
             }
-            // Position advances by SERVER rows consumed, not by rows that
-            // survived filtering - a revoked row still consumed an offset.
             _position += results.Count;
             _searchHasMore = hasMore;
         }
     }
 
-    /// <summary>Marks the bound request failed - page failures keep the
-    /// visible rows and flag retryable state, first-page failures flag the
-    /// whole surface.</summary>
+    /// <summary>
+    /// Marks the bound request failed - page failures keep the visible rows and flag retryable state;
+    /// first-page failures flag the whole surface.
+    /// </summary>
     public void ApplySearchFailure(SearchRequest request)
     {
         lock (_lock)
@@ -251,8 +229,7 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>The cached profile entry, if any - Resolved=false means the
-    /// fetch hasn't landed yet; Resolved+Dto=null means "not available".</summary>
+    /// <summary>The cached profile entry, if any - Resolved=false means the fetch has not landed; Resolved+Dto=null means "not available".</summary>
     public (bool Resolved, PublicProfileDto? Dto) Profile(string uid)
     {
         lock (_lock)
@@ -262,8 +239,7 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Whether a fetch for <paramref name="uid"/> may start: nothing
-    /// in flight and the entry is unresolved or past the revalidation TTL.</summary>
+    /// <summary>Whether a fetch for uid may start - nothing in flight and the entry is unresolved or past the TTL.</summary>
     public bool ShouldFetchProfile(string uid, DateTime utcNow)
     {
         lock (_lock)
@@ -274,8 +250,7 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Begins a profile fetch; the returned generation binds the
-    /// response so an invalidate can't be overwritten by a stale answer.</summary>
+    /// <summary>Begins a profile fetch; the returned generation binds the response so a stale answer cannot overwrite an invalidate.</summary>
     public int BeginProfileFetch(string uid)
     {
         lock (_lock)
@@ -286,9 +261,10 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Applies a profile response; null = neutral "not available".
-    /// Stale generations are discarded; a confirmed follow toggle can't be
-    /// regressed by a wire flag from a request issued before it.</summary>
+    /// <summary>
+    /// Applies a profile response; null = "not available". Stale generations are discarded;
+    /// a confirmed toggle cannot be regressed by an older wire flag.
+    /// </summary>
     public void ApplyProfile(string uid, int generation, PublicProfileDto? dto,
         DateTime utcNow)
     {
@@ -316,10 +292,10 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Optimistically flips the follow flag on a cached entry and on
-    /// matching search rows; rolls back via a second call on failure. The
-    /// stamped override also rewrites the flag inside late search answers -
-    /// a request issued before the toggle can't regress the confirmed state.</summary>
+    /// <summary>
+    /// Optimistically flips the follow flag on a cached entry and matching search rows;
+    /// rolls back on failure. The stamped override also rewrites the flag inside late search answers.
+    /// </summary>
     public void SetFollowFlag(string uid, bool following)
     {
         lock (_lock)
@@ -334,10 +310,10 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Revocation invalidation (profile push, block, sharing off,
-    /// disable): drops the profile entry, removes the uid's warm search rows,
-    /// stamps the uid so answers issued BEFORE the revoke can't re-insert it,
-    /// and invalidates the following feed.</summary>
+    /// <summary>
+    /// Revocation invalidation (push, block, sharing off, disable): drops the profile entry, removes warm rows,
+    /// stamps the uid against re-insertion, invalidates the following feed.
+    /// </summary>
     public void InvalidateProfile(string uid)
     {
         lock (_lock)
@@ -361,9 +337,10 @@ public sealed class PublicProfileStore
         FollowingFeed.Invalidate();
     }
 
-    /// <summary>Follow-state invalidation (local confirm): drops the profile
-    /// entry and the following feed but keeps the People row - a
-    /// follow/unfollow never revokes search eligibility.</summary>
+    /// <summary>
+    /// Follow-state invalidation (local confirm): drops the profile entry and the following feed but keeps the People row -
+    /// a follow toggle never revokes search eligibility.
+    /// </summary>
     public void InvalidateProfileData(string uid)
     {
         lock (_lock)
@@ -377,9 +354,10 @@ public sealed class PublicProfileStore
         FollowingFeed.Invalidate();
     }
 
-    /// <summary>Clears the search surface without a follow-up fetch - unlike
-    /// <see cref="TryBeginSearch"/> it leaves no request latched, so
-    /// <see cref="SearchLoading"/> can't stick on a closed surface.</summary>
+    /// <summary>
+    /// Clears the search surface without a follow-up fetch - unlike TryBeginSearch it leaves no request latched,
+    /// so SearchLoading cannot stick on a closed surface.
+    /// </summary>
     public void ClearSearch()
     {
         lock (_lock)
@@ -395,8 +373,7 @@ public sealed class PublicProfileStore
         }
     }
 
-    /// <summary>Drops everything - search, profiles and the following feed.
-    /// Reconnect, account switch and manual refresh go through here.</summary>
+    /// <summary>Drops everything - search, profiles and the following feed; reconnect, account switch and manual refresh go through here.</summary>
     public void InvalidateAll()
     {
         lock (_lock)
@@ -422,9 +399,10 @@ public sealed class PublicProfileStore
         FollowingFeed.Invalidate();
     }
 
-    /// <summary>Filters rows stamped-revoked after the request issued and
-    /// applies stamped follow overrides - the newer of the wire answer and
-    /// the confirmed local toggle wins.</summary>
+    /// <summary>
+    /// Filters rows stamped-revoked after the request issued and applies stamped follow overrides -
+    /// the newer of wire answer and confirmed toggle wins.
+    /// </summary>
     private List<PublicProfileSummaryDto> StampFilter(
         List<PublicProfileSummaryDto> rows, long requestStamp)
     {

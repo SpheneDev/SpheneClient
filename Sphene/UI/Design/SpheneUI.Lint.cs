@@ -8,16 +8,9 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Runtime design-system checker. When enabled (toggle on the Diagnostics
-    /// settings page), shared helpers validate what they just drew against the
-    /// design rules; violations are collected per frame and painted as red
-    /// outlines (when the item has a rect) plus a textual list over the
-    /// offending control so layout regressions surface immediately.
-    /// Rules:
-    ///  - <c>overhang</c>: item extends past the active card/region bound.
-    ///  - <c>off-grid</c>: a spacing/size value not on the Spacing scale.
-    ///  - <c>no-theme-scope</c>: a design control drawn without an active
-    ///    window/compact theme scope.
+    /// Runtime design-system checker (Diagnostics page):
+    /// validates drawn items per frame and paints violations as red outlines + list. Rules: overhang, off-grid,
+    /// no-theme-scope.
     /// </summary>
     public static class Lint
     {
@@ -27,7 +20,7 @@ public static partial class SpheneUI
         private static uint _markerColor;
         private static uint _markerTextColor;
 
-        /// <summary>Master switch · session only, wired to the Diagnostics page.</summary>
+        /// <summary>Master switch - session only, wired to the Diagnostics page.</summary>
         public static bool Enabled { get; set; }
 
         /// <summary>Violations recorded during the current frame.</summary>
@@ -43,10 +36,7 @@ public static partial class SpheneUI
             Layout.ChannelSplitReset();
         }
 
-        /// <summary>
-        /// Validates the most recently drawn item against the active content
-        /// bound · flags controls that overshoot the shared right edge.
-        /// </summary>
+        /// <summary>Validates the most recently drawn item against the active content bound - flags controls that overshoot the shared right edge.</summary>
         public static void CheckBounds(string context)
         {
             if (!Enabled)
@@ -68,9 +58,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Validates a fill-to-bottom layout right after its last element: the
-        /// item's bottom edge should land on the caller's bound. A positive
-        /// delta means scroll overflow, a negative one means dead space.
+        /// Validates a fill-to-bottom layout right after its last element:
+        /// the item's bottom edge should land on the caller's bound - positive delta means scroll overflow,
+        /// negative means dead space.
         /// </summary>
         public static void CheckFillBottom(float bound, string context)
         {
@@ -93,9 +83,7 @@ public static partial class SpheneUI
                 $"content bottom {(delta > 0f ? "overruns" : "falls short of")} the bound by {MathF.Abs(delta):0.#}px"));
         }
 
-        /// <summary>
-        /// Validates a caller-supplied spacing/size value against the grid.
-        /// </summary>
+        /// <summary>Validates a caller-supplied spacing/size value against the grid.</summary>
         public static void CheckSpacing(float scaledPixels, string context)
         {
             if (!Enabled)
@@ -110,9 +98,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Flags a ? help marker that could not attach to a row's line inside
-        /// a row group · usually a call placed after spacer or block content
-        /// where the marker ends up floating on its own line.
+        /// Flags a ? help marker that could not attach to a row's line inside a row group -
+        /// usually a call placed after spacer or block content where the marker ends up floating on its own line.
         /// </summary>
         internal static void RecordDetachedHelp(string context)
         {
@@ -125,9 +112,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Flags a channel-splitting surface (Surface/SurfaceFlat/RowGroup)
-        /// opened inside another - ImGui draw-list channels cannot nest, so
-        /// the inner call would collapse the merge and blank the outer card.
+        /// Flags a channel-splitting surface (Surface/SurfaceFlat/RowGroup) opened inside another -
+        /// ImGui draw-list channels cannot nest, so the inner call would collapse the merge and blank the outer card.
         /// </summary>
         internal static void RecordNestedSurface(string context, Vector2 min, Vector2 max)
         {
@@ -150,10 +136,7 @@ public static partial class SpheneUI
                 $"spacing {value:0.##} is not on the grid"));
         }
 
-        /// <summary>
-        /// Flags design controls drawn without an active window/compact theme
-        /// scope · usually a window bypassing the base-class theme path.
-        /// </summary>
+        /// <summary>Flags design controls drawn without an active window/compact theme scope - usually a window bypassing the base-class theme path.</summary>
         public static void CheckThemeScope(string context)
         {
             if (!Enabled)
@@ -170,8 +153,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Draws red outlines and rule labels over this frame's violations on
-        /// the foreground draw list so they are visible above cards and popups.
+        /// Draws red outlines and rule labels over this frame's violations on the foreground draw list so they are visible above
+        /// cards and popups.
         /// </summary>
         public static void DrawOverlay()
         {
@@ -202,7 +185,7 @@ public static partial class SpheneUI
     }
 
     /// <summary>
-    /// Tracks the number of active window-level theme scopes (window + compact).
+    /// Tracks the number of active window-level theme scopes (window + compact) -
     /// Lint uses this to flag design controls rendered unthemed.
     /// </summary>
     internal static class ThemeScopeTracker

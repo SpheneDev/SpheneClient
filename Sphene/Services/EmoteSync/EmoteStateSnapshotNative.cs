@@ -3,8 +3,9 @@ using FFXIVClientStructs.FFXIV.Client.Game.Character;
 namespace Sphene.Services.EmoteSync;
 
 /// <summary>
-/// Native acquisition for <see cref="EmoteStateSnapshot"/>. Separated from the data type so
-/// the snapshot itself stays free of ClientStructs dependencies and linkable into tooling.
+/// Native acquisition for <see cref="EmoteStateSnapshot"/>.
+/// Separated from the data type so the snapshot itself stays free of ClientStructs dependencies and linkable into
+/// tooling.
 /// </summary>
 public static class EmoteStateSnapshotNative
 {

@@ -16,10 +16,7 @@ using Sphene.UI.Hub;
 
 namespace Sphene.UI.Syncshell;
 
-/// <summary>
-/// Syncshell community window. Shown as the join popup (<paramref name="joinPopup"/>)
-/// or as a persistent community view when opened from the pair list or hub.
-/// </summary>
+/// <summary>Syncshell community window - shown as the join popup or as a persistent community view opened from the pair list or hub.</summary>
 public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
 {
     private readonly SpheneConfigService _configService;
@@ -38,8 +35,7 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
     private readonly CommunityEditSession _editSession = new();
     private readonly UnsavedChangesToast _communityToast = new();
     private (string Gid, bool Favorite)? _favoriteOverride;
-    /// <summary>Window-bottom strip left outside the scroll child so the
-    /// parent's bottom-edge and corner resize zones stay hoverable.</summary>
+    /// <summary>Window-bottom strip left outside the scroll child so the parent's bottom-edge/corner resize zones stay hoverable.</summary>
     private const float ResizeStripUnscaled = 10f;
     private bool _widthInitialized;
 
@@ -69,26 +65,20 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         _lifestreamTravel = lifestreamTravel;
         _ipcManager = ipcManager;
         _composers = new CommunityComposers(apiController, mediator, logger, communityMedia);
-        // author deep-links resolve in the hub - pair rows land on friend
-        // pages, everyone else on the public profile
         _composers.OnAuthorClick = uid => mediator.Publish(new OpenAuthorProfileMessage(uid));
-        // The hub's "Preview" action lands staff/owners straight in visitor
-        // mode - they can flip back via the page's preview toggle.
         _page.PreviewAsVisitor = previewAsVisitor;
         Mediator.Subscribe<LifestreamTravelStateChangedMessage>(this, (_) =>
             _page.TravelVersion++);
-        // Another user's save lands here via the pushed change notification -
-        // without a reload the open window keeps rendering its stale snapshot
-        // (old media hashes, missing banner) until closed and reopened.
+        // Another user's save lands via the pushed change notification -
+        // without a reload the open window keeps rendering its stale snapshot.
         Mediator.Subscribe<CommunityChangedMessage>(this, msg =>
         {
             if (string.Equals(msg.Community.Group.GID, _community.Profile.GroupGID,
                     StringComparison.Ordinal))
             {
                 _page.Comments.InvalidateForChange(msg.Community);
-                // reaction pushes move counts inside open threads - the page
-                // itself carries no reaction state, so reloading it would be
-                // pure flicker
+                // Reaction pushes move counts inside open threads - the page carries no reaction state,
+                // so reloading would be pure flicker.
                 if (!msg.Community.ReactionsOnly)
                 {
                     _ = Reload();
@@ -96,30 +86,21 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
             }
         });
 
-        // The community page's width must match the hub's minimum content
-        // width · then the venue layout renders identically on both surfaces.
-        // The width is locked by min==max; the height range is refreshed live
-        // in PreDraw so the window resizes vertically within the work area.
-        // MinContentWidth measures text through ImGui, which is only legal on
-        // the render thread - this constructor can run on a thread pool
-        // thread during plugin install, so the constraints are applied on the
-        // first PreDraw instead.
+        // The community page's width must match the hub's minimum content width so the venue layout renders identically.
+        // Width is locked by min==max. The height range refreshes live in PreDraw.
+        // Constraints apply on the first PreDraw because MinContentWidth needs the render thread.
         Flags = ImGuiWindowFlags.NoCollapse;
         IsOpen = true;
     }
 
-    // The hero banner merges into the window top · no chrome band. Folding
-    // runs through the collapse state machine; the hero draws the fold and
-    // close circles itself, and the folded strip is a thin slice of the hero.
     protected override bool ChromeHasTitleBar => false;
     protected override bool DrawCollapsedDuringFold => true;
 
-    /// <summary>Locks the window width (min.X == max.X) while the height
-    /// range tracks the live work area - re-applied after the base pass so
-    /// resolution/scale changes stay honest. <see
-    /// cref="SpheneUI.Chrome.UpdateCollapse"/> still owns the constraints
-    /// during the fold animation itself - it swaps in (1, ∞) constraints
-    /// while animating or folded, so this refresh only runs fully open.</summary>
+    /// <summary>
+    /// Locks the window width (min.X == max.X) while the height range tracks the live work area -
+    /// re-applied after the base pass. UpdateCollapse still owns the constraints during the fold,
+    /// so this only runs fully open.
+    /// </summary>
     public override void PreDraw()
     {
         base.PreDraw();
@@ -142,12 +123,9 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
 
     protected override void DrawInternal()
     {
-        // Captured before the scroll child opens · this is the real window
-        // rect, so the hero can bleed over the title bar.
         var heroRect = (ImGui.GetWindowPos(), ImGui.GetWindowSize());
-        // Footer reserve must match what the join-popup footer really draws
-        // (separator + thin gap + one ActionBar row) - a generous flat value
-        // left a dead quarter of the window under the controls.
+        // Footer reserve must match what the join-popup footer really draws -
+        // a generous flat value left dead space under the controls.
         var footerReserve = _joinPopup
             ? SpheneUI.Metrics.Gap * 2f + SpheneUI.Scale
                 + SpheneUI.Spacing.X2.Scaled
@@ -155,13 +133,6 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
                 + ImGui.GetStyle().ItemSpacing.Y * 2f
             : 0f;
 
-        // Full-bleed body like the chrome title bar: the scroll child starts
-        // at the window's left edge and spans the whole width · the border
-        // ring is painted underneath and covered, no blur strips at the sides.
-        // The child stops short of the window bottom by the resize strip -
-        // an edge-to-edge child covers the parent's resize zones entirely,
-        // and that thin exposed strip is what the bottom-edge/corner drag
-        // hit-tests against.
         ImGui.SetCursorScreenPos(new Vector2(heroRect.Item1.X,
             ImGui.GetCursorScreenPos().Y));
         var scrollSize = new Vector2(heroRect.Item2.X,
@@ -171,9 +142,6 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         if (SpheneUI.Layout.BeginScrollArea("SyncshellCommunityContent", scrollSize,
                 noPadding: true, contentInset: 12f * SpheneUI.Scale, edgeToEdge: true))
         {
-            // Public previews (no group context) get the venue-style action
-            // tiles under the hero · join CTA reads the effective join policy
-            // the server resolved (InvitesEnabled=false already folds Closed).
             _editSession.PruneNoOps(_community, _group?.Group.Alias);
             var effectiveCommunity = _editSession.Effective(_community);
             var effectiveGroup = _editSession.Alias is { } stagedAlias && _group != null
@@ -203,10 +171,8 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
                         (FontAwesomeIcon.UserPlus, joinLabel),
                         (FontAwesomeIcon.Copy, "Copy ID")])
                 : null;
-            // Manage affordances open contextual editors right on the page  · 
-            // anchored composer flyouts, inline expands, the image picker.
-            // The visitor preview suppresses the whole contract locally  · 
-            // nothing reaches the server, the page just renders the public view.
+            // Manage affordances open contextual editors on the page (anchored flyouts, inline expands, image picker). The visitor preview suppresses the whole contract -
+            // nothing reaches the server.
             var baseEdit = BuildManageEdit();
             var manageEdit = _page.PreviewAsVisitor ? null : baseEdit;
             var travelHooks = _composers.BuildTravelHooks(
@@ -264,10 +230,9 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         }
         SpheneUI.Layout.EndScrollArea();
 
-        // Deferred pinned header + hero chrome · the overlay opens its own
-        // input-taking child parked over the pinned zone, so tabs, pens and
-        // the banner zone get a real hover context. Its absolute positioning
-        // moves the flow cursor · saved/restored for the join-popup footer.
+        // Deferred pinned header + hero chrome -
+        // the overlay opens its own input-taking child parked over the pinned zone so tabs/pens/banner get a real hover
+        // context. Positioning is saved/restored for the join-popup footer.
         if (overlay != null)
         {
             var resumeCursor = ImGui.GetCursorScreenPos();
@@ -275,8 +240,6 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
             ImGui.SetCursorScreenPos(resumeCursor);
         }
 
-        // Unsaved-changes toast · staged community edits stay local until the
-        // manager hits Apply, then land as one GroupSetCommunity (+ alias).
         var toastBottom = heroRect.Item1.Y + heroRect.Item2.Y
             - footerReserve - 6f * SpheneUI.Scale;
         var toastCenterX = heroRect.Item1.X + heroRect.Item2.X * 0.5f;
@@ -318,11 +281,8 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         });
     }
 
-    /// <summary>Stages a picked banner/avatar into the edit session - the
-    /// content-versioned texture keys pick up the new image on their own.</summary>
-    /// <summary>Bookmarks the shell for the Followed surface - purely local
-    /// viewer state; the community page flips the tile instantly and the hub
-    /// list reloads via the published change message.</summary>
+    /// <summary>Stages a picked banner/avatar into the edit session - content-versioned texture keys pick up the new image.</summary>
+    /// <summary>Bookmarks the shell for the Followed surface - purely local viewer state; the hub list reloads via the published change message.</summary>
     private void ToggleFavorite(string gid, bool favorite)
     {
         _favoriteOverride = (gid, favorite);
@@ -343,17 +303,17 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
     }
 
 
-    /// <summary>Window-title name for viewers without a GroupFullInfoDto -
-    /// the DTO's display alias wins over the raw GID.</summary>
+    /// <summary>Window-title name for viewers without a GroupFullInfoDto - the DTO's display alias wins over the raw GID.</summary>
     private static string CommunityDisplayName(GroupFullInfoDto? group,
         SyncshellCommunityDto community)
         => group?.Group.AliasOrGID
             ?? (string.IsNullOrWhiteSpace(community.GroupAlias)
                 ? community.Profile.GroupGID : community.GroupAlias);
 
-    /// <summary>Non-member area CTA: bound locations become Lifestream
-    /// destinations via the shared mapper; travel results surface as a toast
-    /// on terminal failure states so the button never looks dead.</summary>
+    /// <summary>
+    /// Non-member area CTA: bound locations become Lifestream destinations via the shared mapper;
+    /// travel results surface as a toast on terminal failures.
+    /// </summary>
     private SyncshellCommunityView.CommunityAreaTravel BuildAreaTravel(
         SyncshellCommunityView.CommunityTravelHooks hooks)
         => new(
@@ -393,12 +353,9 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
     private void StageCommunityImage(SyncshellCommunityDto staged, bool banner)
         => _editSession.StageImage(staged, banner);
 
-    /// <summary>Drops every staged community change without saving.</summary>
     private void ResetCommunityEdits() => _editSession.Reset();
 
-    /// <summary>Commits the staged aggregate as one <c>GroupSetCommunity</c>
-    /// plus the staged alias via <c>GroupSetAlias</c>, then reloads. A failed
-    /// save keeps the draft so the user can retry.</summary>
+    /// <summary>Commits the staged aggregate as one GroupSetCommunity plus the staged alias, then reloads; a failed save keeps the draft.</summary>
     private async Task ApplyCommunityEdits()
     {
         if (_group == null)
@@ -464,9 +421,8 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Manage contract for this window · content edits run through the
-    /// anchored composers inline; only structural editors (links, staff,
-    /// albums, activation) still route to the admin window.
+    /// Manage contract for this window - content edits run through anchored composers inline;
+    /// only structural editors still route to the admin window.
     /// </summary>
     private SyncshellCommunityView.SyncshellCommunityEdit? BuildManageEdit()
     {
@@ -552,9 +508,8 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The Event Planner hooks - the standalone community window has no
-    /// planner page of its own, so "Edit event" deep-links into the hub's
-    /// planner tab carrying the event id (+ occurrence scope).
+    /// The Event Planner hooks - the standalone window has no planner page,
+    /// so "Edit event" deep-links into the hub's planner tab carrying the event id.
     /// </summary>
     private void WirePlannerHooks(SyncshellCommunityView.SyncshellCommunityEdit edit,
         GroupData group)
@@ -596,14 +551,11 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         edit.OnPreviewEvent = composer => Mediator.Publish(
             new OpenEventPreviewMessage(group, _editSession.Effective(_community),
                 _group, composer));
-        // The standalone window has no rail - "View" drills into the
-        // community surface's own event detail.
         edit.OnViewEvent = ev => _page.EventId = ev.Id;
     }
 
-    /// <summary>Member list for the staff subpage's assignment picker · owner excluded.</summary>
-    /// <summary>Community name resolution: pair preferred name, the
-    /// server-provided identity rows, then the profile cache. Never a uid.</summary>
+    /// <summary>Member list for the staff subpage's assignment picker - owner excluded.</summary>
+    /// <summary>Community name resolution: pair preferred name, server-provided identity rows, then the profile cache. Never a uid.</summary>
     private string? CommunityNameFor(string uid)
     {
         var name = SyncshellCommunityView.HumanName(_pairManager.GetPairByUID(uid)?.UserData);
@@ -617,7 +569,6 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         return name ?? _spheneProfileManager.GetPreferredName(uid);
     }
 
-    /// <summary>Profile lookup for the inline comment avatar.</summary>
     private SpheneProfileData CommentProfile(string uid)
         => _spheneProfileManager.GetSpheneProfile(new UserData(uid));
 
@@ -670,16 +621,12 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         return null;
     }
 
-    /// <summary>
-    /// The folded strip: a thin slice of the hero · banner as backdrop, an
-    /// expand chevron, the shell name, and close.
-    /// </summary>
+    /// <summary>The folded strip: a thin slice of the hero - banner backdrop, expand chevron, shell name, close.</summary>
     protected override void DrawCollapsedContent()
     {
         var scale = SpheneUI.Scale;
         var pos = ImGui.GetWindowPos();
         var size = ImGui.GetWindowSize();
-        // Same full-bleed treatment as the open hero · covers the border ring.
         var inner = pos;
         var innerMax = pos + size;
         var rounding = ImGui.GetStyle().WindowRounding;
@@ -702,8 +649,7 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
             ImGui.PopClipRect();
         }
 
-        // Pixel-identical to DrawHeroChrome: same chip size, right pad and
-        // spacing so fold + close never move across the fold transition.
+        // Pixel-identical to DrawHeroChrome so fold + close never move across the transition.
         var chip = ImGui.GetFrameHeight() + 8f * scale;
         var pad = 12f * scale;
         var closeX = innerMax.X - pad - chip;

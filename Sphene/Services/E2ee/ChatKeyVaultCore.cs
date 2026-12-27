@@ -6,15 +6,12 @@ using System.Text.Json.Serialization;
 namespace Sphene.Services.E2ee;
 
 /// <summary>
-/// Dependency-free core of the chat key vault: HKDF key derivation,
-/// AES-256-GCM wrap/unwrap (account + format bound via AAD), device
-/// merge/validation and the pure sync decision. Contains no service or IO
-/// dependencies so the entire decision matrix is deterministically testable.
+/// Dependency-free vault core: HKDF derivation, AES-256-GCM wrap/unwrap (account+format in AAD), device merge/validation,
+/// the pure sync decision - deterministically testable.
 /// </summary>
 public static class ChatKeyVaultCore
 {
-    /// <summary>One backed-up device identity as serialized inside the
-    /// encrypted payload - never transmitted to the server in clear.</summary>
+    /// <summary>One backed-up device identity as serialized inside the encrypted payload - never transmitted to the server in clear.</summary>
     public sealed class VaultDevice
     {
         [JsonPropertyName("deviceId")] public string DeviceId { get; set; } = string.Empty;
@@ -23,8 +20,7 @@ public static class ChatKeyVaultCore
         [JsonPropertyName("createdUtc")] public DateTime CreatedUtc { get; set; }
     }
 
-    /// <summary>Encrypted payload contract. Version 1 carries devices and the
-    /// TOFU baseline; unknown versions are never overwritten.</summary>
+    /// <summary>Encrypted payload contract. Version 1 carries devices and the TOFU baseline; unknown versions are never overwritten.</summary>
     public sealed class VaultPayload
     {
         [JsonPropertyName("version")] public int Version { get; set; } = SupportedVersion;
@@ -32,8 +28,7 @@ public static class ChatKeyVaultCore
         [JsonPropertyName("tofu")] public string? Tofu { get; set; }
     }
 
-    /// <summary>Mirror of the TOFU file shape (peers: uid → deviceId →
-    /// fingerprint) for merge/set comparisons.</summary>
+    /// <summary>Mirror of the TOFU file shape (peers: uid -> deviceId -> fingerprint) for merge/set comparisons.</summary>
     public sealed class VaultTofu
     {
         [JsonPropertyName("peers")]
@@ -45,21 +40,17 @@ public static class ChatKeyVaultCore
     public sealed record VaultRemote
     {
         public required long Revision { get; init; }
-        /// <summary>Set only when the blob unwrapped and parsed; null means
-        /// the ciphertext could not be opened with the current key.</summary>
+        /// <summary>Set only when the blob unwrapped and parsed; null means the ciphertext could not be opened with the current key.</summary>
         public VaultPayload? Payload { get; init; }
-        /// <summary>Blob used the pre-versioned wrap format - rewriting under
-        /// the current format is safe once merged.</summary>
+        /// <summary>Blob used the pre-versioned wrap format - rewriting under the current format is safe once merged.</summary>
         public bool LegacyFormat { get; init; }
-        /// <summary>Blob decrypted but carries a payload version this build
-        /// does not understand - a NEWER client owns it; never overwrite.</summary>
+        /// <summary>Blob decrypted but carries a payload version this build does not understand - a NEWER client owns it; never overwrite.</summary>
         public bool Unsupported { get; init; }
     }
 
     public enum VaultAction { Create, Update, Skip, Rewrite, Blocked }
 
-    /// <summary>The decided next step; Payload is the exact content to wrap
-    /// and upload for Create/Update/Rewrite.</summary>
+    /// <summary>The decided next step; Payload is the exact content to wrap and upload for Create/Update/Rewrite.</summary>
     public sealed record VaultPlan(VaultAction Action, long ExpectedRevision,
         VaultPayload? Payload, string? Reason = null);
 
@@ -75,30 +66,33 @@ public static class ChatKeyVaultCore
     private static readonly byte[] _probePlaintext = [1];
     private const string AadSuffix = "|v1";
 
-    /// <summary>Vault wrapping key: HKDF-SHA256 over the raw secret key -
-    /// the server only ever sees the secret's auth hash, so it cannot derive
-    /// this key and cannot unwrap the blob.</summary>
+    /// <summary>
+    /// Vault wrapping key: HKDF-SHA256 over the raw secret key - the server only ever sees the secret's auth hash,
+    /// so it cannot derive this key or unwrap the blob.
+    /// </summary>
     public static byte[] DeriveVaultKey(string secret, string uid)
         => HKDF.DeriveKey(HashAlgorithmName.SHA256,
             Encoding.UTF8.GetBytes(secret), VaultKeyLength,
             Encoding.UTF8.GetBytes(uid), _vaultInfo);
 
-    /// <summary>Authenticated metadata for the current blob format: account
-    /// identity + format version, so a foreign account's blob or a stale
-    /// format fails AEAD instead of being misread.</summary>
+    /// <summary>
+    /// Authenticated metadata for the current blob format: account identity + format version,
+    /// so a foreign account's blob or a stale format fails AEAD.
+    /// </summary>
     public static byte[] BuildAad(string uid)
         => Encoding.UTF8.GetBytes(uid + AadSuffix);
 
-    /// <summary>AAD of the pre-versioned dev format - kept solely so blobs
-    /// written before versioning still unwrap and get upgraded on the next
-    /// successful write.</summary>
+    /// <summary>
+    /// AAD of the pre-versioned dev format -
+    /// kept solely so blobs written before versioning still unwrap and get upgraded on the next write.
+    /// </summary>
     public static byte[] BuildLegacyAad(string uid)
         => Encoding.UTF8.GetBytes(uid);
 
-    /// <summary>The sync decision. Preserves data above all: an unreadable
-    /// remote is only rewritten when the local marker proves this client
-    /// authored that exact revision and the local keyring still covers every
-    /// device the blob contained.</summary>
+    /// <summary>
+    /// The sync decision. Preserves data above all:
+    /// an unreadable remote is rewritten only when the local marker proves authorship and the keyring covers it.
+    /// </summary>
     public static VaultPlan Plan(VaultRemote? remote,
         IReadOnlyList<ChatDeviceKeyMaterial> localDevices,
         string? localTofuJson, long markerRevision,
@@ -136,9 +130,8 @@ public static class ChatKeyVaultCore
             && markerDeviceIds.All(id => localDevices.Any(d =>
                 string.Equals(d.DeviceId, id, StringComparison.Ordinal))))
         {
-            // The unreadable blob is the exact revision this install wrote
-            // and the local keyring still covers everything in it - the
-            // rewrite can only add, never lose, devices.
+            // The unreadable blob is the exact revision this install wrote and the local keyring still covers everything in it -
+            // the rewrite can only add, never lose, devices.
             return new VaultPlan(VaultAction.Rewrite, remote.Revision,
                 new VaultPayload
                 {
@@ -150,10 +143,7 @@ public static class ChatKeyVaultCore
             "unreadable-not-proven-local");
     }
 
-    /// <summary>Union of local and stored devices, deduplicated by device id
-    /// and validated (public point re-derived from the private scalar). Local
-    /// entries always win id collisions - the live install's material is
-    /// never replaced by stored bytes.</summary>
+    /// <summary>Union of local and stored devices, deduplicated by id and validated - local entries always win collisions.</summary>
     public static List<VaultDevice> MergeDevices(
         IReadOnlyList<ChatDeviceKeyMaterial> local, List<VaultDevice> stored)
     {
@@ -186,9 +176,10 @@ public static class ChatKeyVaultCore
         return result;
     }
 
-    /// <summary>Set-union of two TOFU baselines as canonical JSON. Unknown or
-    /// corrupt tofu contributes nothing - trust state is advisory, never an
-    /// overwrite of locally learned entries.</summary>
+    /// <summary>
+    /// Set-union of two TOFU baselines as canonical JSON. Unknown or corrupt tofu contributes nothing -
+    /// trust state is advisory, never an overwrite of locally learned entries.
+    /// </summary>
     public static string? MergeTofuJson(string? localJson, string? storedJson)
     {
         var merged = TofuSet(localJson);
@@ -208,10 +199,7 @@ public static class ChatKeyVaultCore
         return JsonSerializer.Serialize(tofu);
     }
 
-    /// <summary>Validates a payload device entry and rebuilds the key
-    /// material. The stored pair is proven to correspond by sealing a probe
-    /// to the public point and opening it with the private scalar - a
-    /// tampered or corrupt pair fails AEAD and never enters the store.</summary>
+    /// <summary>Validates a payload device entry and rebuilds key material - proven by a seal/open probe; tampered pairs fail AEAD.</summary>
     public static bool TryMaterialize(VaultDevice device,
         out ChatDeviceKeyMaterial material)
     {
@@ -270,9 +258,10 @@ public static class ChatKeyVaultCore
         return blob;
     }
 
-    /// <summary>Tries the current format, then the pre-versioned dev format.
-    /// A GCM failure means the key does not fit (wrong secret) or the
-    /// ciphertext is damaged - never a signal to overwrite.</summary>
+    /// <summary>
+    /// Tries the current format, then the pre-versioned dev format.
+    /// A GCM failure means the key does not fit or the ciphertext is damaged - never a signal to overwrite.
+    /// </summary>
     public static VaultUnwrap TryUnwrap(byte[] key, byte[] aad, byte[] legacyAad,
         byte[] blob, out VaultPayload? payload, out bool legacyFormat)
     {
@@ -306,8 +295,7 @@ public static class ChatKeyVaultCore
         return ids.Count == b.Count && ids.SetEquals(b.Select(d => d.DeviceId));
     }
 
-    /// <summary>True when both tofu JSONs encode the same peer/device/
-    /// fingerprint set.</summary>
+    /// <summary>True when both tofu JSONs encode the same peer/device/fingerprint set.</summary>
     public static bool SameTofu(string? mergedJson, string? storedJson)
         => TofuSet(mergedJson).SetEquals(TofuSet(storedJson));
 
@@ -353,8 +341,7 @@ public static class ChatKeyVaultCore
         }
     }
 
-    /// <summary>Flattens a tofu JSON to a (uid|deviceId|fingerprint) set so
-    /// merging and equality are order-independent.</summary>
+    /// <summary>Flattens a tofu JSON to a (uid|deviceId|fingerprint) set so merging and equality are order-independent.</summary>
     private static HashSet<string> TofuSet(string? json)
     {
         var set = new HashSet<string>(StringComparer.Ordinal);

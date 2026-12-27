@@ -4,16 +4,12 @@ using Sphene.API.Dto.Group;
 namespace Sphene.Interop.Ipc;
 
 /// <summary>
-/// Groups a Syncshell's bound-area rows into the distinct travel properties
-/// they describe. Interior floors and extra rooms of one house collapse to a
-/// single candidate (a house destination is the plot); each apartment unit -
-/// identified by its room - stays a separate candidate. Rows that cannot
-/// resolve to a valid housing destination are dropped.
+/// Groups a syncshell's bound-area rows into distinct travel properties:
+/// interior floors/rooms of one house collapse to the plot; each apartment unit stays separate; unresolvable rows drop.
 /// </summary>
 public static class EventDestinationGrouping
 {
-    /// <summary>Bound locations → validated property candidates, deduped and
-    /// ordered deterministically.</summary>
+    /// <summary>Bound locations to validated property candidates, deduped and ordered deterministically.</summary>
     public static List<EventDestinationDto> PropertyCandidates(
         IEnumerable<LocationInfo> locations)
     {
@@ -21,8 +17,6 @@ public static class EventDestinationGrouping
         var result = new List<EventDestinationDto>();
         foreach (var loc in locations)
         {
-            // Houses share one address for every interior floor/room - the
-            // plot is the destination. Apartment units differ per room.
             var key = loc.HouseId == LifestreamAddressMapping.ApartmentHouseId
                 ? $"a:{loc.ServerId}:{loc.TerritoryId}:{loc.WardId}:{loc.RoomId}"
                 : $"h:{loc.ServerId}:{loc.TerritoryId}:{loc.WardId}:{loc.HouseId}";

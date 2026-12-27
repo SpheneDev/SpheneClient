@@ -41,9 +41,8 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
 
     public SpheneMediator Mediator { get; }
 
-    // The DI scope can run the dispose chain more than once (a shared instance
-    // is captured once per descriptor). The guard lives here - not in
-    // Dispose(bool) - so derived overrides are skipped on re-entry too.
+    // The DI scope can run the dispose chain more than once - the guard lives here, not in Dispose(bool),
+    // so derived overrides are skipped on re-entry too.
     private int _disposed;
 
     public void Dispose()
@@ -56,16 +55,14 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     }
 
     /// <summary>
-    /// Windows that push their own theme scope in <see cref="Window.PreDraw"/>
-    /// (e.g. CompactUI) must not have the general window theme layered on top
-    /// during <see cref="DrawInternal"/>.
+    /// Windows that push their own theme scope in PreDraw (e.g.
+    /// CompactUI) must not get the general window theme layered on top during DrawInternal.
     /// </summary>
     protected virtual bool AppliesOwnThemeScope => false;
 
     /// <summary>
-    /// Whether the window renders the design-system chrome - themed surface,
-    /// custom title bar with drag region and fold animation - instead of the
-    /// native ImGui frame. On by default; overlays and popup hosts opt out.
+    /// Whether the window renders the design-system chrome - themed surface, custom title bar, fold animation -
+    /// instead of the native ImGui frame. On by default; overlays opt out.
     /// </summary>
     protected virtual bool UseSpheneChrome => !AppliesOwnThemeScope;
 
@@ -73,26 +70,15 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     protected virtual bool ChromeCollapsible => true;
 
     /// <summary>
-    /// Whether the chrome draws its own title bar. Windows whose content
-    /// begins with a full-width header band (e.g. the Sphene Hub) return
-    /// false - that band then acts as the drag region and owns the fold and
-    /// close buttons itself.
+    /// Whether the chrome draws its own title bar - windows starting with a full-width header band (e.g.
+    /// the Sphene Hub) return false; that band acts as the drag region.
     /// </summary>
     protected virtual bool ChromeHasTitleBar => true;
 
-    /// <summary>
-    /// Draws the star-chart backdrop over the window surface, under all
-    /// content. Opt-in per window - off by default so small overlays and
-    /// helper windows stay clean.
-    /// </summary>
+    /// <summary>Draws the star-chart backdrop over the window surface, under all content. Opt-in per window.</summary>
     protected virtual bool ChromeWindowPattern => false;
 
-    /// <summary>
-    /// Whether <see cref="DrawCollapsedContent"/> replaces
-    /// <see cref="DrawInternal"/> for the entire fold animation instead of the
-    /// fading-content behavior. Only sensible when <see cref="ChromeHasTitleBar"/>
-    /// is false - pages with a chrome title bar keep the bar during the fold.
-    /// </summary>
+    /// <summary>Whether DrawCollapsedContent replaces DrawInternal for the entire fold animation - only sensible when ChromeHasTitleBar is false.</summary>
     protected virtual bool DrawCollapsedDuringFold => false;
 
     /// <summary>Collapsed window height in unscaled units - defaults to the chrome title bar height.</summary>
@@ -101,11 +87,7 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     /// <summary>Collapsed window width in unscaled units; 0 keeps the open width.</summary>
     protected virtual float ChromeCollapsedWidth => 0f;
 
-    /// <summary>
-    /// Content drawn instead of <see cref="DrawInternal"/> while the window is
-    /// folded or folding - only used when <see cref="DrawCollapsedDuringFold"/>
-    /// is set.
-    /// </summary>
+    /// <summary>Content drawn instead of DrawInternal while the window is folded or folding - only used when DrawCollapsedDuringFold is set.</summary>
     protected virtual void DrawCollapsedContent() { }
 
     /// <summary>Title shown in the chrome title bar - defaults to the window name without its ###id suffix.</summary>
@@ -126,13 +108,13 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     protected virtual string? ChromeTrailingText => null;
 
     /// <summary>
-    /// Optional content drawn in the title bar between the title and the
-    /// right-side buttons - receives the zone's min/max screen positions.
+    /// Optional content drawn in the title bar between the title and the right-side buttons -
+    /// receives the zone's min/max screen positions.
     /// </summary>
     protected virtual Action<Vector2, Vector2>? ChromeMiddleContent => null;
 
-    /// <summary>Right-side title bar buttons; defaults to a close button honoring <see cref="Window.ShowCloseButton"/>.</summary>
-    /// <summary>Optional texture drawn instead of <see cref="ChromeIcon"/> when set.</summary>
+    /// <summary>Right-side title bar buttons; defaults to a close button honoring Window.ShowCloseButton.</summary>
+    /// <summary>Optional texture drawn instead of ChromeIcon when set.</summary>
     protected virtual IDalamudTextureWrap? ChromeIconTexture => null;
 
     protected virtual IReadOnlyList<SpheneUI.Chrome.TitleBarButton>? ChromeRightButtons =>
@@ -142,12 +124,7 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
 
     private string ChromeId => WindowName;
 
-    /// <summary>
-    /// Density profile resolved inside <see cref="Draw"/> - PreDraw runs before
-    /// ImGui Begin so the real window size is unknown there; the previous
-    /// frame's profile rides the frame marker pushed below, keeping fold math
-    /// and token lookups consistent with the content pass.
-    /// </summary>
+    /// <summary>Density profile resolved inside Draw - PreDraw runs before Begin so the real window size is unknown.</summary>
     private SpheneUI.DensityProfile _resolvedDensity = SpheneUI.DensityProfile.Compact;
 
 #if SPHENE_DEV_BRIDGE
@@ -172,7 +149,7 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
             }
             SpheneUI.Chrome.FitToWorkArea(this);
 
-            // Native resize grip stays hidden; the chrome draws its own frame.
+            // Native resize grip stays hidden. The chrome draws its own frame.
             ImGui.PushStyleColor(ImGuiCol.ResizeGrip, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.ResizeGripHovered, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.ResizeGripActive, Vector4.Zero);
@@ -182,13 +159,9 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
 
     public override void PostDraw()
     {
-        // Overlay scrollbars paint here - after ImGui.End, so the strips land
-        // on the window's own draw list and can never overdraw foreign windows.
         SpheneUI.Scrollbar.Flush(WindowName);
-        // The capture callback must land after ImGui.End: child-window content
-        // is only fully ordered into the window's command stream once the
-        // window end merged it - emitting inside Draw() placed the copy before
-        // child-region pixels (nav entries, scroll-area rows) existed.
+        // The capture callback must land after ImGui.End -
+        // child-window content is only fully ordered into the command stream once the window end merged it.
 #if SPHENE_DEV_BRIDGE
         EmitLiveSurfaceCaptureIfRequested();
 #endif
@@ -204,23 +177,20 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     {
         try
         {
-            // Window-scope values are only valid between Begin and End - the
-            // post-End capture emission must use copies taken inside the
-            // scope. Draw() is the earliest guaranteed in-scope override.
+            // Window-scope values are only valid between Begin and End -
+            // the post-End capture emission must use copies taken inside the scope.
 #if SPHENE_DEV_BRIDGE
             _liveCapturePos = ImGui.GetWindowPos();
             _liveCaptureSize = ImGui.GetWindowSize();
             _liveCaptureDrawList = ImGui.GetWindowDrawList();
             ReportDevBridgeUserInteraction();
 #endif
-            // A throw mid-surface would otherwise strand the split depth for
-            // the rest of the session - every card after would draw chrome-less.
+            // A throw mid-surface would otherwise strand the split depth - every card after would draw chrome-less.
             SpheneUI.Layout.ChannelSplitReset();
             if (AppliesOwnThemeScope)
             {
 #if SPHENE_DEV_BRIDGE
-                // Own-scope windows (CompactUI) pushed their theme in PreDraw,
-                // so the style already carries the window-family rounding here.
+                // Own-scope windows (CompactUI) pushed their theme in PreDraw, so the style already carries the window-family rounding.
                 _liveCaptureCornerRounding = DevCaptureCornerRounding();
 #endif
                 _performanceCollectorService.LogPerformance(this, $"Draw", DrawInternal);
@@ -230,14 +200,11 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
                 using var themeScope = SpheneUI.Theme.WindowScope();
                 using var densityScope = SpheneUI.Density.AutoWindowScope(out _resolvedDensity);
 #if SPHENE_DEV_BRIDGE
-                // The silhouette radius is only defined inside the pushed theme
-                // scope - the capture emits from PostDraw after the scope popped,
-                // so the value is copied here exactly like position and size.
+                // The silhouette radius is only defined inside the pushed theme scope - the capture emits after the scope popped,
+                // so the value is copied here like position and size.
                 _liveCaptureCornerRounding = DevCaptureCornerRounding();
 #endif
-                // Blur is part of the chrome look - windows that opt out of the
-                // chrome (overlay hosts like PopupHandler, the draggable icon)
-                // must not get a ghost blur rect either.
+                // Windows that opt out of the chrome must not get a ghost blur rect either.
                 if (UseSpheneChrome)
                 {
                     SpheneUI.Chrome.ThemedWindowBlur();
@@ -251,8 +218,7 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
         }
         catch (Exception ex)
         {
-            // One broken window must not abort WindowSystem.Draw and take all
-            // following windows down with it.
+            // One broken window must not abort WindowSystem.Draw and take all following windows down.
             _logger.LogError(ex, "Window {type} ({name}) failed to draw",
                 GetType().Name, WindowName);
         }
@@ -281,8 +247,6 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
 
     public override void OnOpen()
     {
-        // Reopening always lands maximized - a window closed while collapsed
-        // must not come back as a strip.
         if (UseSpheneChrome && ChromeCollapsible)
         {
             SpheneUI.Chrome.ResetFold(this, ChromeId);
@@ -301,8 +265,7 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
         }
         else
         {
-            // Without a chrome title bar the content owns the window top -
-            // the themed surface and border ring still come from the chrome.
+            // Without a chrome title bar the content owns the window top - surface and border still come from the chrome.
             var drawList = ImGui.GetWindowDrawList();
             var windowPos = ImGui.GetWindowPos();
             SpheneUI.Chrome.DrawWindowSurface(drawList, windowPos,
@@ -332,26 +295,16 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
     private bool _liveCaptureSentinelValid;
 #endif
 
-    // Child windows rasterize from their own draw lists, which the frame draw
-    // data orders after the parent window list in BeginOrderWithinParent
-    // order. A sentinel child begun after all content therefore has the LAST
-    // draw list of the whole window subtree: a capture callback appended to it
-    // executes after every row, nav entry and scroll-area child of this
-    // window already rasterized, but still before any window above it in
-    // z-order paints - complete content AND occlusion immunity. The sentinel
-    // is only created while a capture request is pending, so normal frames
-    // pay nothing.
+    // Child windows rasterize after the parent in BeginOrderWithinParent order -
+    // a sentinel child begun after all content has the LAST draw list of the subtree,
+    // so its capture callback runs after all content but before any window above in z-order.
+    // Created only while a capture is pending.
 #if SPHENE_DEV_BRIDGE
-    /// <summary>Effective corner radius of the window silhouette in logical
-    /// units, read inside the active theme scope. Windows whose outermost
-    /// painted silhouette deviates from the raw style value (CompactUI clamps
-    /// its edge-to-edge backdrop fill) override this to report the true edge.</summary>
+    /// <summary>Effective corner radius of the window silhouette in the active theme scope.</summary>
     protected virtual float DevCaptureCornerRounding()
         => ImGui.GetStyle().WindowRounding;
 
-    // Capture logging is transition-based: the sentinel state is stable across
-    // frames within one pending request, so per-frame lines would only flood
-    // the log bridge. State resets when no request is pending.
+    // Capture logging is transition-based - per-frame lines would only flood the log bridge.
     private int _captureSentinelLogState;
 
     private void EmitCaptureSentinelIfPending()
@@ -368,21 +321,16 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
             | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar
             | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoNav
             | ImGuiWindowFlags.NoDecoration;
-        // The end-of-content cursor sits below the visible window bottom for
-        // any scrollable window - a child begun there is fully clipped, gets
-        // marked hidden in Begin() and never enters the frame draw data
-        // (IsWindowActiveAndVisible filter in AddWindowToDrawData). The
-        // sentinel exists purely for draw-order, so pin it to the window's
-        // top-left interior instead: always inside the parent clip rect, and
-        // smaller than any real content extent so CursorMaxPos cannot grow.
+        // The end-of-content cursor sits below the visible window bottom for scrollable windows -
+        // a child begun there is fully clipped and never enters the frame draw data.
+        // The sentinel is pinned to the window's top-left interior instead: always inside the parent clip rect,
+        // too small to grow CursorMaxPos.
         ImGui.SetCursorScreenPos(ImGui.GetWindowPos() + new Vector2(2f, 2f));
         if (ImGui.BeginChild("##livecapture-sentinel", new Vector2(4f, 4f), false, sentinelFlags))
         {
             _liveCaptureSentinelDrawList = ImGui.GetWindowDrawList();
-            // ImDrawList::AddCallback dereferences the last command even when
-            // the list is empty - a primitive keeps the command buffer valid.
-            // Negative coordinates rasterize outside the viewport, so nothing
-            // ever reaches the frame or the captured pixels.
+            // AddCallback dereferences the last command even on an empty list -
+            // a primitive keeps the buffer valid. Negative coordinates rasterize outside the viewport.
             _liveCaptureSentinelDrawList.AddRectFilled(
                 new Vector2(-32f, -32f), new Vector2(-31f, -31f), 0xFF000000);
             _liveCaptureSentinelValid = true;
@@ -410,20 +358,14 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
         var windowSize = _liveCaptureSize;
         Development.DevBridge.Presentation.DevBridgeWindowGeometryInteraction.Report(
             GetType().Name, WindowName, windowPos, windowSize);
-        // Folding/folded windows are transient capture states - a mid-fold
-        // frame or the collapsed strip is useless as a reference and would
-        // replace a good capture with garbage.
+        // Folding/folded windows are transient states - a mid-fold frame would replace a good capture with garbage.
         if (ChromeCollapsible && SpheneUI.Chrome.CollapseAmount(ChromeId) > 0.001f) return;
         if (windowSize.X < 20f || windowSize.Y < 20f) return;
         if (Development.DevBridge.Reference.DevBridgeLiveSurfaceCapture.HasPendingFor(
                 GetType().Name, WindowName))
         {
-            // Without a valid sentinel the only alternatives are capture positions
-            // that are worse than no capture at all: the parent window draw list
-            // fires before child content (rows) rasterizes and the foreground
-            // list is occlusion-vulnerable - either result can overwrite a good
-            // stored reference. Leave the request pending instead; the capture
-            // service retries on later frames.
+            // Without a valid sentinel the alternatives are worse than no capture (parent list fires before child content; foreground list is occlusion-vulnerable).
+            // Leave the request pending - the service retries.
             if (!_liveCaptureSentinelValid) return;
             _logger.LogDebug("capture-emit: {name} pos={pos} size={size}",
                 WindowName, windowPos, windowSize);
@@ -442,8 +384,6 @@ public abstract class WindowMediatorSubscriberBase : Window, IMediatorSubscriber
         return Task.CompletedTask;
     }
 
-    // Windows are registered as both their concrete type and
-    // WindowMediatorSubscriberBase so embedded hosts can inject them - the DI
     protected virtual void Dispose(bool disposing)
     {
         _logger.LogTrace("Disposing {type}", GetType());

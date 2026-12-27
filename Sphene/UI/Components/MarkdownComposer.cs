@@ -10,34 +10,26 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Shared markdown editor for community content (news, blogs, events).
-/// Reuses the single <see cref="MarkdownRenderer"/> engine for a WYSIWYG
-/// preview - identical to the published rendering - plus a formatting
-/// toolbar, media upload via <see cref="CommunityMediaClientService"/> and an
-/// entity-reference picker that inserts <c>@uid</c>/<c>#gid</c>/<c>post:id</c>
-/// tokens the server resolves with visibility checks.
-/// The editor uses the input's <see cref="ImGuiInputTextFlags.CallbackAlways"/>
-/// callback to capture the caret and selection for managed edits.
+/// Shared markdown editor for community content - WYSIWYG preview via MarkdownRenderer, formatting toolbar, media upload,
+/// entity-reference picker; caret/selection via CallbackAlways.
 /// </summary>
 public sealed class MarkdownComposer
 {
     private const int DefaultMaxLength = 8000;
 
-    /// <summary>Assigned once from DI - resolves <c>media:{hash}</c> image
-    /// tokens to bytes for both preview and published views.</summary>
+    /// <summary>Assigned once from DI - resolves media:{hash} tokens to bytes.</summary>
     public static CommunityMediaClientService? MediaClient { get; set; }
 
-    /// <summary>File-picker used by the image button - set by the host so
-    /// tests and alternate pickers can substitute it.</summary>
+    /// <summary>File-picker used by the image button - settable so tests/alternate pickers can substitute.</summary>
     public static Func<Task<byte[]?>>? ImagePicker { get; set; }
 
-    /// <summary>PhotoStudio-backed picker targeted at a specific image preset -
-    /// the studio enforces the target's aspect + output size. Hosts without a
-    /// studio leave this null; callers fall back to <see cref="ImagePicker"/>.</summary>
+    /// <summary>
+    /// PhotoStudio-backed picker targeted at an image preset - the studio enforces the target's aspect + size;
+    /// hosts without a studio leave this null and fall back to ImagePicker.
+    /// </summary>
     public static Func<Services.Mediator.PhotoStudioTarget, Task<byte[]?>>? StudioPicker { get; set; }
 
-    /// <summary>Font sizes offered by the size flyout - all within
-    /// <see cref="MarkdownRenderer.MaxSizePt"/>.</summary>
+    /// <summary>Font sizes offered by the size flyout - all within MarkdownRenderer.MaxSizePt.</summary>
     private static readonly int[] SizePresets = [12, 14, 16, 18, 20, 24, 28, 32];
 
     /// <summary>Theme-compatible preset swatches for the color flyout.</summary>
@@ -53,31 +45,27 @@ public sealed class MarkdownComposer
         ("Grey", Dalamud.Interface.Colors.ImGuiColors.DalamudGrey),
     ];
 
-    /// <summary>Searchable mention candidate - the label is the user's
-    /// recognizable alias, the detail disambiguates the source
-    /// ("Syncshell member", "Friend", ...); the uid is the stored identity.</summary>
+    /// <summary>Searchable mention candidate - label is the recognizable alias, detail disambiguates the source, uid is the stored identity.</summary>
     public sealed record MentionCandidate(string Uid, string Label, string Detail);
 
-    /// <summary>Host-scoped member/friend candidates for `@` mentions - set by
-    /// the surface that owns the composer (community ops provide members +
-    /// friends); null hides the typeahead.</summary>
+    /// <summary>Host-scoped member/friend candidates for @ mentions - null hides the typeahead.</summary>
     public Func<IEnumerable<MentionCandidate>>? MentionProvider { get; set; }
 
-    /// <summary>Mutable callback context - the queue of pending edits plus
-    /// the last-known caret/selection snapshot. Lives as a settable field so
-    /// it can be handed to the callback by ref.</summary>
+    /// <summary>
+    /// Mutable callback context - pending edits plus the last-known caret/selection snapshot;
+    /// a field so it can be handed to the callback by ref.
+    /// </summary>
     private sealed class EditContext
     {
         public MarkdownSelection Selection = MarkdownSelection.At(-1);
-        /// <summary>Caret as an index into the model string - view offsets
-        /// differ once placeholders (1 char) stand in for sequences (N chars).</summary>
+        /// <summary>Caret as an index into the model string - view offsets differ once placeholders stand in for sequences.</summary>
         public int ModelCaret = -1;
-        /// <summary>When &gt;= 0 the callback forces caret+selection to this
-        /// UTF-8 byte offset once - markup edits set it so the caret lands behind
-        /// the inserted markers after the managed splice.</summary>
+        /// <summary>
+        /// When >= 0 the callback forces caret+selection to this UTF-8 byte offset once - markup edits set it so the caret lands
+        /// behind the inserted markers.
+        /// </summary>
         public int CaretTargetByte = -1;
-        /// <summary>Placeholder codec: emoji occupy one BMP char each in the
-        /// 16-bit ImWchar buffer - real sequences live only in the model.</summary>
+        /// <summary>Placeholder codec - emoji occupy one BMP char each in the 16-bit buffer; real sequences live only in the model.</summary>
         public readonly Helpers.Emoji.EmojiTextCodec Codec = new();
     }
 
@@ -100,44 +88,39 @@ public sealed class MarkdownComposer
     private (string Body, MarkdownSelection Selection) _sizeTarget;
     private string _colorHex = "#ffffff";
 
-    /// <summary>Undo/redo snapshots of the model text plus the view-space
-    /// caret at snapshot time. Entries are pushed by <see cref="ApplySplice"/>
-    /// only - plain typing stays owned by ImGui's native input undo; the two
-    /// stacks interleave through the <see cref="_undoBaseline"/> heuristic.</summary>
+    /// <summary>
+    /// Undo/redo snapshots of model text plus view-space caret - pushed by ApplySplice only;
+    /// plain typing stays owned by ImGui's native undo, interleaved via the _undoBaseline heuristic.
+    /// </summary>
     private const int MaxUndoEntries = 100;
     private readonly List<(string Text, int Caret)> _undoStack = new();
     private readonly List<(string Text, int Caret)> _redoStack = new();
-    /// <summary>The model text as of the last splice/restore (or first frame).
-    /// While the live body diverges, the user has typed since - ImGui's native
-    /// undo owns Ctrl+Z for that typing, so the managed undo yields. Once the
-    /// body matches again (native undo exhausted or no typing happened), the
-    /// managed stack takes over. Epoch bumps wipe the native undo state, so
-    /// right after a toolbar edit only the managed stack can answer.</summary>
+    /// <summary>
+    /// Model text as of the last splice - while it diverges the user typed and ImGui's native undo owns Ctrl+Z;
+    /// the managed stack takes over when it matches again.
+    /// </summary>
     private string _undoBaseline = string.Empty;
     private bool _undoBaselineInit;
     private bool _inputWasActive;
 
-    /// <summary>Set false by hosts that provide their own full preview
-    /// surface - the inline toggle + preview block are suppressed.</summary>
+    /// <summary>Set false by hosts providing their own full preview surface - the inline toggle + preview block are suppressed.</summary>
     public bool ShowPreview { get; set; } = true;
 
-    /// <summary>Plain-text mode (comments): no formatting toolbar, no
-    /// preview toggle - the body is entered and rendered verbatim.</summary>
+    /// <summary>Plain-text mode (comments): no toolbar, no preview toggle - the body renders verbatim.</summary>
     public bool PlainText { get; set; }
 
     public MarkdownComposer(string id) => _id = id;
 
-    /// <summary>Image-source hook for <see cref="MarkdownRenderer"/> - maps
-    /// <c>media:{hash}</c> URLs onto the file-server cache.</summary>
+    /// <summary>Image-source hook for MarkdownRenderer - maps media:{hash} URLs onto the file-server cache.</summary>
     public static Func<string, byte[]?> MediaImageSource => url =>
         url.StartsWith("media:", StringComparison.Ordinal) && url.Length > 6
             ? MediaClient?.TryGetBytes(url[6..])
             : null;
 
-    /// <summary>Draws toolbar + input, the input slot swapping in place
-    /// to a rendered preview when the toolbar's eye toggle is on.
-    /// <paramref name="body"/> is the bound text - edits write through.
-    /// Returns the current validation error (empty when valid).</summary>
+    /// <summary>
+    /// Draws toolbar + input, the input slot swapping to a rendered preview when the eye toggle is on.
+    /// body is the bound text; returns the current validation error.
+    /// </summary>
     public string Draw(string label, ref string body, int maxLength = DefaultMaxLength,
         float height = -1f)
     {
@@ -170,22 +153,14 @@ public sealed class MarkdownComposer
         else
         {
             var flags = ImGuiInputTextFlags.CallbackAlways;
-            // 16-bit ImWchar buffer: emoji ride as placeholders, the model keeps real text.
-            // The id carries the edit epoch - a managed splice bumps it, the
-            // widget state re-initializes from the edited text instead of
-            // resurrecting the stale pre-edit buffer over the model.
+            // Emoji ride as placeholders in the 16-bit buffer, the model keeps real text. The id carries the edit epoch -
+            // a splice bumps it so widget state re-inits from the edited text.
             var view = _edit.Codec.Encode(body);
-            // Keep the picker open for consecutive picks. ApplySplice already advanced the
-            // selection in the model, even while the search box owns keyboard focus.
             if (_refocus && !SpheneUI.Popups.IsFlyoutOpen($"emoji-{_id}"))
             {
                 ImGui.SetKeyboardFocusHere();
                 _refocus = false;
             }
-            // The input owns the full row width (-1 fills) - PlainText
-            // (comment) hosts draw the emoji trigger in their own action row
-            // via DrawEmojiTrigger, next to submit/cancel; rich-text hosts
-            // keep the toolbar trigger.
             SpheneUI.Controls.InputTextMultiline(label + "##me" + _editEpoch, ref view, maxLength,
                 new Vector2(-1f, h), flags, OnInputCallback, ref _edit,
                 encodedEmoji: _edit.Codec);
@@ -210,8 +185,7 @@ public sealed class MarkdownComposer
         return Validate(body, maxLength);
     }
 
-    /// <summary>Length/emptiness validation - the only client-side gate;
-    /// content rules stay server-side.</summary>
+    /// <summary>Length/emptiness validation - the only client-side gate; content rules stay server-side.</summary>
     private static string Validate(string body, int maxLength)
         => body.Length > maxLength ? $"Body exceeds the {maxLength}-character limit." : string.Empty;
 
@@ -228,19 +202,19 @@ public sealed class MarkdownComposer
         return 0;
     }
 
-    /// <summary>Queues a caret insertion from an outside control (emoji
-    /// picker). The pick arrives without access to the bound body, so the
-    /// payload defers one frame and splices at the top of the next Draw -
-    /// same managed path the toolbar edits use.</summary>
+    /// <summary>
+    /// Queues a caret insertion from an outside control - the pick has no access to the bound body,
+    /// so the payload defers one frame and splices at the next Draw.
+    /// </summary>
     public void QueueInsertText(string insert)
     {
         _pendingInserts.Enqueue(insert);
     }
 
-    /// <summary>Draws the emoji-picker trigger for hosts that place it in
-    /// their own action row (PlainText comment composers: next to the
-    /// submit/cancel buttons) instead of inline right of the input. The
-    /// flyout itself renders in <see cref="Draw"/>.</summary>
+    /// <summary>
+    /// Draws the emoji-picker trigger for hosts placing it in their own action row (PlainText composers) instead of inline;
+    /// the flyout renders in Draw.
+    /// </summary>
     public void DrawEmojiTrigger()
         => SpheneUI.EmojiPickerHook?.TriggerButton($"emoji-{_id}", QueueInsertText);
 
@@ -250,16 +224,15 @@ public sealed class MarkdownComposer
         _edit.Selection = MarkdownSelection.At(edit.Caret);
         _edit.CaretTargetByte = MarkdownSelection.CallbackOffset(edit.View, edit.Caret);
         _refocus = true;
-        // Give the edited buffer a fresh widget ID so ImGui reloads it from the model.
         _editEpoch++;
         _undoBaseline = _edit.Codec.Expand(edit.View);
         return _undoBaseline;
     }
 
-    /// <summary>Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while the input is focused.
-    /// Only fires when the input was active last frame - focus state lags one
-    /// frame, which is invisible in practice. Repeat is on so holding the key
-    /// walks the history.</summary>
+    /// <summary>
+    /// Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while the input is focused -
+    /// fires when the input was active last frame (focus lags one frame); repeat is on.
+    /// </summary>
     private string HandleUndoKeys(string body)
     {
         if (!_inputWasActive)
@@ -289,10 +262,10 @@ public sealed class MarkdownComposer
         _redoStack.Clear();
     }
 
-    /// <summary>Pops one undo snapshot and restores it as a full-text
-    /// replacement through the epoch mechanism. Yields (null) while the body
-    /// diverges from the baseline - typing since the last splice belongs to
-    /// ImGui's native undo, which fires on the same keypress.</summary>
+    /// <summary>
+    /// Pops one undo snapshot and restores it as a full-text replacement -
+    /// yields while the body diverges from the baseline (typing belongs to ImGui's native undo).
+    /// </summary>
     private string? TryUndo(string body)
     {
         if (_undoStack.Count == 0
@@ -315,9 +288,7 @@ public sealed class MarkdownComposer
         return Restore(text, caret);
     }
 
-    /// <summary>Restores a snapshot as a full-text replacement. The caret
-    /// target rides the snapshot's view-space position - re-encoding the
-    /// restored model reproduces exactly that view.</summary>
+    /// <summary>Restores a snapshot as a full-text replacement - the caret target rides the snapshot's view-space position.</summary>
     private string Restore(string text, int caret)
     {
         var view = _edit.Codec.Encode(text);
@@ -332,9 +303,7 @@ public sealed class MarkdownComposer
     private static string SanitizeForLog(string text)
         => text.Length <= 40 ? text.Replace("\n", "\\n") : text[..40].Replace("\n", "\\n") + "...";
 
-    /// <summary>Inserts <paramref name="insert"/> at the caret or replaces the
-    /// selection; the caret lands at <paramref name="caretOffsetInInsert"/>
-    /// chars inside the inserted text (end = default).</summary>
+    /// <summary>Inserts insert at the caret or replaces the selection; the caret lands caretOffsetInInsert chars inside the inserted text.</summary>
     private string ApplyInsert(string body, string insert, int caretOffsetInInsert = -1)
     {
         var encoded = _edit.Codec.Encode(insert);
@@ -350,9 +319,8 @@ public sealed class MarkdownComposer
 
     private void DrawToolbar(float scale, ref string body, bool previewing)
     {
-        // ref params can't be captured by the local button functions - the
-        // toolbar edits this captured copy synchronously and it writes back
-        // to the caller's body at the end of the toolbar pass
+        // Ref params cannot be captured by the local button functions -
+        // the captured copy writes back at the end of the toolbar pass.
         var text = body;
         var gap = SpheneUI.Spacing.X2.Scaled;
         ImGui.PushID(_id);
@@ -375,7 +343,6 @@ public sealed class MarkdownComposer
             ImGui.SameLine(0f, gap);
         }
 
-        // Formatting controls share the last selection captured by the input.
         using (ImRaii.Disabled(previewing))
         {
             WrapBtn(FontAwesomeIcon.Bold, "Bold", "**", "**");
@@ -426,8 +393,7 @@ public sealed class MarkdownComposer
         }
         if (ShowPreview)
         {
-            // mode swap docked at the toolbar row's right edge - the eye
-            // switches the input slot to the preview pane and back
+            // Mode swap docked at the toolbar row's right edge - the eye swaps the input slot to the preview.
             var toggleIcon = previewing ? FontAwesomeIcon.Pen : FontAwesomeIcon.Eye;
             ImGui.SetCursorPosX(ImGui.GetCursorPosX()
                 + ImGui.GetContentRegionAvail().X
@@ -472,8 +438,7 @@ public sealed class MarkdownComposer
         _ = scale;
     }
 
-    /// <summary>Size presets - each wraps the selection in
-    /// <c>&lt;size=N&gt;...&lt;/size&gt;</c> (or inserts an empty pair).</summary>
+    /// <summary>Size presets - each wraps the selection in <size=N>...</size>.</summary>
     private void DrawSizeFlyout(ref string body)
     {
         SpheneUI.Text.Muted("Text size");
@@ -488,8 +453,7 @@ public sealed class MarkdownComposer
         }
     }
 
-    /// <summary>Preset swatches plus a full picker - picks wrap the selection
-    /// in <c>&lt;color=#rrggbb&gt;...&lt;/color&gt;</c>.</summary>
+    /// <summary>Preset swatches plus a full picker - picks wrap the selection in <color=#rrggbb>...</color>.</summary>
     private void DrawColorFlyout(ref string body)
     {
         SpheneUI.Text.Muted("Text color");
@@ -582,8 +546,7 @@ public sealed class MarkdownComposer
         PendingInserts.TryAdd(_id, $"![image](media:{hash})");
     }
 
-    /// <summary>Async completions (media upload) hand their text over here -
-    /// consumed next frame into the caret-aware insert queue.</summary>
+    /// <summary>Async completions (media upload) hand their text over here - consumed next frame into the caret-aware insert queue.</summary>
     private static readonly ConcurrentDictionary<string, string> PendingInserts
         = new(StringComparer.Ordinal);
 
@@ -634,10 +597,10 @@ public sealed class MarkdownComposer
         }
     }
 
-    /// <summary>`@` typeahead - a `@query` at the caret opens the candidate
-    /// flyout; choosing a row rewrites the token as `@uid` (the same stable
-    /// identity <see cref="BuildToken"/> produces and the server resolves on
-    /// render). Mouse + typeahead filter; keyboard nav stays in the field.</summary>
+    /// <summary>
+    /// @ typeahead - a @query at the caret opens the candidate flyout; choosing a row rewrites the token as @uid.
+    /// Mouse + filter; keyboard nav stays in the field.
+    /// </summary>
     private void DrawMentionTypeahead(ref string body)
     {
         if (MentionProvider == null) return;
@@ -647,9 +610,6 @@ public sealed class MarkdownComposer
         var escape = false;
         if (_mentionQuery != null)
         {
-            // Key interception while the popup is open - the multiline keeps
-            // focus so typing still filters; Enter may already have appended
-            // '\n', which is stripped from the matching tail on selection.
             if (ImGui.IsKeyPressed(ImGuiKey.UpArrow)) nav = -1;
             else if (ImGui.IsKeyPressed(ImGuiKey.DownArrow)) nav = 1;
             confirm = ImGui.IsKeyPressed(ImGuiKey.Enter)
@@ -722,8 +682,7 @@ public sealed class MarkdownComposer
         SpheneUI.Popups.EndFlyout();
     }
 
-    /// <summary>Replaces the `@query` at the caret with the resolved `@uid`
-    /// token - keeps surrounding text and the caret-tail intact.</summary>
+    /// <summary>Replaces the @query at the caret with the resolved @uid token.</summary>
     private void ApplyMention(ref string body, string effective, string uid)
     {
         var caretIdx = _edit.ModelCaret >= 0
@@ -736,8 +695,7 @@ public sealed class MarkdownComposer
         SpheneUI.Popups.CloseFlyout("md-mention-" + _id);
     }
 
-    /// <summary>The `@query` fragment ending at the caret - only fires on a
-    /// whitespace-bounded `@` (emails/`@uid` inside text are inert).</summary>
+    /// <summary>The @query fragment ending at the caret - only fires on a whitespace-bounded @.</summary>
     private string? CaretMentionQuery(string body)
     {
         var caretIdx = _edit.ModelCaret >= 0
@@ -767,9 +725,10 @@ public sealed class MarkdownComposer
         };
     }
 
-    /// <summary>The input slot's preview mode: a bordered pane of the same
-    /// height rendering the markdown - the slot swaps, nothing renders
-    /// underneath. <see cref="ImGuiCol.FrameBg"/> matches the input box.</summary>
+    /// <summary>
+    /// The input slot's preview mode: a bordered pane of the same height rendering the markdown - the slot swaps,
+    /// nothing renders underneath.
+    /// </summary>
     private void DrawPreviewPane(string body, float h)
     {
         var frameBg = ImGui.GetStyle().Colors[(int)ImGuiCol.FrameBg];

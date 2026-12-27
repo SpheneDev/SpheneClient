@@ -12,27 +12,18 @@ using System.Numerics;
 namespace Sphene.UI.Chronicles;
 
 /// <summary>
-/// The single Chronicle reading surface - used by the profile list cards, the
-/// friend reader and the ChroniclePreviewUi live preview so the published
-/// presentation and the draft preview can never diverge. Layout contract:
-/// cover, then ONE header row (author identity left, visibility badge +
-/// optional item actions as a single right-docked group), the title as the
-/// primary line, then the full markdown body.
+/// The single Chronicle reading surface (profile cards, friend reader, editor preview). Layout: cover,
+/// one header row (author + visibility badge + actions), title, full markdown body.
 /// </summary>
 public static class ChronicleReaderView
 {
-    /// <summary>Resolves cover/author media through the community media cache.</summary>
     private static byte[]? CoverBytes(string? hash)
         => MarkdownComposer.MediaClient?.TryGetBytes(hash);
 
-    /// <summary>Draws the reader. <paramref name="avatarWrap"/> is the resolved
-    /// author avatar texture (may be null); <paramref name="ops"/> drives the
-    /// discussion widget - null renders no comment affordance (previews and
-    /// list cards). The body always renders in full - the dedicated reader
-    /// replaced the old bounded excerpt once chronicles stopped living
-    /// inline in the feed.
-    /// <paramref name="actions"/> is an optional right-docked control strip
-    /// (edit/delete chips on the own list) inside the header's right group.</summary>
+    /// <summary>
+    /// Draws the reader - avatarWrap = author avatar (may be null), ops drives comments (null = none),
+    /// actions = optional right-docked strip. Body always renders in full.
+    /// </summary>
     public static void Draw(UserProfileBlogPostDto post, string authorUid,
         string authorDisplayName, IDalamudTextureWrap? avatarWrap, Vector4 accent,
         CommentThreadView comments, CommentThreadView.CommentOps? ops,
@@ -63,15 +54,15 @@ public static class ChronicleReaderView
             }
         }
 
-        // Header row - author identity left; visibility badge, status badge
-        // and the caller's action strip as one right-docked group. A table
-        // does the geometry, so nothing can be pushed outside the card.
+        // Header row -
+        // author identity left. Visibility badge, status badge and the caller's action strip as one right-docked group.A table
+        // does the geometry so nothing escapes the card.
         DrawHeaderRow(post, authorDisplayName, avatarWrap, accent, actions,
             onAuthorClick != null ? () => onAuthorClick(authorUid) : null);
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
 
-        // Optional title - a real heading (display font, theme text color,
-        // no underline); title-less posts skip the line entirely.
+        // Optional title -
+        // a real heading (display font, theme text color, no underline). Title-less posts skip the line entirely.
         if (!string.IsNullOrWhiteSpace(post.Title))
         {
             SpheneUI.Text.Big(post.Title);
@@ -92,7 +83,6 @@ public static class ChronicleReaderView
             SpheneUI.Text.MutedWrapped("This Chronicle has no body yet.");
         }
 
-        // Discussion always renders when ops are bound.
         if (ops != null)
         {
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
@@ -103,10 +93,10 @@ public static class ChronicleReaderView
         }
     }
 
-    /// <summary>[Avatar] Author · Date -- [Everyone][status] [actions]. A
-    /// two-column table: the left column stretches with the author row, the
-    /// right column is fixed to its content and therefore docked to the
-    /// card's padded edge. No cursor math, no coordinate mixing.</summary>
+    /// <summary>
+    /// [Avatar] Author - Date -- [Everyone][status] [actions]: a two-column table, left stretches with the author row,
+    /// right is fixed to its content and docked to the card's padded edge.
+    /// </summary>
     private static void DrawHeaderRow(UserProfileBlogPostDto post,
         string authorDisplayName, IDalamudTextureWrap? avatarWrap, Vector4 accent,
         Action? actions, Action? onAuthorClick)
@@ -124,7 +114,6 @@ public static class ChronicleReaderView
         ImGui.TableSetupColumn("author", ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableSetupColumn("actions", ImGuiTableColumnFlags.WidthFixed);
 
-        // - left group: avatar + name + date, vertically centered -
         ImGui.TableNextColumn();
         var pos = ImGui.GetCursorScreenPos();
         if (avatarWrap != null)
@@ -167,7 +156,6 @@ public static class ChronicleReaderView
                 "· " + SpheneUI.Text.FormatDateTime(post.UpdatedAt.ToLocalTime()));
         }
 
-        // - right group: badges + optional action strip, one docked unit -
         ImGui.TableNextColumn();
         ImGui.SetCursorPosY(ImGui.GetCursorPosY()
             + MathF.Max(0f, (avSize - SpheneUI.Layout.BadgeHeight) * 0.5f));
@@ -177,9 +165,8 @@ public static class ChronicleReaderView
             (int)BlogVisibilityScope.Private => "Only me",
             _ => "Everyone",
         };
-        // Badge advances the cursor itself via SetCursorScreenPos but does
-        // NOT register an ImGui item - SameLine here would re-anchor to an
-        // item in another column. Advance with local cursor moves instead.
+        // Badge advances the cursor via SetCursorScreenPos but does NOT register an ImGui item -
+        // SameLine here would re-anchor to an item in another column. Advance with local cursor moves instead.
         SpheneUI.Layout.Badge(visText, SpheneUI.Colors.Accent with { W = 0.75f });
         var statusText = post.Pinned ? "Pinned"
             : post.Status == (int)ContentPublishStatus.Draft ? "Draft"

@@ -13,9 +13,8 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Every text primitive of the design system. All helpers render through
-    /// <see cref="ImGui.TextUnformatted"/> so literal text never collides with
-    /// ImGui formatting, and all colors resolve through theme/palette tokens.
+    /// Every text primitive of the design system -
+    /// all helpers render through ImGui.TextUnformatted and resolve colors through theme tokens.
     /// </summary>
     public static class Text
     {
@@ -30,10 +29,7 @@ public static partial class SpheneUI
             ImGui.PopTextWrapPos();
         }
 
-        /// <summary>
-        /// Truncates <paramref name="text"/> to <paramref name="maxWidth"/>
-        /// pixels with an ellipsis · first line only, binary-search measured.
-        /// </summary>
+        /// <summary>Truncates text to maxWidth pixels with an ellipsis - first line only, binary-search measured.</summary>
         public static string Ellipsize(string text, float maxWidth)
         {
             if (maxWidth <= 0f || ImGui.CalcTextSize(text).X <= maxWidth)
@@ -65,18 +61,14 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Inline navigational text - plain themed text, no button chrome or
-        /// icon, that tints accent on hover, shows a hand cursor and reports
-        /// the click. For names/titles that deep-link; pair with
-        /// <see cref="AttachTooltip"/> for the destination hint.
+        /// Inline navigational text - plain themed text that tints accent on hover, shows a hand cursor and reports the click;
+        /// pair with AttachTooltip for the destination hint.
         /// </summary>
         public static bool Link(string text) => Link(text, null);
 
         /// <summary>
-        /// <see cref="Link(string)"/> with a fixed accent tint - the "All X →"
-        /// jump-link style under teasers and streams: accent ~0.75 at rest so
-        /// the affordance reads at a glance, full accent + underline + hand
-        /// cursor on hover. The label carries its own arrow ("More →").
+        /// Link with a fixed accent tint - the "All X" jump-link style under teasers: accent ~0.75 at rest,
+        /// full accent + underline + hand on hover; the label carries its own arrow.
         /// </summary>
         public static bool Link(string text, Vector4? accent)
         {
@@ -137,14 +129,8 @@ public static partial class SpheneUI
         public static void MutedWrapped(string text, float wrapPos = 0)
             => ColoredWrapped(text, Colors.TextMuted, wrapPos);
 
-        /// <summary>
-        /// Meta text for feed rows and card footers (timestamps, counts,
-        /// separators)  ·  a touch dimmer than <see cref="Muted"/> so it never
-        /// competes with the label above it.
-        /// </summary>
-        /// <summary>Word-wraps <paramref name="text"/> into at most
-        /// <paramref name="maxLines"/> lines at <paramref name="maxWidth"/>;
-        /// the last line is ellipsized when it still overflows.</summary>
+        /// <summary>Meta text for feed rows and card footers (timestamps, counts, separators) - a touch dimmer than Muted.</summary>
+        /// <summary>Word-wraps text into at most maxLines lines at maxWidth; the last line is ellipsized on overflow.</summary>
         public static List<string> WrapLines(string text, float maxWidth,
             int maxLines)
         {
@@ -177,8 +163,7 @@ public static partial class SpheneUI
             return lines;
         }
 
-        /// <summary>Canonical date format for user-facing text:
-        /// "Jun 12, 2026" · ISO strings pass through when unparseable.</summary>
+        /// <summary>Canonical date format for user-facing text: "Jun 12, 2026" - ISO strings pass through when unparseable.</summary>
         public static string FormatDate(string date)
             => DateTime.TryParse(date,
                     System.Globalization.CultureInfo.InvariantCulture,
@@ -205,8 +190,7 @@ public static partial class SpheneUI
                 bool includeSeconds = false)
             => FormatDateTime(date.DateTime, includeSeconds);
 
-        /// <summary>"14:30" · bare local time for dense meta rows
-        /// (chat bubbles, feed items).</summary>
+        /// <summary>"14:30" - bare local time for dense meta rows.</summary>
         public static string FormatTime(DateTime date)
             => date.ToString("HH:mm",
                 System.Globalization.CultureInfo.InvariantCulture);
@@ -226,8 +210,7 @@ public static partial class SpheneUI
             => Colored(text, ColorUtils.WithAlpha(Colors.TextMuted,
                 Colors.TextMuted.W * 0.82f));
 
-        /// <summary>Right-aligned variant of <see cref="Timestamp"/> for
-        /// meta text docked to the row's end.</summary>
+        /// <summary>Right-aligned variant of Timestamp for meta text docked to the row's end.</summary>
         public static void TimestampRight(string text)
         {
             var w = ImGui.CalcTextSize(text).X;
@@ -239,11 +222,7 @@ public static partial class SpheneUI
             Timestamp(text);
         }
 
-        /// <summary>
-        /// One-line muted page blurb · ellipsized to the content width, the
-        /// full text rides the hover tooltip. The standard description line
-        /// on pages whose title already lives in the breadcrumb.
-        /// </summary>
+        /// <summary>One-line muted page blurb - ellipsized to the content width, full text rides the hover tooltip.</summary>
         public static void PageIntro(string text)
         {
             var shown = Ellipsize(text, ImGui.GetContentRegionAvail().X);
@@ -255,9 +234,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Large display text in the shared UI font · renders in the display
-        /// font (~26px) under <see cref="DensityProfile.Compact"/> so headings
-        /// stay proportional on small windows instead of eating two rows.
+        /// Large display text in the shared UI font -
+        /// renders in the display font (~26px) under Compact so headings stay proportional on small windows.
         /// </summary>
         public static void Big(string text, Vector4? color = null)
         {
@@ -272,9 +250,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Display-size heading text in the dedicated display font (~26px)  · 
-        /// the crisp way to render large text; never use
-        /// <c>SetWindowFontScale</c> for headings, it raster-scales glyphs.
+        /// Display-size heading text in the dedicated display font (~26px) - never use SetWindowFontScale for headings,
+        /// it raster-scales glyphs.
         /// </summary>
         public static void Display(string text, Vector4? color = null)
         {
@@ -299,10 +276,7 @@ public static partial class SpheneUI
             ImGui.TextUnformatted(text);
         }
 
-        /// <summary>
-        /// Text with a same-size outline, drawn via 8 offset passes. Used where
-        /// text must stay readable over arbitrary imagery.
-        /// </summary>
+        /// <summary>Text with a same-size outline, drawn via 8 offset passes - for text over arbitrary imagery.</summary>
         public static void Outlined(string text, Vector4 fontColor, Vector4 outlineColor, int thickness = 1)
         {
             var original = ImGui.GetCursorPos();
@@ -352,10 +326,7 @@ public static partial class SpheneUI
             drawList.AddText(textPos, fontColor, text);
         }
 
-        /// <summary>
-        /// Page-level header: bold accent title in the display font plus an
-        /// optional muted description. Use once at the top of a page.
-        /// </summary>
+        /// <summary>Page-level header: bold accent title in the display font plus an optional muted description - once at the top of a page.</summary>
         public static void PageHeader(string title, string? description = null)
         {
             Big(title, Colors.TextPrimary);
@@ -366,10 +337,7 @@ public static partial class SpheneUI
             Layout.VerticalSpace(Spacing.Section);
         }
 
-        /// <summary>
-        /// Section-level header inside a page or card: accent title plus an
-        /// optional muted description and the standard section gap.
-        /// </summary>
+        /// <summary>Section-level header inside a page or card: accent title plus optional muted description and the section gap.</summary>
         public static void SectionHeader(string title, string? description = null,
             FontAwesomeIcon? icon = null, Vector4? accent = null)
         {
@@ -387,10 +355,7 @@ public static partial class SpheneUI
             Layout.VerticalSpace(Spacing.X8);
         }
 
-        /// <summary>
-        /// Accent header in the mono font with the double crystal underline  · 
-        /// port of the former <c>DrawSpheneHeader</c> styling primitive.
-        /// </summary>
+        /// <summary>Accent header in the mono font with the double crystal underline - port of the former DrawSpheneHeader primitive.</summary>
         public static void Header(string text, bool underline = true)
         {
             using var font = ImRaii.PushFont(UiBuilder.MonoFont);
@@ -427,21 +392,13 @@ public static partial class SpheneUI
         }
     }
 
-    /// <summary>
-    /// Themed tooltip on the last item. Honors <c>--SEP--</c> segment
-    /// separators and wraps at a readable width. Replaces raw
-    /// ImGui tooltip sequences for design-system windows.
-    /// </summary>
+    /// <summary>Themed tooltip on the last item - honors --SEP-- segment separators and wraps at a readable width.</summary>
     public static void AttachTooltip(string text)
     {
         AttachTooltip(text, ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled));
     }
 
-    /// <summary>
-    /// Same themed tooltip as <see cref="AttachTooltip(string)"/> but driven by
-    /// an explicit hover state · for drawlist-only hit zones that submit no
-    /// ImGui item (rect-hovered chips, overlay controls).
-    /// </summary>
+    /// <summary>Same themed tooltip driven by an explicit hover state - for drawlist-only hit zones that submit no ImGui item.</summary>
     public static void AttachTooltip(string text, bool hovered)
     {
         const string separator = "--SEP--";
@@ -474,10 +431,10 @@ public static partial class SpheneUI
         ImGui.EndTooltip();
     }
 
-    /// <summary>One tooltip segment: emoji sequences render as atlas sprites
-    /// inline (the Dalamud font chain carries no emoji glyphs, so a raw glyph
-    /// in <see cref="ImGui.TextUnformatted"/> would show tofu); plain text
-    /// keeps the native wrapped-text path.</summary>
+    /// <summary>
+    /// One tooltip segment: emoji sequences render as atlas sprites inline (the font chain carries no emoji glyphs);
+    /// plain text keeps the native path.
+    /// </summary>
     private static void TooltipText(string segment, float wrapW)
     {
         if (Emoji.ContainsEmoji(segment))
@@ -491,10 +448,8 @@ public static partial class SpheneUI
     }
 
     /// <summary>
-    /// Same themed tooltip as <see cref="AttachTooltip(string,bool)"/> but
-    /// painted on the foreground drawlist - for overlays that already float
-    /// above ImGui tooltip windows (e.g. the unsaved-changes toast). Style
-    /// tokens and segment handling stay identical; only the layer differs.
+    /// Same themed tooltip painted on the foreground drawlist -
+    /// for overlays that already float above ImGui tooltip windows (e.g. the unsaved-changes toast).
     /// </summary>
     public static void AttachTooltipForeground(string text, bool hovered)
     {

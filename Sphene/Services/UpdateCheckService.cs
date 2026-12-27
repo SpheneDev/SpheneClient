@@ -26,9 +26,9 @@ public class UpdateCheckService : IHostedService, IDisposable
     private int _dalamudEventCheckPending;
     private int _dalamudSurfaceChecked;
     private const string UPDATE_CHECK_URL = "https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/plogonmaster.json";
-    // Test builds publish to their own manifest as "SpheneTest" - the release
-    // pipeline has not maintained plogonmaster's TestingAssemblyVersion since
-    // the split, so watching the stable file never surfaces a test update.
+    // Test builds publish to their own manifest as "SpheneTest" -
+    // the release pipeline has not maintained plogonmaster's TestingAssemblyVersion since the split,
+    // so watching the stable file never surfaces a test update.
     private const string TEST_UPDATE_CHECK_URL = "https://raw.githubusercontent.com/SpheneDev/repo/refs/heads/main/plogontest.json";
     private const int UPDATE_CHECK_INTERVAL_MINUTES = 5;
 
@@ -56,10 +56,8 @@ public class UpdateCheckService : IHostedService, IDisposable
             
             var currentVersion = GetCurrentVersion();
 
-            // Primary source: Dalamud's own pending-update list. When it is
-            // readable its answer is authoritative - a notification only makes
-            // sense once Dalamud can actually install the update, which is the
-            // same moment UpdateSinglePluginAsync can run.
+            // Primary source: Dalamud's own pending-update list - authoritative once readable,
+            // since a notification only makes sense once Dalamud can actually install the update.
             var probe = ProbeDalamudUpdate(currentVersion, out var dalamudUpdate);
             if (probe == UpdateDalamudProbe.Verdict.Available && dalamudUpdate != null)
             {
@@ -78,8 +76,7 @@ public class UpdateCheckService : IHostedService, IDisposable
                 };
             }
 
-            // Unknown - Dalamud internals moved or this is a dev install:
-            // keep the legacy manifest-driven flow as the fallback.
+            // Unknown - Dalamud internals moved or this is a dev install: keep the legacy manifest-driven flow as fallback.
             var latestVersion = new Version(0, 0, 0, 0);
             var isTestBuildUpdate = false;
             var downloadUrl = string.Empty;
@@ -96,8 +93,8 @@ public class UpdateCheckService : IHostedService, IDisposable
                 changelog = stableData.Changelog;
             }
 
-            // Test channel - test clients ALWAYS watch it (the display option
-            // only gates stable clients opting in), stable clients opt in via
+            // Test channel -
+            // test clients ALWAYS watch it (the display option only gates stable clients opting in). Stable clients opt in via
             // ShowTestBuildUpdates.
             if (ShouldCheckTestBuildUpdates())
             {
@@ -137,7 +134,6 @@ public class UpdateCheckService : IHostedService, IDisposable
                     IsTestBuildUpdate = isTestBuildUpdate
                 };
                 
-                // Publish update info; UI will show a banner and provide a button to open the popup
                 _mediator.Publish(new ShowUpdateNotificationMessage(updateInfo));
                 
                 return updateInfo;
@@ -159,10 +155,10 @@ public class UpdateCheckService : IHostedService, IDisposable
     }
     
 
-    /// <summary>Fetches one plugin-repository manifest and returns the entry
-    /// matching <paramref name="internalName"/> - null when the file or the
-    /// entry is unreachable/unparseable, so one dead channel never silences
-    /// the other.</summary>
+    /// <summary>
+    /// Fetches one plugin-repo manifest and returns the matching entry - null on unreachable/unparseable,
+    /// so one dead channel never silences the other.
+    /// </summary>
     private async Task<UpdateData?> FetchManifestEntry(string url, string internalName)
     {
         try
@@ -211,12 +207,10 @@ public class UpdateCheckService : IHostedService, IDisposable
         return _isTestBuildClient || _configService.Current.ShowTestBuildUpdates;
     }
     
-    /// <summary>Reads Dalamud's <c>PluginManager.UpdatablePlugins</c> for this plugin's own
-    /// pending update. A dev-installed plugin is never repo-updatable and reports
-    /// <see cref="UpdateDalamudProbe.Verdict.Unknown"/> so the manifest fallback keeps working.
-    /// Version/changelog/download link come straight from the pending
-    /// <c>AvailablePluginUpdate.UpdateManifest</c>. The verdict itself is delegated
-    /// to the dependency-free <see cref="UpdateDalamudProbe"/> core.</summary>
+    /// <summary>
+    /// Reads PluginManager.UpdatablePlugins for a pending update -
+    /// dev installs report Unknown so the manifest fallback keeps working. Verdict delegated to UpdateDalamudProbe.
+    /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
     private UpdateDalamudProbe.Verdict ProbeDalamudUpdate(Version currentVersion, out UpdateInfo? updateInfo)
     {
@@ -256,10 +250,9 @@ public class UpdateCheckService : IHostedService, IDisposable
                 }
             }
 
-            // An empty UpdatablePlugins is only authoritative once Dalamud's
-            // own repo refresh finished - while it is still running the list
-            // is simply unpopulated (the manifest fallback covers that gap and
-            // OnAvailablePluginsChanged re-triggers this probe afterwards).
+            // An empty UpdatablePlugins is only authoritative once Dalamud's repo refresh finished - while running,
+            // the list is simply unpopulated (the manifest fallback covers that gap and OnAvailablePluginsChanged re-triggers this
+            // probe).
             var reposReady = pluginManagerType.GetProperty("ReposReady", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 ?.GetValue(pluginManager) as bool?;
 
@@ -347,7 +340,6 @@ public class UpdateCheckService : IHostedService, IDisposable
     {
         _logger.LogInformation("UpdateCheckService started - will check for updates every {minutes} minutes", UPDATE_CHECK_INTERVAL_MINUTES);
         
-        // Start the timer for periodic update checks
         _updateCheckTimer = new Timer(
             OnUpdateCheckTimer,
             null,
@@ -364,10 +356,10 @@ public class UpdateCheckService : IHostedService, IDisposable
         return Task.CompletedTask;
     }
 
-    /// <summary>Verifies the Dalamud <c>PluginManager</c> member surface the
-    /// update probe relies on. Any missing member means Dalamud changed its
-    /// internals - logged as a warning so the manifest fallback is diagnosable
-    /// and a Sphene update can restore direct detection.</summary>
+    /// <summary>
+    /// Verifies the PluginManager member surface the update probe relies on -
+    /// a missing member means Dalamud changed internals; warned so the manifest fallback is diagnosable.
+    /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Checking internal Dalamud members the update probe depends on.")]
     private void CheckDalamudUpdateSurface()
     {
@@ -447,10 +439,10 @@ public class UpdateCheckService : IHostedService, IDisposable
             ?.GetGenericArguments()[0];
     }
 
-    /// <summary>Subscribes to <c>PluginManager.OnAvailablePluginsChanged</c> so a
-    /// completed Dalamud update check re-triggers the probe immediately instead of
-    /// waiting for the next periodic tick (startup race: our first check usually
-    /// runs before Dalamud's repo refresh finished).</summary>
+    /// <summary>
+    /// Subscribes to OnAvailablePluginsChanged so a completed Dalamud check re-triggers the probe at once instead of next
+    /// tick (our first check usually runs before Dalamud's repo refresh).
+    /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
     private void SubscribeDalamudUpdateEvents()
     {

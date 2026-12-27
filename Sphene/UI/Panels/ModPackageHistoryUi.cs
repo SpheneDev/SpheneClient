@@ -50,14 +50,10 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
     private bool _redownloadStatusIsError;
     private float? _redownloadProgress;
     private bool _isRedownloadBusy;
-    // Lazily resolved local metadata (artwork) + a short-lived displayName→folder
-    // map so history rows can reuse locally known mod images.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<ShrinkU.Services.PenumbraIpc.ModMetadata?>> _modMetaTasks
         = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string>? _localModNameToFolder;
     private DateTime _localModMapNextRefreshUtc = DateTime.MinValue;
-    // Last decoded avatar bytes per user · a new array instance means the
-    // profile was (re)fetched and the cached texture must be evicted.
 
     private int _activityCurrentPage = 1;
     private int _historyItemsPerPage = 25;
@@ -100,7 +96,6 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
         IsOpen = false;
     }
 
-    /// <summary>Which history source an activity row came from.</summary>
     private enum ActivityKind
     {
         Sent,
@@ -109,7 +104,6 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
         Uploaded
     }
 
-    /// <summary>One normalized row across the four history sources.</summary>
     private sealed record ActivityRow(
         ActivityKind Kind,
         string Id,
@@ -139,7 +133,7 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.EndScrollArea();
     }
 
-    /// <summary>Badge style per activity kind · icon is also the row's fallback glyph.</summary>
+    /// <summary>Badge style per activity kind - icon is also the row's fallback glyph.</summary>
     private static (string Label, FontAwesomeIcon Icon, Vector4 Color) KindStyle(ActivityKind kind) => kind switch
     {
         ActivityKind.Sent => ("SENT", FontAwesomeIcon.ShareAlt, SpheneUI.Palette.EtherealPurple),
@@ -161,10 +155,8 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// One rich history entry: thumbnail slot (local mod artwork when the mod
-    /// still exists in Penumbra, page icon otherwise), title + meta line,
-    /// optional right-click context menu and trailing widgets (date, actions)
-    /// drawn by the caller at the right edge.
+    /// One rich history entry: thumbnail slot (local mod artwork when the mod still exists in Penumbra, page icon otherwise),
+    /// title + meta line, optional context menu and trailing widgets drawn by the caller.
     /// </summary>
     private void DrawHistoryEntryRow(string id, string title, string meta,
         FontAwesomeIcon icon, float trailingReserve, string? localFolderName = null,
@@ -177,8 +169,6 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
         {
             thumb = SpheneUI.Media.Texture($"modthumb:{localFolderName}", () => ReadModImage(imgPath));
         }
-        // No local artwork → the other party's avatar is more informative
-        // than a bare page icon.
         thumb ??= fallbackUser == null ? null : AvatarFor(fallbackUser);
         var row = ModListRows.Draw(id, title, meta, thumb, icon,
             selected: false, accent ?? SpheneUI.Palette.EtherealPurple, trailingReserve: trailingReserve);
@@ -196,9 +186,8 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The user's Sphene profile picture as a cached texture · null while the
-    /// profile or texture is still loading. The media cache swaps
-    /// content-aware when the profile bytes change.
+    /// The user's Sphene profile picture as a cached texture - null while loading;
+    /// the media cache swaps content-aware when the profile bytes change.
     /// </summary>
     private IDalamudTextureWrap? AvatarFor(UserData userData)
     {
@@ -231,9 +220,8 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Maps a history entry's display name to a local Penumbra mod folder.
-    /// The map refreshes at most every 10 seconds · the IPC list call never
-    /// runs per frame.
+    /// Maps a history entry's display name to a local Penumbra mod folder - refreshes at most every 10 seconds,
+    /// the IPC list call never runs per frame.
     /// </summary>
     private string? ResolveLocalFolderForName(string? displayName)
     {
@@ -263,9 +251,8 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The unified activity feed · merges all four history sources into one
-    /// chronological list. Layout: intro line, toolbar, scroll-faded feed in a
-    /// fixed clip region, pinned pagination bar · same skeleton as the send page.
+    /// The unified activity feed - merges all four history sources into one chronological list. Layout: intro line, toolbar,
+    /// scroll-faded feed in a fixed clip region, pinned pagination bar.
     /// </summary>
     private void DrawActivity(bool isEmbedded)
     {
@@ -273,8 +260,6 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
 
         if (isEmbedded)
         {
-            // The page title lives in the hub breadcrumb · the uniform page
-            // intro is a single muted line.
             SpheneUI.Text.PageIntro(
                 "Everything you sent, received, uploaded and downloaded · newest first. Right-click a row for actions.");
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
@@ -285,8 +270,6 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
             return;
         }
 
-        // All four sources fetch lazily and independently · the feed shows
-        // whatever has resolved already.
         _modUploadHistoryTask ??= GetModUploadHistory(CancellationToken.None);
         _modDownloadHistoryTask ??= GetModDownloadHistory(CancellationToken.None);
         _modShareHistoryTask ??= GetModShareHistory(CancellationToken.None);
@@ -296,8 +279,7 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
         var stillLoading = IsAnyHistoryLoading();
         var style = ImGui.GetStyle();
         var navAvail = ImGui.GetContentRegionAvail().Y - ImGui.GetScrollY();
-        // The tail reserve below the region is self-measured · the estimate
-        // only seeds the first frame (see _activityTailReserve update below).
+        // The tail reserve below the region is self-measured - the estimate only seeds the first frame.
         var tailReserve = _activityTailReserve > 0f
             ? _activityTailReserve
             : ImGui.GetFrameHeightWithSpacing() + style.ItemSpacing.Y * 6f
@@ -305,8 +287,7 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
         var regionH = MathF.Max(ImGui.GetTextLineHeightWithSpacing() * 2f,
             navAvail - tailReserve);
 
-        // Fixed clip region: the feed scrolls internally, the page itself can
-        // never take residual scroll.
+        // Fixed clip region: the feed scrolls internally, the page itself can never take residual scroll.
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         var regionBegun = ImGui.BeginChild("ActivityRegion", new Vector2(0f, regionH), false,
             ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
@@ -325,8 +306,8 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
                     FontAwesomeIcon.ExclamationCircle, ImGuiColors.DalamudRed);
             }
 
-            // The feed is the region's last element · its child height stops one
-            // ItemSpacing above the clip edge so no residual scrollMax survives.
+            // The feed is the region's last element -
+            // its child height stops one ItemSpacing above the clip edge so no residual scrollMax survives.
             var feedH = MathF.Max(80f * scale,
                 ImGui.GetContentRegionAvail().Y - style.ItemSpacing.Y - scale);
             if (SpheneUI.Layout.BeginScrollArea("ActivityFeed", new Vector2(0f, feedH)))
@@ -367,7 +348,7 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
             tailReserve + (targetTail - leftover), 0f, MathF.Max(0f, navAvail));
     }
 
-    /// <summary>Search field, kind chips and the refresh icon · one toolbar row.</summary>
+    /// <summary>Search field, kind chips and the refresh icon - one toolbar row.</summary>
     private void DrawActivityToolbar(float scale)
     {
         ImGui.SetNextItemWidth(200f * scale);
@@ -397,7 +378,7 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
     }
 
-    /// <summary>Pinned pagination bar under the feed · counts left, arrows and page size right.</summary>
+    /// <summary>Pinned pagination bar under the feed - counts left, arrows and page size right.</summary>
     private void DrawActivityPagination(int totalItems)
     {
         var scale = SpheneUI.Scale;
@@ -443,7 +424,6 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
         _modReceivedHistoryTask = GetModReceivedHistory(CancellationToken.None);
     }
 
-    /// <summary>Names of the history sources whose fetch task failed.</summary>
     private List<string> FailedHistorySources()
     {
         var failed = new List<string>(4);
@@ -576,9 +556,8 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// One activity row: kind-coloured accent + icon, local artwork or the
-    /// other party's avatar, kind badge + date + re-download in the trailing
-    /// zone, per-kind context menu.
+    /// One activity row: kind-coloured accent + icon, local artwork or the other party's avatar,
+    /// kind badge + date + re-download trailing, per-kind context menu.
     /// </summary>
     private void DrawActivityRow(ActivityRow row)
     {
@@ -634,7 +613,7 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
             });
     }
 
-    /// <summary>Per-kind row actions · reshare targets the recorded recipient, "Send to..." opens the send flow.</summary>
+    /// <summary>Per-kind row actions - reshare targets the recorded recipient, "Send to..." opens the send flow.</summary>
     private void DrawActivityContextMenu(ActivityRow row, string? otherName)
     {
         if (row.Entry is ModShareHistoryEntryDto share &&

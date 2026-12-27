@@ -90,8 +90,7 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<UserProfileExtrasDto>(nameof(UserGetProfileExtras), normalized).ConfigureAwait(false);
     }
 
-    /// <summary>Public-profile surfaces - the slim Community Hub contract,
-    /// kept deliberately separate from the pair-facing profile reads.</summary>
+    /// <summary>Public-profile surfaces - the slim Community Hub contract, kept deliberately separate from the pair-facing profile reads.</summary>
     public async Task<List<PublicProfileSummaryDto>> UserSearchPublicProfiles(PublicProfileSearchDto dto)
     {
         if (!IsConnected) return [];
@@ -172,8 +171,7 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<bool>(nameof(UserDeleteProfileBlogPost), dto).ConfigureAwait(false);
     }
 
-    /// <summary>Fire-and-forget "seen" marker for a Chronicle the caller just
-    /// opened - the server dedups per (post, viewer) and skips self-reads.</summary>
+    /// <summary>Fire-and-forget "seen" marker for a Chronicle the caller just opened - the server dedups per (post, viewer) and skips self-reads.</summary>
     public async Task UserMarkBlogPostViewed(long postId)
     {
         if (!IsConnected) return;
@@ -181,7 +179,7 @@ public partial class ApiController
             .ConfigureAwait(false);
     }
 
-    // Track last push data time per session to debounce rapid successive pushes (e.g., after zoning)
+    // Track last push data time per session to debounce rapid successive pushes (e.g. after zoning).
     private DateTime _lastPushDataTime = DateTime.MinValue;
     private const int PushDataDebounceMs = 500; // Minimum 500ms between data pushes to prevent duplicates
 
@@ -293,9 +291,10 @@ public partial class ApiController
             .ConfigureAwait(false);
     }
 
-    /// <summary>Acknowledges delivery of the conversation's incoming rows -
-    /// the sender's client turns "sent" into "delivered" (peer may still be
-    /// offline-in-chat; read is a separate, later receipt).</summary>
+    /// <summary>
+    /// Acknowledges delivery of the conversation's incoming rows -
+    /// the sender's client turns "sent" into "delivered" (read is a separate, later receipt).
+    /// </summary>
     public async Task UserMarkChatDelivered(UserDto other)
     {
         if (!IsConnected) return;
@@ -303,9 +302,10 @@ public partial class ApiController
             .ConfigureAwait(false);
     }
 
-    /// <summary>Unread counts per conversation for connect-time discovery -
-    /// empty when disconnected or when the server does not know the method
-    /// yet (older deployment).</summary>
+    /// <summary>
+    /// Unread counts per conversation for connect-time discovery -
+    /// empty when disconnected or when the server does not know the method yet.
+    /// </summary>
     public async Task<List<ChatUnreadDto>> UserGetChatUnread()
     {
         if (!IsConnected) return [];
@@ -336,9 +336,10 @@ public partial class ApiController
             nameof(UserGetChatDeviceKeys), uids).ConfigureAwait(false);
     }
 
-    /// <summary>Sends an end-to-end sealed message - the server only ever
-    /// stores/forwards the opaque cipher copies. <paramref name="sentAtUtc"/>
-    /// must be the exact timestamp sealed into the envelopes' metadata.</summary>
+    /// <summary>
+    /// Sends an end-to-end sealed message - the server only ever stores/forwards the opaque cipher copies;
+    /// sentAtUtc must be the exact timestamp sealed into the envelopes' metadata.
+    /// </summary>
     public async Task UserSendSealedChatMessage(UserDto recipient, Guid messageId,
         List<ChatCipherCopyDto> copies, DateTime sentAtUtc)
     {
@@ -347,8 +348,7 @@ public partial class ApiController
             messageId, copies, sentAtUtc).ConfigureAwait(false);
     }
 
-    /// <summary>Atomically replaces a plaintext history row with sealed copies;
-    /// idempotent - returns false when the row cannot be claimed.</summary>
+    /// <summary>Atomically replaces a plaintext history row with sealed copies - idempotent, returns false when the row cannot be claimed.</summary>
     public async Task<bool> UserMigrateChatMessage(Guid messageId,
         List<ChatCipherCopyDto> copies)
     {
@@ -357,10 +357,11 @@ public partial class ApiController
             nameof(UserMigrateChatMessage), messageId, copies).ConfigureAwait(false);
     }
 
-    /// <summary>Compare-and-swap write of the encrypted chat key backup:
-    /// applies only while <paramref name="expectedRevision"/> still matches
-    /// the stored revision. The result carries the new revision, or the
-    /// conflicting server state for a merge retry.</summary>
+    /// <summary>
+    /// Compare-and-swap write of the encrypted chat key backup:
+    /// applies only while expectedRevision still matches the stored revision;
+    /// the result carries the new revision or the conflicting server state for a merge retry.
+    /// </summary>
     public async Task<ChatKeyBackupResult> UserPutChatKeyBackup(byte[] blob,
         long expectedRevision)
     {
@@ -370,8 +371,7 @@ public partial class ApiController
             .ConfigureAwait(false);
     }
 
-    /// <summary>The own encrypted chat key backup plus server revision; null
-    /// when none exists.</summary>
+    /// <summary>The own encrypted chat key backup plus server revision; null when none exists.</summary>
     public async Task<ChatKeyBackupDto?> UserGetChatKeyBackup()
     {
         if (!IsConnected) return null;
@@ -492,9 +492,7 @@ public partial class ApiController
         }
     }
 
-    /// <summary>
-    /// Continues the deferred connect flow after the user completed mandatory identity setup.
-    /// </summary>
+    /// <summary>Continues the deferred connect flow after the user completed mandatory identity setup.</summary>
     public async Task CompleteIdentitySetupAsync()
     {
         if (_connectionDto == null || !IsConnected) return;
@@ -577,7 +575,6 @@ public partial class ApiController
         }
     }
 
-    // UserUpdateAckOther method removed - AckOther is controlled by other player's AckYou
 
     public Task UserSendCharacterDataAcknowledgment(CharacterDataAcknowledgmentDto acknowledgmentDto)
     {

@@ -52,15 +52,11 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     private SyncshellCommunityDto? _community;
     private readonly Services.CommunityPageReload _communityReload = new();
 
-    // Event Planner - same wiring the community popout uses: shared composers,
-    // travel hooks and a per-window page state so planner filters/selection
-    // stay independent of the hub's community surface.
     private readonly CommunityComposers _composers;
     private readonly LifestreamTravelService _lifestreamTravel;
     private readonly Interop.Ipc.IpcManager _ipcManager;
     private readonly SyncshellCommunityView.CommunityPageState _plannerPage = new();
 
-    // Membership applications & join policy
     private List<MembershipApplicationDto>? _applications;
     private Task<List<MembershipApplicationDto>>? _applicationsTask;
     private bool _applicationsLoaded;
@@ -70,7 +66,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     private Task<SyncshellJoinPolicy>? _joinPolicyTask;
     private Task<bool>? _joinPolicySetTask;
 
-    // Publishing policy & review queue
     private SyncshellPublishingPolicyDto? _publishPolicy;
     private Task<SyncshellPublishingPolicyDto>? _publishPolicyTask;
     private Task<bool>? _publishPolicySetTask;
@@ -86,7 +81,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     private bool _reviewDecisionFailed;
     private string _reviewNote = string.Empty;
 
-    // Area binding related fields
     
     private bool _areaBindingEnabled = false;
     private bool _autoBroadcastEnabled = true;
@@ -101,36 +95,29 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     private int _rulesVersion = 1;
     private bool _requireRulesAcceptance = false;
     private readonly List<string> _rulesList = new();
-    // Sticky dirty flag for the area-binding settings cards · a per-frame
-    // local only lives as long as the click frame, which made the old Apply
-    // button unreachable the very next frame.
+    // Sticky dirty flag for the area-binding cards - a per-frame local made the Apply button unreachable the very next frame.
     private bool _areaSettingsDirty;
     
-    // Multi-location support
     private List<AreaBoundLocationDto> _boundAreas = new();
     
-    // Alias setting fields
     private string _newAlias = string.Empty;
     private bool _aliasChangeSuccess = true;
 
     private bool _invitePanelOpen;
     private string _rosterFilter = string.Empty;
 
-    // User list pagination fields
     private int _userListCurrentPage = 0;
     private const int _userListItemsPerPage = 20;
     
     private readonly HousingOwnershipService _housingOwnershipService;
     
-    // UI-only state for property preferences - immediate UI updates
     
-    // Active sidebar page
     private AdminPage _activeAdminPage = AdminPage.Settings;
     private bool _embedded;
     private bool _areaBindingTabWasOpen = false;
     private readonly Dictionary<string, (bool AllowOutdoor, bool AllowIndoor)> _uiPropertyStates = new(StringComparer.Ordinal);
     
-    // Track properties that have been deleted in the UI (to hide them until server confirms)
+    // Tracks properties deleted in the UI until the server confirms.
     private readonly HashSet<string> _deletedPropertyKeys = new(StringComparer.Ordinal);
     
     public SyncshellAdminUI(ILogger<SyncshellAdminUI> logger, SpheneMediator mediator, ApiController apiController,
@@ -160,7 +147,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             MaximumSize = new(1024, 2000),
         };
         
-        // Load current area binding if exists
         _ = LoadCurrentAreaBinding();
 
         Mediator.Subscribe<CommunityChangedMessage>(this, msg =>
@@ -172,8 +158,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             }
             _plannerPage.Comments.InvalidateForChange(msg.Community);
             _staffPageState.Comments.InvalidateForChange(msg.Community);
-            // reactions patch inside their threads - a full community
-            // refetch per like is pure reload cost with zero payoff
+            // Reactions patch inside their threads - a full refetch per like is pure reload cost.
             if (!msg.Community.ReactionsOnly)
             {
                 _ = RefreshCommunityAsync();
@@ -188,7 +173,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             }
             catch
             {
-                // Ignore errors here; UI will still show local properties
+                // Ignore errors - the UI still shows local properties.
             }
             InitializeUiStateFromServer();
         });
@@ -208,10 +193,8 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             {
                 _areaBindingEnabled = true;
                 
-                // Load bound areas
                 _boundAreas = currentBinding.BoundAreas.ToList();
                 
-                // Load global settings
                 var areaBoundSettings = currentBinding.Settings;
                 _autoBroadcastEnabled = areaBoundSettings.AutoBroadcastEnabled;
                 _requireOwnerPresence = areaBoundSettings.RequireOwnerPresence;
@@ -220,12 +203,10 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
                 _notifyOnUserLeave = areaBoundSettings.NotifyOnUserLeave;
                 _customJoinMessage = areaBoundSettings.CustomJoinMessage ?? string.Empty;
                 
-                // Load rules settings
                 _joinRules = areaBoundSettings.JoinRules ?? string.Empty;
                 _rulesVersion = areaBoundSettings.RulesVersion;
                 _requireRulesAcceptance = areaBoundSettings.RequireRulesAcceptance;
                 
-                // Parse existing rules into list
                 ParseRulesIntoList();
 
                 var before = new HashSet<string>(_boundAreas.Select(GetBoundAreaKey), StringComparer.Ordinal);
@@ -250,7 +231,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
                 _areaBindingEnabled = false;
                 _boundAreas.Clear();
                 
-                // Reset UI variables to defaults
                 _autoBroadcastEnabled = true;
                 _requireOwnerPresence = false;
                 _maxAutoJoinUsers = 50;
@@ -280,7 +260,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
 
         if (!_isModerator && !_isOwner) return;
 
-        // Find group by GID instead of GroupData object to handle alias renames
         var updatedGroupFullInfo = _pairManager.Groups.Values.FirstOrDefault(g => 
             string.Equals(g.Group.GID, GroupFullInfo.Group.GID, StringComparison.Ordinal));
         
@@ -319,9 +298,8 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Renders a single admin page without the internal rail · used when the
-    /// hub sidebar drives navigation so the shell's sections live in the
-    /// window rail instead of a second nested sidebar.
+    /// Renders a single admin page without the internal rail -
+    /// used when the hub sidebar drives navigation so sections live in the window rail.
     /// </summary>
     internal void DrawEmbeddedPage(AdminPage page)
     {
@@ -377,8 +355,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         var accentShell = SpheneUI.Palette.EtherealPurple;
         var accentArea = new Vector4(0.93f, 0.68f, 0.38f, 1f);
 
-        // Warm the community aggregate so the staff-nav gate resolves for
-        // non-owner role managers as soon as data lands.
+        // Warm the community aggregate so the staff-nav gate resolves for non-owner role managers as soon as data lands.
         EnsureCommunityLoaded();
         var canRoles = CanManageStaffRoles();
         if (_activeAdminPage == AdminPage.Staff && !canRoles && _community != null)
@@ -386,8 +363,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             _activeAdminPage = AdminPage.Settings;
         }
 
-        // Mirrors the hub rail's page order minus Community - the hub keeps
-        // that one surface exclusive to its own rail.
         var navItems = (_isOwner
             ? new (FontAwesomeIcon, string)[]
             {
@@ -409,15 +384,11 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             navItems = navItems.Where(i =>
                 !string.Equals(i.Item2, "Roles & Staff", StringComparison.Ordinal)).ToArray();
         }
-        // Inside the hub the rail stays narrow with icon-only buttons, while
-        // the standalone window shows the full segmented items with labels.
         var railWidth = _embedded
             ? SpheneUI.Layout.NavRailWidth(navItems)
             : SpheneUI.Layout.NavRailSegmentedWidth(navItems);
         SpheneUI.Layout.BeginNavRail("syncshell-admin", railWidth, _embedded,
             backdropPattern: !_embedded);
-        // Same top offset as the hub rail so both sidebars' first buttons
-        // start at the same height when embedded.
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 
         void AdminNavItem(string label, FontAwesomeIcon icon, AdminPage page, Vector4 accent)
@@ -433,8 +404,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         }
 
         AdminNavItem("Members", FontAwesomeIcon.Users, AdminPage.Members, accentMembers);
-        // Event Planner sits between the member roster and the management
-        // block - same position and community accent as in the hub rail.
         AdminNavItem("Event Planner", FontAwesomeIcon.CalendarAlt, AdminPage.EventPlanner, accentHome);
         SpheneUI.Layout.NavRailDivider(accentShell, accentHome);
         if (canRoles || _community == null)
@@ -479,10 +448,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         SpheneUI.Layout.EndNavContent();
     }
 
-    /// <summary>
-    /// Settings as SectionCards on a two-column board, then a danger-tinted
-    /// surface for the destructive action.
-    /// </summary>
+    /// <summary>Settings as SectionCards on a two-column board, then a danger-tinted surface for the destructive action.</summary>
     private void DrawSettingsPage()
     {
         var perm = GroupFullInfo.GroupPermissions;
@@ -496,9 +462,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
                 ImGuiTableFlags.SizingStretchSame);
             if (board.Success)
             {
-                // Two balanced, logically grouped columns: everything about
-                // who gets in and how on the left, what the shell is and may
-                // publish on the right.
+                // Two balanced columns: who gets in and how on the left, what the shell publishes on the right.
                 SpheneUI.Tables.NextColumn();
                 DrawAccessConsole(perm, PushPerms, accent);
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
@@ -532,8 +496,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
 
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Section);
 
-        // Danger strip · the tinted surface variant keeps it visibly apart
-        // from the neutral console cards without bespoke chrome.
         SpheneUI.Layout.Surface(() =>
         {
             ImGui.AlignTextToFramePadding();
@@ -572,14 +534,12 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// How new members may join - maps 1:1 to the server's
-    /// <see cref="SyncshellJoinPolicy"/>. Moderator-or-owner gated
-    /// server-side; the legacy "Open to new souls" lock still overrides to
-    /// Closed regardless of the policy picked here.
+    /// How new members may join - maps 1:1 to SyncshellJoinPolicy; moderator/owner gated server-side;
+    /// the legacy "Open to new souls" lock still overrides to Closed.
     /// </summary>
     private void DrawJoinPolicyConsole(Vector4 accent)
     {
-        // lazy-load the current policy once per visit
+        // Lazy-load the current policy once per visit.
         if (_joinPolicy == null && _joinPolicyTask == null)
         {
             _joinPolicyTask = _apiController.GroupGetJoinPolicy(new GroupDto(GroupFullInfo.Group));
@@ -639,11 +599,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         }, "Join Policy", accent, icon: FontAwesomeIcon.SignInAlt);
     }
 
-    /// <summary>
-    /// Per-content-kind publish modes - <see cref="SyncshellPublishMode"/>.
-    /// Moderator-or-owner gated server-side; DirectPublishBits stay
-    /// owner-managed until the staff-matrix UI lands in Phase 5.
-    /// </summary>
+    /// <summary>Per-content-kind publish modes - SyncshellPublishMode; moderator/owner gated server-side; DirectPublishBits stay owner-managed.</summary>
     private void DrawPublishingPolicyConsole(Vector4 accent)
     {
         if (_publishPolicy == null && _publishPolicyTask == null)
@@ -869,12 +825,8 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         }, "Security", accent, icon: FontAwesomeIcon.ShieldAlt);
     }
 
-    /// <summary>Invite generation as a card · lives on the Members page since
-    /// it is member-facing tooling, not its own destination.</summary>
-    /// <summary>
-    /// Collapsible invite band under the command strip · a bordered strip, not
-    /// a card, so the roster stays the page's dominant element.
-    /// </summary>
+    /// <summary>Invite generation as a card on the Members page - member-facing tooling, not its own destination.</summary>
+    /// <summary>Collapsible invite band under the command strip - a bordered strip so the roster stays dominant.</summary>
     private void DrawInviteStrip()
     {
         var scale = SpheneUI.Scale;
@@ -1022,10 +974,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Lazy-fetches the community aggregate once so role pills, staff rights
-    /// and the staff admin page can resolve roles/assignments.
-    /// </summary>
+    /// <summary>Lazy-fetches the community aggregate once so role pills, staff rights and the staff page resolve roles/assignments.</summary>
     private void EnsureCommunityLoaded()
     {
         if (_community == null) _ = LoadCommunity(refresh: false);
@@ -1047,10 +996,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Owner, or a member whose assigned staff role carries the Roles right -
-    /// mirrors the server's <c>CanManageStaffRoles</c> gate.
-    /// </summary>
+    /// <summary>Owner, or a member whose staff role carries the Roles right - mirrors the server's CanManageStaffRoles gate.</summary>
     private bool CanManageStaffRoles()
     {
         if (_isOwner)
@@ -1061,8 +1007,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             & SyncshellStaffPermission.ManageRoles) != SyncshellStaffPermission.None;
     }
 
-    /// <summary>Owner/moderator bypass plus the staff-role bit - same gate
-    /// the community popout applies for individual permissions.</summary>
+    /// <summary>Owner/moderator bypass plus the staff-role bit - same gate the community popout applies.</summary>
     private bool Perm(SyncshellStaffPermission flag)
     {
         if (_isOwner || _isModerator)
@@ -1073,12 +1018,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             & flag) != SyncshellStaffPermission.None;
     }
 
-    /// <summary>
-    /// The Event Planner page - identical to the hub's planner tab, hosted
-    /// inside this window so the management rail mirrors the hub's page set
-    /// (Community stays hub-only). Page state is per-window, so planner
-    /// filters and the open composer never leak into the hub surface.
-    /// </summary>
+    /// <summary>The Event Planner page - identical to the hub's planner tab with per-window state so filters never leak into the hub surface.</summary>
     private void DrawEventPlannerPage()
     {
         EnsureCommunityLoaded();
@@ -1095,8 +1035,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             _community.Events ?? [], accent);
     }
 
-    /// <summary>The event-scoped manage contract for this window's planner -
-    /// ops, permissions and hooks map onto the local community cache.</summary>
+    /// <summary>The event-scoped manage contract for this window's planner - ops, permissions and hooks map onto the local cache.</summary>
     private SyncshellCommunityView.SyncshellCommunityEdit BuildPlannerEdit()
     {
         var group = GroupFullInfo.Group;
@@ -1121,8 +1060,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         return edit;
     }
 
-    /// <summary>Admin-surface name resolution: pair preferred name, the
-    /// server-provided identity rows, then the profile cache. Never a uid.</summary>
+    /// <summary>Name resolution: pair preferred name, then server identity rows, then the profile cache. Never a uid.</summary>
     private string? AdminNameFor(string uid)
     {
         var name = SyncshellCommunityView.HumanName(_pairManager.GetPairByUID(uid)?.UserData);
@@ -1137,10 +1075,8 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Planner deep-links inside this window: "Edit" opens the composer on
-    /// this page, "View" hands off to the hub's community surface (the only
-    /// surface that renders the published event), "Preview" reuses the
-    /// standalone inert preview window.
+    /// Planner deep-links: "Edit" opens the composer here, "View" hands off to the hub's community surface,
+    /// "Preview" uses the standalone window.
     /// </summary>
     private void WirePlannerHooks(SyncshellCommunityView.SyncshellCommunityEdit edit,
         GroupData group)
@@ -1194,8 +1130,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             CommunitySection: SyncshellCommunitySection.Events, CommunityItemId: ev.Id));
     }
 
-    /// <summary>Keeps queue data warm so the member-page tabs can badge
-    /// pending counts before their tab has been opened once.</summary>
+    /// <summary>Keeps queue data warm so member-page tabs can badge pending counts before their tab opens.</summary>
     private void PollMemberQueues()
     {
         if (!_applicationsLoaded && _applicationsTask == null)
@@ -1260,10 +1195,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     private readonly SyncshellCommunityView.CommunityPageState _staffPageState = new();
     private SyncshellCommunityView.CommunityManageOps? _staffOps;
 
-    /// <summary>
-    /// Roles & rights admin page · the Discord-style role editor plus the
-    /// member → job assignment rows, split across two tabs.
-    /// </summary>
+    /// <summary>Roles & rights admin page - role editor plus member-job assignment rows across two tabs.</summary>
     private void DrawStaffPage()
     {
         var accent = SpheneUI.Palette.EtherealPurple;
@@ -1304,10 +1236,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Staff ops bound to this group's API surface · mirrors the composer
-    /// bundle's role actions with a community refetch after each mutation.
-    /// </summary>
+    /// <summary>Staff ops bound to this group's API surface - role actions with a community refetch after each mutation.</summary>
     private SyncshellCommunityView.CommunityManageOps BuildStaffOps()
     {
         var group = GroupFullInfo.Group;
@@ -1391,10 +1320,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         };
     }
 
-    /// <summary>
-    /// The staff members tab's member list · everyone except the owner, mods
-    /// first, sorted like the community page's assignment rows.
-    /// </summary>
+    /// <summary>The staff members tab's member list - everyone except the owner, mods first.</summary>
     private IReadOnlyList<SyncshellCommunityView.CommunityStaffMember> StaffMembers()
         => GroupFullInfo.GroupPairUserInfos
             .Where(kv => !string.Equals(kv.Key, GroupFullInfo.OwnerUID, StringComparison.Ordinal))
@@ -1410,8 +1336,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         _pairManager.GroupPairs.TryGetValue(GroupFullInfo, out var pairs);
         var memberList = pairs?.ToList() ?? [];
 
-        // Staff roles ride the community aggregate - pull it lazily once so
-        // the roster can badge members with their assigned role.
+        // Pull the community aggregate lazily once so the roster can badge assigned roles.
         EnsureCommunityLoaded();
 
         var onlineCount = 0;
@@ -1420,9 +1345,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             if (p.IsOnline) onlineCount++;
         }
 
-        // The owner is part of the roster even when they carry no pair
-        // entry (the local user never pairs with themselves) - they get a
-        // synthesized first row instead of vanishing from their own shell.
+        // The owner never pairs with themselves - they get a synthesized first row instead of vanishing.
         var ownerInList = memberList.Any(p =>
             string.Equals(p.UserData.UID, GroupFullInfo.OwnerUID, StringComparison.Ordinal));
         var rosterTotal = memberList.Count + (ownerInList ? 0 : 1);
@@ -1478,10 +1401,8 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             var targetInfo = info;
             var isMod = info.IsModerator();
             var canModerate = (_isOwner || !isMod) && !isSelf && !isOwner;
-            // Staff roles only exist on top of staff membership - the assign
-            // action stays hidden until the member is promoted (or the owner,
-            // who is staff implicitly). Legacy role holders keep the button so
-            // their stale assignment can still be cleared.
+            // Staff roles only exist on top of staff membership -
+            // assign stays hidden until promoted (or owner). Legacy holders keep the button so stale assignments can clear.
             var canAssignRole = CanManageStaffRoles()
                 && (isMod || isOwner || memberRoles.Count > 0);
             var actionIcons = new List<FontAwesomeIcon>(5);
@@ -1504,8 +1425,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             var mAvatar = mProfile.ImageData.Value.Length > 0
                 ? SpheneUI.Media.Texture($"roster:{GroupFullInfo.Group.GID}:{uid}", mProfile.ImageData.Value)
                 : null;
-            // Staff identity rides the avatar pip; every held job gets its
-            // own icon chip in the row - names ride the tooltips.
             SyncshellRoster.RoleBadge? staffBadge = isOwner
                 ? new(StaffRoleIcons.Owner, SpheneUI.Palette.SpheneGold, "Owner")
                 : isMod || memberRoles.Count > 0
@@ -1528,7 +1447,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
                 null, badges, actionSlots: 5, staffBadge);
         }
 
-        // ── Roster: hover-revealed action rows, filter-aware, paged ──
         var filter = _rosterFilter.Trim();
         var filtered = memberList
             .Where(p => filter.Length == 0
@@ -1552,7 +1470,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         var pageItems = filtered.Skip(_userListCurrentPage * _userListItemsPerPage)
             .Take(_userListItemsPerPage).ToList();
 
-        // Owner leads the roster - drawn first on page one, honor the filter.
         if (!ownerInList && _userListCurrentPage == 0
             && (filter.Length == 0 || GroupFullInfo.Owner.AliasOrUID.Contains(
                 filter, StringComparison.OrdinalIgnoreCase)))
@@ -1565,7 +1482,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             DrawRosterRow(p);
         }
 
-        // Pager sits directly under the list · muted, unobtrusive.
         if (totalPages > 1)
         {
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
@@ -1607,8 +1523,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
                 var demoting = userInfo.IsModerator();
                 userInfo.SetModerator(!demoting);
                 _ = _apiController.GroupSetUserInfo(new GroupPairUserInfoDto(GroupFullInfo.Group, userData, userInfo));
-                // Staff membership is the base - removing it clears any role
-                // assigned on top so no orphaned assignment survives the demote.
+                // Removing staff membership clears any role assigned on top - no orphaned assignment.
                 if (demoting)
                 {
                     AssignStaffRoles(uid, []);
@@ -1677,8 +1592,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         var roles = _community.StaffRoles;
         var assignments = _community.StaffAssignments ?? [];
 
-        // Same pending-override contract as the staff members panel - toggles
-        // computed off a stale snapshot would silently drop earlier picks.
+        // Same pending-override contract as the staff members panel - toggles off a stale snapshot would drop earlier picks.
         if (!ReferenceEquals(_staffPageState.StaffAssignmentSource, _community.StaffAssignments))
         {
             _staffPageState.PendingStaffRoles.Clear();
@@ -1753,7 +1667,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     }
     private void DrawApplicationsPanel(Vector4 accent)
     {
-        // lazy-load once per shell visit; decisions and the refresh button reload it
+        // Lazy-load once per shell visit. Decisions and refresh reload it.
         if (!_applicationsLoaded && _applicationsTask == null)
         {
             _applicationsTask = _apiController.GroupGetMembershipApplications(new GroupDto(GroupFullInfo.Group));
@@ -1805,9 +1719,8 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Pending community-content submissions (news + gallery) with
-    /// approve/reject and optional review notes - visible to owner and
-    /// moderators; the server enforces the narrower staff bits itself.
+    /// Pending community-content submissions (news + gallery) with approve/reject and review notes -
+    /// visible to owner and moderators, narrower bits enforced server-side.
     /// </summary>
     private void DrawReviewQueuePanel(Vector4 accent)
     {
@@ -1910,9 +1823,8 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Open content reports for this shell - comments/posts flagged by
-    /// members; resolvable by ModerateContent holders. Reporter identity is
-    /// shown to moderators only; blog reports never land here (platform queue).
+    /// Open content reports for this shell, resolvable by ModerateContent holders; reporter identity is moderator-only;
+    /// blog reports go to the platform queue.
     /// </summary>
     private void DrawReportsPanel(Vector4 accent)
     {
@@ -2213,9 +2125,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
 
     private void DrawAreaBindingPage()
     {
-        // Command row · one shared line like every other command strip: the
-        // bound-area readout sits left, Apply + Refresh dock right on the same
-        // row instead of floating on a line of their own above the status.
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var actionWidth = SpheneUI.Icons.TextButtonWidth(FontAwesomeIcon.Save, "Apply")
             + SpheneUI.Icons.TextButtonWidth(FontAwesomeIcon.Sync, "Refresh") + spacing;
@@ -2228,8 +2137,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         var statusText = boundCount > 0
             ? $"{boundCount} bound area(s) live"
             : "No bound areas · enable a property below and pick its trigger zones.";
-        // The docked cluster claims the row's tail · ellipsize into the rest
-        // so a narrow page never lets the status run under the buttons.
+        // Ellipsize into the space the docked cluster leaves so the status never runs under the buttons.
         var statusMaxW = MathF.Max(60f * SpheneUI.Scale,
             SpheneUI.Controls.BoundedAvailX()
             - SpheneUI.Metrics.TrailingIconReserve - actionWidth - spacing);
@@ -2240,8 +2148,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             SpheneUI.AttachTooltip(statusText);
         }
 
-        // Apply stays visible and reachable on this row instead of appearing
-        // below the scroll fold only while changes are fresh.
         SpheneUI.Controls.DockToRightEdge(actionWidth);
         if (SpheneUI.Controls.PrimaryButton("Apply", FontAwesomeIcon.Save,
                 enabled: _areaSettingsDirty))
@@ -2272,8 +2178,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
 
     private async Task UpdateAreaBindingSettings()
     {
-        // Server broadcasts echo our own writes back - without a lock the
-        // second call re-runs and spuriously fails right after the success.
         await _areaBindingSaveLock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -2372,7 +2276,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             if (string.IsNullOrWhiteSpace(trimmedLine))
                 continue;
                 
-            // Remove existing numbering if present (e.g., "1. Rule content" -> "Rule content")
             var match = System.Text.RegularExpressions.Regex.Match(trimmedLine, @"^\d+\.\s*(.*)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(2000));
             if (match.Success)
             {
@@ -2426,7 +2329,6 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         return $"{b.MatchingMode}|{loc.ServerId}|{loc.TerritoryId}|{loc.WardId}|{loc.HouseId}|{loc.RoomId}|{loc.MapId}|{loc.IsIndoor}";
     }
 
-    // diagnostics helpers removed
 
     private void NormalizeBoundAreaMapIdsInPlace()
     {
@@ -2542,14 +2444,11 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         _boundAreas = pruned;
     }
 
-    // diagnostics helpers removed
     
     private void InitializeUiStateFromServer()
     {
-        // Clear deleted property keys when refreshing from server (server is source of truth)
         _deletedPropertyKeys.Clear();
         
-        // Only initialize UI state for properties that don't already have UI overrides
         var serverProperties = _housingOwnershipService.GetVerifiedOwnedProperties();
         foreach (var property in serverProperties)
         {

@@ -38,8 +38,8 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
     private bool _statusIsError;
     private bool _isInstalling;
     private float? _progress;
-    // Measured height of the footer bar plus host trailing chrome · calibrated
-    // each frame so the clip region never leaves residual scrollMax behind.
+    // Measured height of the footer bar plus host trailing chrome -
+    // calibrated each frame so the clip region never leaves residual scrollMax.
     private float _receiveTailReserve = -1f;
     private string? _installedVersion;
     private FileTransferNotificationDto? _lastSelectedNotification;
@@ -51,13 +51,9 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
     private int _batchTotal;
     private int _batchCurrent;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool IsInstalled, string? Version)> _modStatusCache = new(StringComparer.Ordinal);
-    // Lazily resolved metadata for locally installed mods (thumbnails, author).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<ShrinkU.Services.PenumbraIpc.ModMetadata?>> _modMetaTasks
         = new(StringComparer.OrdinalIgnoreCase);
-    // Last decoded avatar bytes per user · a new array instance means the
-    // profile was (re)fetched and the cached texture must be evicted.
 
-    // History Tab State
 
 
     public PenumbraReceiveModUi(
@@ -456,7 +452,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
             }
         }
 
-        // Detect selection change to fetch installed version
         if (currentSelected != _lastSelectedNotification)
         {
             _lastSelectedNotification = currentSelected;
@@ -477,19 +472,17 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
 
         var accent = SpheneUI.Palette.NetworkActive;
         var style = ImGui.GetStyle();
-        // Fixed clip region sized to the host's remaining space minus the
-        // footer bar · same skeleton as the send page. The reserve is
-        // self-measured below: after one frame it equals the real tail height,
-        // so the host never keeps a scrollable residue.
+        // Fixed clip region sized to the host's remaining space minus the footer bar. The reserve is self-measured below so the
+        // host never keeps a scrollable residue.
         var navAvail = ImGui.GetContentRegionAvail().Y - ImGui.GetScrollY();
         var tailReserve = _receiveTailReserve > 0f ? _receiveTailReserve
             : ImGui.GetFrameHeightWithSpacing() + style.ItemSpacing.Y * 4f
                 + SpheneUI.Layout.ScrollAreaContentInset * scale;
         var regionH = MathF.Max(ImGui.GetTextLineHeightWithSpacing() * 2f,
             navAvail - tailReserve);
-        // The page is a fixed clip region, not a scroll area: the cards fill
-        // it exactly and their inner lists own the scrolling. NoScrollWithMouse
-        // keeps stray wheel deltas from jittering the host for a frame.
+        // The page is a fixed clip region, not a scroll area:
+        // the cards fill it and their inner lists own the scrolling. NoScrollWithMouse keeps stray wheel deltas from jittering
+        // the host.
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         var regionBegun = ImGui.BeginChild("ReceiveModsRegion", new Vector2(0f, regionH), false,
             ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
@@ -497,8 +490,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
         ImGui.PopStyleVar();
         if (regionBegun)
         {
-            // EndTable appends ItemSpacing · keep the bound that far inside
-            // the clip edge or the region retains a few px of scrollMax.
             var colBottom = ImGui.GetCursorScreenPos().Y + regionH - style.ItemSpacing.Y - scale;
 
             if (!isEmbedded)
@@ -508,7 +499,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
             SpheneUI.Text.MutedWrapped("Mods shared with you by paired users · install or discard them here.", ImGui.GetCursorPosX() + 320f * SpheneUI.Scale);
         });
             }
-            // Embedded: ModSharingUi draws the intro line above the receive-options card.
 
             DrawReceiveBody(pending, displayed, currentSelected, scale, accent, isEmbedded, colBottom);
         }
@@ -519,9 +509,8 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         DrawReceiveFooterBar(scale, accent, pending.Count);
 
-        // Self-calibrating reserve: the leftover under the last row must cover
-        // the host scroll area's trailing inset · anything less leaves a few
-        // px of scrollMax that shows as a scroll/snap jitter on wheel input.
+        // Self-calibrating reserve: the leftover under the last row must cover the host's trailing inset -
+        // anything less leaves px of scrollMax that shows as scroll/snap jitter.
         var leftover = ImGui.GetContentRegionAvail().Y - ImGui.GetScrollY();
         var targetTail = style.ItemSpacing.Y
             + SpheneUI.Layout.ScrollAreaContentInset * scale + 2f * scale;
@@ -529,13 +518,13 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
             tailReserve + (targetTail - leftover), 0f, MathF.Max(0f, navAvail));
     }
 
-    /// <summary>Inbox card on the left, package details on the right · both filling the bound.</summary>
+    /// <summary>Inbox card on the left, package details on the right - both filling the bound.</summary>
     private void DrawReceiveBody(List<FileTransferNotificationDto> pending,
         List<FileTransferNotificationDto> displayed, FileTransferNotificationDto? currentSelected,
         float scale, Vector4 accent, bool isEmbedded, float colBottom)
     {
-        // Unique table ID: "MainLayout" collides with stored column ratios
-        // in imgui.ini · a stale Resizable entry silently overrides the weights.
+        // Unique table ID: "MainLayout" collides with stored column ratios in imgui.ini -
+        // a stale Resizable entry silently overrides the weights.
         using var layoutTable = SpheneUI.Layout.BeginCardColumns("ReceiveModLayout" + (isEmbedded ? "Embedded" : "Standalone"),
             2, ImGuiTableFlags.Resizable | ImGuiTableFlags.SizingStretchProp);
         if (layoutTable.Success)
@@ -546,8 +535,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
             SpheneUI.Tables.Row();
             SpheneUI.Tables.SetColumn(0);
 
-            // LEFT COLUMN: Inbox card · filter, select-toolbar, scroll-faded
-            // list. Batch actions live in the page footer; no inner card footer.
             SpheneUI.Layout.SectionCard(() =>
             {
                 ImGui.SetNextItemWidth(-1);
@@ -637,8 +624,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
                             var thumb = meta?.ImagePath is { } imgPath
                                 ? SpheneUI.Media.Texture($"modthumb:{name}", () => ReadModImage(imgPath))
                                 : null;
-                            // Packages are usually not installed yet → fall back
-                            // to the sender's avatar instead of a bare icon.
                             thumb ??= notif.Sender == null ? null : AvatarFor(notif.Sender);
                             var title = string.IsNullOrWhiteSpace(modInfo?.Name) ? name : modInfo!.Name;
                             var metaText = ModListRows.Meta(
@@ -651,8 +636,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
                                 thumb, FontAwesomeIcon.BoxOpen, currentSelected == notif,
                                 accent, trailingReserve: trailW);
 
-                            // trailing: status icon + batch checkbox (drawn after the row →
-                            // the checkbox wins input inside its own rect)
                             ImGui.SetCursorScreenPos(row.TrailingPos);
                             using (SpheneUI.IconFont.Push())
                             {
@@ -755,7 +738,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
 
             SpheneUI.Tables.SetColumn(1);
 
-            // RIGHT COLUMN: Package details card
             SpheneUI.Layout.SectionCard(() =>
             {
                 DrawRightPanel(scale, isEmbedded, colBottom, accent);
@@ -768,8 +750,8 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
     private void DrawRightPanel(float scale, bool isEmbedded, float colBottom, Vector4 accent)
     {
         var style = ImGui.GetStyle();
-        // Per-package actions sit in this card's own footer · reserve their
-        // row plus separator so the details scroll fills the rest cleanly.
+        // Per-package actions sit in this card's own footer -
+        // reserve their row plus separator so the details scroll fills the rest cleanly.
         var cardFooterH = _selectedNotification != null
             ? ImGui.GetFrameHeight() + style.ItemSpacing.Y * 3f + scale
             : 0f;
@@ -792,7 +774,7 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
                 var modInfo = _selectedNotification.ModInfo?.FirstOrDefault();
                 var isInstalled = _shrinkuPenumbraIpc.ModExists(modFolderName);
 
-                // Local artwork is only known once the mod exists in Penumbra  · 
+                // Local artwork is only known once the mod exists in Penumbra -
                 // then the resolved meta.json Image renders as the package icon.
                 var localMeta = isInstalled ? MetaOf(modFolderName) : null;
                 var thumbWrap = localMeta?.ImagePath is { } imgPath
@@ -826,7 +808,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
                 }
 
                 SpheneUI.Layout.VerticalSpace();
-                // Sender chip: profile picture + resolved display name.
                 var senderAvatarSize = 22f * scale;
                 SpheneUI.Text.Muted("Sender");
                 ImGui.SameLine(90f * scale);
@@ -850,7 +831,7 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
                     SpheneUI.Text.MutedWrapped(modInfo.Description.Trim());
                 }
 
-                // Status badge · the same signal the inbox icons carry.
+                // Status badge - the same signal the inbox icons carry.
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
                 var receivedVer0 = modInfo?.Version;
                 if (!isInstalled)
@@ -904,9 +885,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
         }
         SpheneUI.Layout.EndScrollArea(SpheneUI.Layout.NavRailBandColor());
 
-        // Per-package actions · they act on the package under review, so they
-        // stay in this card; batch actions live in the page footer bar. No
-        // selection → no footer separator, the scroll area fills the card.
         if (_selectedNotification != null)
         {
             SpheneUI.Layout.Separator();
@@ -995,7 +973,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
             selectedCount = _selectedForBatch.Count;
         }
 
-        // Left zone: live install progress, the last status line, or an idle hint.
         if (_isInstalling)
         {
             if (_progress is { } p)
@@ -1019,7 +996,6 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
                 : "Check packages to batch-install, or pick one to review.");
         }
 
-        // Right zone: batch actions · primary last.
         var discardAllText = $"Discard all ({pendingCount})";
         var discardSelText = $"Discard ({selectedCount})";
         var installText = $"Install selected ({selectedCount})";
@@ -1070,9 +1046,8 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The user's Sphene profile picture as a cached texture · null while the
-    /// profile or texture is still loading. Evicts the cache entry when the
-    /// profile data instance changes (avatar updated/refetched).
+    /// The user's Sphene profile picture as a cached texture - null while loading;
+    /// evicts the cache entry when the profile data instance changes.
     /// </summary>
     private IDalamudTextureWrap? AvatarFor(UserData userData)
     {
@@ -1106,13 +1081,11 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
 
     private static int CompareVersions(string v1, string v2)
     {
-        // Try standard version parsing first (e.g. 1.0.0.0)
         if (Version.TryParse(v1, out var ver1) && Version.TryParse(v2, out var ver2))
         {
             return ver1.CompareTo(ver2);
         }
 
-        // Try to strip 'v' prefix if present
         var v1Clean = v1?.TrimStart('v', 'V');
         var v2Clean = v2?.TrimStart('v', 'V');
 

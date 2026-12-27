@@ -3,10 +3,8 @@ using System.Runtime.InteropServices;
 namespace Sphene.Services.EmoteSync;
 
 /// <summary>
-/// Point-in-time copy of a character's emote/pose state as maintained by the game itself
-/// (EmoteController + Character.Mode). Reading this struct-state is equally valid for the
-/// local player and for natively replicated remote characters, which makes it the shared
-/// ground truth for emote synchronization regardless of how the state was produced.
+/// Point-in-time copy of a character's emote/pose state as the game maintains it -
+/// valid for the local player and replicated remotes; the shared ground truth for emote sync.
 /// </summary>
 [StructLayout(LayoutKind.Auto)]
 public readonly record struct EmoteStateSnapshot(
@@ -16,8 +14,8 @@ public readonly record struct EmoteStateSnapshot(
     byte Mode,
     byte ModeParam)
 {
-    // Game mode ids (mirroring CharacterModes in ClientStructs) as plain constants, so this
-    // data type stays free of native dependencies and linkable into tooling assemblies.
+    // Game mode ids (mirroring CharacterModes in ClientStructs) as plain constants,
+    // so this type stays free of native dependencies and linkable into tooling assemblies.
     public const byte ModeNormal = 1;
     public const byte ModeEmoteLoop = 3;
     public const byte ModeInPositionLoop = 11;
@@ -30,9 +28,8 @@ public readonly record struct EmoteStateSnapshot(
         && Mode != ModeInPositionLoop;
 
     /// <summary>
-    /// Persistent states (pose loops, sit/doze modes, furniture positions) keep running until
-    /// cancelled and are therefore always safe to restore. One-shot emotes are time-bounded:
-    /// restoring them is only meaningful while the original playback would still be running.
+    /// Persistent states (pose loops, sit/doze, furniture) run until cancelled and are always safe to restore;
+    /// one-shots only matter during their original window.
     /// </summary>
     public bool IsPersistentState
     {

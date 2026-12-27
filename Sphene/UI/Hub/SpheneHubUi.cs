@@ -40,10 +40,8 @@ using System.Text;
 namespace Sphene.UI.Hub;
 
 /// <summary>
-/// Central "Sphene Hub" window: a nav-rail main UI that hosts the user's
-/// profile (always-visible avatar in the rail header), syncshell overview
-/// with an inline admin panel, the character data hub and mod sharing  · 
-/// one extensible entry point next to the CompactUI.
+/// Central "Sphene Hub" window: a nav-rail main UI hosting the user profile, syncshell overview,
+/// character data hub and mod sharing - one extensible entry point next to the CompactUI.
 /// </summary>
 internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 {
@@ -73,11 +71,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private bool _profileEditMode;
     private readonly SpheneUI.Profile.HeroEdit _heroEdit = new();
 
-    // Profile extras · Profile/Gallery/Blog sub-tabs on the own + friend pages.
     private int _profilePageTab;
     private int _friendPageTab;
-    /// <summary>Deep-link target tab for the friend page - consumed by the
-    /// uid-change reset so a feed/blog jump lands on the right sub-tab.</summary>
+    /// <summary>Deep-link target tab for the friend page - consumed by the uid-change reset.</summary>
     private int? _pendingFriendTab;
     private string? _friendPageUid;
     private readonly List<SpheneUI.Controls.TabItem> _profileTabItems = [];
@@ -87,7 +83,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private int _profileViewerIndex;
     private float _profileViewerOpenT;
     private string? _profileViewerKey;
-    // Viewer edit drawer · caption/album buffer plus two-click delete arming.
     private bool _photoEditOpen;
     private long _photoEditImageId;
     private string _photoEditCaption = string.Empty;
@@ -97,9 +92,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private bool _photoDeleteArmed;
     private long? _pendingViewerRemoveId;
     private readonly Sphene.UI.Chronicles.ChronicleComposer _chronicleComposer = new();
-    /// <summary>The Chronicle currently open in the detail reader - the
-    /// list shows compact feed rows; clicking one opens just that entry
-    /// with its full discussion.</summary>
     private (string OwnerUid, long Id)? _openChronicle;
     private readonly PublicProfileService _publicProfiles;
     private string? _publicUid;
@@ -110,8 +102,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private string _publicSearchInput = string.Empty;
     private string? _publicSearchCommitted;
     private string? _publicFollowBusy;
-    /// <summary>Shown in the Chronicles surface when a deep-linked post can't
-    /// resolve after the list loaded - deleted or no longer visible.</summary>
+    /// <summary>Shown when a deep-linked post cannot resolve after the list loaded (deleted or hidden).</summary>
     private string? _chronicleNotice;
     private const string ChronicleMissingNotice =
         "That Chronicle couldn't be opened - it may have been deleted or is no longer visible to you.";
@@ -119,17 +110,15 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly SpheneUI.Popups.ConfirmDialog _chronicleDeleteConfirm = new();
     private bool _chronicleSaving;
     private string? _chronicleError;
-    // Profile gallery · album filter/manage state plus the upload phase label.
     private long? _ownGalleryAlbumFilter;
     private long? _friendGalleryAlbumFilter;
     private string _ownAlbumName = string.Empty;
     private long _ownAlbumEditId;
     private string _ownAlbumEditName = string.Empty;
     private string? _galleryUploadPhase;
-    // Scratch · remapped extras DTOs for the shared gallery grid/viewer.
+    // Remapped extras DTOs for the shared gallery grid/viewer.
     private readonly List<SyncshellGalleryImageDto> _profileGalleryScratch = [];
-    /// <summary>Overview previews · 3-tile grid list (refilled per frame) and the
-    /// full-gallery payload handed to the viewer on click.</summary>
+    /// <summary>Overview preview tile list plus the full-gallery payload handed to the viewer.</summary>
     private readonly List<SyncshellGalleryImageDto> _overviewGridScratch = [];
     private readonly List<SyncshellGalleryImageDto> _overviewViewerScratch = [];
     private float _profileTabSwitchT = 1f;
@@ -148,21 +137,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private SyncshellHubSubPage _syncshellSubPage = SyncshellHubSubPage.List;
     private readonly JoinSyncshellUI _joinSyncshellUi;
     private readonly CreateSyncshellUI _createSyncshellUi;
-    /// <summary>Currently-viewed community's gid - marks which cached entry the
-    /// visible page reads and which push-triggered refreshes matter.</summary>
     private string? _communityCacheGid;
-    /// <summary>Bounded per-shell community cache (MRU) - survives hub
-    /// navigation so revisits don't refetch the full aggregate.</summary>
+    /// <summary>Bounded per-shell community cache (MRU) - survives hub navigation so revisits skip the aggregate fetch.</summary>
     private readonly ConcurrentDictionary<string, CommunityEntry> _communityMap = new(StringComparer.Ordinal);
     private readonly System.Threading.Lock _communityGate = new();
     private readonly ConcurrentDictionary<string, object> _communityLoadingMap = new(StringComparer.Ordinal);
-    /// <summary>Failure latch per gid - backs off retries instead of
-    /// re-firing the request every frame.</summary>
+    /// <summary>Per-gid failure latch - backs off retries instead of re-firing every frame.</summary>
     private readonly ConcurrentDictionary<string, DateTimeOffset> _communityFailedAt = new(StringComparer.Ordinal);
     /// <summary>Debounce latch - one in-flight-or-pending refresh per gid.</summary>
     private readonly ConcurrentDictionary<string, byte> _communityRefreshScheduled = new(StringComparer.Ordinal);
-    /// <summary>Shells that returned a null community - no page exists; kept
-    /// separate from the failure latch so it doesn't render as an error.</summary>
+    /// <summary>Shells that returned a null community - kept apart from the failure latch so they do not render as errors.</summary>
     private readonly ConcurrentDictionary<string, byte> _communityNoPage = new(StringComparer.Ordinal);
     private const int MaxCachedCommunities = 6;
     private static readonly TimeSpan CommunityFailureBackoff = TimeSpan.FromSeconds(15);
@@ -180,8 +164,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly UnsavedChangesToast _communityToast = new();
     private string? _communityEditSessionGid;
     private GroupData? _communityEditSessionGroup;
-    // Own-profile staged edits · merged UserSetProfile patch plus the
-    // display-name/alias/image side channels that live outside the DTO.
     private UserProfileDto? _profilePatch;
     private bool _profileNameSet;
     private string? _profileName;
@@ -204,11 +186,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly SyncshellCommunityView.CommunityPageState _communityPage = new();
     /// <summary>Shared comment-thread widget for the friend journal surface.</summary>
     private readonly CommentThreadView _blogComments = new();
-    // deferred pinned-header overlay · set by the community page while the
-    // nav scroll child is open, invoked right after it ends
+    // Deferred pinned-header overlay - set by the community page, invoked after the nav scroll child ends.
     private Action? _communityOverlay;
-    /// <summary>Community DTO for the viewed shell, or null - reads the
-    /// per-gid map so previous shells' entries survive navigation.</summary>
     private SyncshellCommunityDto? CommunityCache
         => _communityCacheGid is { } g ? CommunityFor(g) : null;
 
@@ -234,8 +213,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Patches a cached community in place - mutation results apply
-    /// instantly without waiting for the pushed debounced refresh.</summary>
+    /// <summary>Patches a cached community in place so mutations apply without the debounced refresh.</summary>
     private void MutateCommunity(string gid, Func<SyncshellCommunityDto, SyncshellCommunityDto> mutate)
     {
         if (_communityMap.TryGetValue(gid, out var e))
@@ -244,9 +222,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             e.LastUsedTicks = Environment.TickCount64;
         }
     }
-    /// <summary>Serialized Discover request state - every directory/preview
-    /// fetch binds to the generation that issued it, so a reset can't race
-    /// a delayed completion or a queued open.</summary>
+    /// <summary>Serialized Discover request state - fetches bind to the issuing generation so a reset cannot race completions.</summary>
     private readonly DiscoverRequestTracker _discover = new();
     private List<SyncshellDirectoryEntryDto>? _favoriteEntries;
     private bool _favoritesLoading;
@@ -275,54 +251,35 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly ChatService _chatService;
     private readonly LifestreamTravelService _lifestreamTravel;
     private readonly Interop.Ipc.IpcManager _ipcManager;
-    // Rail swap animation: 0 = hub nav, 1 = section nav. The hub list
-    // dissolves out under a veil while the section list slides in from the
-    // rail edge and materializes through a second veil.
+    // Rail swap animation: 0 = hub nav, 1 = section nav.
     private float _sectionRailAnim;
-    // Which menu set the rail child drew last frame · its scroll offset is
-    // reset on change so a leftover offset can't park rows under the header.
     private SpheneHubPage _drawnRailList = SpheneHubPage.Home;
 
-    /// <summary>The last non-section location · the fixed "Back to Hub" strip inside a section
-    /// (Settings, Mod Sharing, Character Data) jumps straight here instead of walking the back stack.</summary>
+    /// <summary>Last non-section location - the "Back to Hub" strip inside a section jumps straight here.</summary>
     private HubLocation _lastHubLocation = new(SpheneHubPage.Home, null, null);
     private HubLocation? _lastDrawnLocation;
     private double _pageSwitchAt = -1;
 
-    /// <summary>One location in the hub's back/forward history: page plus its detail context · on
-    /// section pages it also carries the active sub-page so back/forward walks through it.
-    /// <see cref="CommunitySection"/>/<see cref="CommunityItemId"/> deep-link into a shell's
-    /// community tab + drill-in (event detail, focused news post) - feed cards, notification
-    /// actions and entity refs all land on the exact surface.</summary>
+    /// <summary>One location in the hub's back/forward history - page plus detail context, including the section sub-page.</summary>
     private readonly record struct HubLocation(SpheneHubPage Page, string? GroupGid, Pair? Friend,
         int? SubPage = null, string? HousingKey = null,
         string? ReleaseVersion = null,
         long? AnnouncementId = null, bool AnnouncementEdit = false,
         SyncshellCommunitySection? CommunitySection = null, long? CommunityItemId = null,
-        /// <summary>Chronicle deep-link - the reader opens this post on the
-        /// location's owner (friend or self) and focuses the comment.</summary>
+        /// <summary>Chronicle deep-link - the reader opens this post and focuses the comment.</summary>
         long? ChroniclePostId = null, long? FocusCommentId = null,
-        /// <summary>Public-profile surface - the uid whose shared profile
-        /// is on screen (only while Page == PublicProfile).</summary>
+        /// <summary>Uid whose shared profile is on screen (only while Page == PublicProfile).</summary>
         string? PublicUid = null, bool OpenDiscussion = false);
-    /// <summary>Back/forward history - each entry pairs the location with
-    /// the content scroll offset it was captured at, so back/forward lands
-    /// where the user actually was (best effort: the offset clamps to the
-    /// restored page's real height).</summary>
+    /// <summary>Back/forward history - each entry pairs the location with its captured scroll offset.</summary>
     private readonly List<(HubLocation Location, float ScrollY)> _navBack = [];
     private readonly List<(HubLocation Location, float ScrollY)> _navForward = [];
-    /// <summary>The shared content child's live scroll offset - refreshed
-    /// every frame inside the child so captures are right regardless of
-    /// which surface triggered the navigation.</summary>
+    /// <summary>Live scroll offset of the shared content child, refreshed every frame.</summary>
     private float _contentScrollY;
-    /// <summary>Pending plugin update reported by the update check · drives
-    /// the gold indicator button in the header's utility cluster.</summary>
+    /// <summary>Pending plugin update - drives the gold indicator in the header utility cluster.</summary>
     private UpdateInfo? _hubUpdateInfo;
-    /// <summary>Scroll offset to apply on the first draw of a restored
-    /// location; null resets to the top like a fresh navigation.</summary>
+    /// <summary>Scroll offset for the first draw of a restored location; null resets to top.</summary>
     private float? _pendingScrollRestore;
-    /// <summary>List scroll offset stashed when a chronicle reader opens
-    /// in place - closing the reader lands back there, not at the top.</summary>
+    /// <summary>List scroll offset stashed when a chronicle reader opens in place.</summary>
     private float _preReaderScrollY;
 
     public SpheneHubUi(ILogger<SpheneHubUi> logger, SpheneMediator mediator,
@@ -419,8 +376,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     FocusCommentId: msg.FocusCommentId, OpenDiscussion: msg.OpenDiscussion));
                 if (msg.EditEventId is { } editEventId)
                 {
-                    // The community cache may still be loading - the planner
-                    // consumes the pending seed as soon as events land.
                     _pendingEditEventId = editEventId;
                     _pendingEditOccurrence = msg.EditOccurrence;
                 }
@@ -441,9 +396,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             else if (msg.ChroniclePostId is { } chronId)
             {
-                // Chronicle deep-link: own notifications land on the profile's
-                // Chronicles tab, someone else's on their friend page - the
-                // reader opens the post and focuses the comment inline.
                 var owner = msg.ChronicleOwnerUid;
                 var ownUid = _apiController.UID;
                 if (owner == null || string.Equals(owner, ownUid, StringComparison.Ordinal))
@@ -459,9 +411,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 }
                 else
                 {
-                    // Not self and not a pair - the public profile page is the
-                    // reader's next stop; a revoked profile lands on its
-                    // neutral unavailable state instead of a dead end.
                     NavigateTo(new HubLocation(SpheneHubPage.PublicProfile, null, null,
                         PublicUid: owner, ChroniclePostId: chronId,
                         FocusCommentId: msg.FocusCommentId, OpenDiscussion: msg.OpenDiscussion));
@@ -494,8 +443,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SeedHeroEditBuffers(_spheneProfileManager.GetSpheneProfile(
                     new UserData(_apiController.UID)));
             }
-            // Already-open-but-folded must expand too - OnOpen only fires on
-            // the closed->open transition, so reset the fold explicitly.
+            // Already-open-but-folded must expand too - OnOpen only fires on the closed->open transition.
             SpheneUI.Chrome.ResetFold(this, WindowName);
             IsOpen = true;
         });
@@ -505,9 +453,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Chrome.ResetFold(this, WindowName);
             IsOpen = true;
         });
-        // Comment-author deep-links from standalone windows (community
-        // window, admin planner) land here - the hub resolves pair vs
-        // public profile exactly like its own feed rows do.
         Mediator.Subscribe<OpenAuthorProfileMessage>(this, (msg) =>
         {
             if (string.IsNullOrEmpty(msg.Uid)) return;
@@ -515,8 +460,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Chrome.ResetFold(this, WindowName);
             IsOpen = true;
         });
-        // A follow/unfollow from any community page reloads the Followed
-        // section - and the directory's star flags go stale at the same time.
         Mediator.Subscribe<SyncshellFavoritesChangedMessage>(this, (_) =>
         {
             _favoriteEntries = null;
@@ -529,9 +472,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         });
         Mediator.Subscribe<GposeStartMessage>(this, (_) => { _wasOpenBeforeGpose = IsOpen; SetOpenWithoutPersist(false); });
         Mediator.Subscribe<GposeEndMessage>(this, (_) => SetOpenWithoutPersist(_wasOpenBeforeGpose));
-        // A shell's community content changed server-side · drop the media
-        // header for that shell and refresh the cached page when it's the
-        // one being viewed. Other shells' caches stay stale until opened.
         Mediator.Subscribe<LifestreamTravelStateChangedMessage>(this, (_) =>
             _communityPage.TravelVersion++);
         Mediator.Subscribe<CommunityReactionWrittenMessage>(this, _ => _friendActivity.ActivityChanged(DateTime.UtcNow));
@@ -541,12 +481,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var gid = msg.Community.Group.GID;
             var change = msg.Community;
             _friendActivity.ActivityChanged(DateTime.UtcNow);
-            // cached thread pages only refetch on invalidate - the pushed
-            // change names its target, so drop it even when a different
-            // group is on screen (same fix as _blogComments below).
-            // Reaction-only pushes invalidate summaries inside the call and
-            // must never reach the page caches below - a count moving is not
-            // a reason to collapse the whole community page into a reload.
+            // Drop the pushed target's cached thread pages even when another group is on screen.
+            // Reaction-only pushes only invalidate summaries and must never collapse the page.
             _communityPage.Comments.InvalidateForChange(change);
             if (change.ReactionsOnly)
             {
@@ -571,8 +507,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         Mediator.Subscribe<ShowUpdateNotificationMessage>(this, (msg) => _hubUpdateInfo = msg.UpdateInfo);
         Mediator.Subscribe<ClearProfileDataMessage>(this, (msg) =>
         {
-            // avatar/banner textures swap content-aware inside the media
-            // cache - the push already refreshed the profile data they read
+            // Avatar/banner textures swap content-aware inside the media cache.
             if (msg.UserData == null
                 || (_viewingFriend != null
                     && string.Equals(msg.UserData.UID, _viewingFriend.UserData.UID, StringComparison.Ordinal)))
@@ -580,9 +515,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 _friendActivity.Invalidate();
             }
             // Comment threads cache per post and only refetch on invalidate -
-            // a profile push for ANY user (own chronicles included) can mean
-            // new comments, so drop every cached page lazily. Thread drafts
-            // and expansion state survive the reset.
+            // drop every cached page lazily. Drafts and expansion state survive.
             _blogComments.InvalidateAll();
         });
     }
@@ -591,8 +524,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     {
         base.OnOpen();
         EnsureNewsChangelogRequested();
-        // Any way of reaching the hub must land it usable - reopening a
-        // folded window expands it instead of leaving a dead strip.
+        // Reopening a folded window expands it instead of leaving a dead strip.
         SpheneUI.Chrome.ResetFold(this, WindowName);
         if (_suppressOpenStatePersist)
         {
@@ -603,19 +535,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
 #if SPHENE_DEV_BRIDGE
-    /// <summary>Dev-bridge restore entry: programmatic open state that must not
-    /// overwrite the user's remembered preference - restoration replays state,
-    /// it is not a fresh user intent.</summary>
+    /// <summary>Dev-bridge restore entry: programmatic open state that must not overwrite the remembered preference.</summary>
     internal void DevSetOpenWithoutPersist(bool open) => SetOpenWithoutPersist(open);
 #endif
 
     private void SetOpenWithoutPersist(bool open)
     {
-        // Programmatic transitions (disconnect, GPose) must not overwrite the
-        // remembered open state · they are not the user's intent. The flag is
-        // consumed by whichever OnOpen/OnClose the transition actually fires,
-        // regardless of whether the window backend calls it synchronously or
-        // deferred.
+        // Programmatic transitions (disconnect, GPose) are not user intent and must not overwrite the remembered open state.
         if (IsOpen == open)
         {
             return;
@@ -631,9 +557,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             return;
         }
         _configService.Current.SpheneHubWasOpen = open;
-        // OnOpen/OnClose run outside the window draw try/catch and Save()
-        // fires ConfigSave synchronously · a throwing subscriber must not
-        // crash the WindowSystem pass.
+        // OnOpen/OnClose run outside the draw try/catch and Save() fires ConfigSave synchronously -
+        // a throwing subscriber must not crash the WindowSystem pass.
         try
         {
             _configService.Save();
@@ -653,30 +578,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     protected override float ChromeCollapsedHeight
         => (CollapsedStripHeight + ImGui.GetStyle().WindowBorderSize * 2f) / SpheneUI.Scale;
 
-    /// <summary>
-    /// Fixed rail width · the settings vocabulary exactly as the standalone
-    /// window computes it (segmented items minus one window padding), plus a
-    /// flat bonus so the header profile card has room for a typical
-    /// name/status line. Anything longer ellipsizes and shows on hover · the
-    /// rail itself never resizes.
-    /// </summary>
+    /// <summary>Fixed rail width - the settings vocabulary plus a flat bonus for the header profile card; longer text ellipsizes.</summary>
     private static float CurrentRailWidth =>
         SpheneUI.Layout.NavRailSegmentedWidth(SettingsUi.EmbeddedNavItems)
         - ImGui.GetStyle().WindowPadding.X
         + 48f * SpheneUI.Scale;
 
-    /// <summary>
-    /// Smallest content width the hub ever shows · window minimum minus the
-    /// rail. Popout surfaces that must render identically to the hub (community
-    /// pages) use this as their minimum width.
-    /// </summary>
+    /// <summary>Smallest content width the hub shows - window minimum minus the rail; popouts reuse it.</summary>
     internal static float MinContentWidth => 1024f - CurrentRailWidth;
 
-    /// <summary>
-    /// Width of the header profile card · rail width plus window padding,
-    /// minus its insets. The compact identity strip matches this so both
-    /// surfaces show the same card size.
-    /// </summary>
+    /// <summary>Width of the header profile card - rail width plus padding minus insets; the compact identity strip matches it.</summary>
     internal static float ProfileCardWidth =>
         CurrentRailWidth + ImGui.GetStyle().WindowPadding.X - 8f * SpheneUI.Scale;
 
@@ -743,10 +654,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var accentCommunity = theme.AccentBlue;
         var accentTools = SpheneUI.Palette.EtherealPurple;
 
-        // The rail pans between the hub nav and the active section nav  · 
-        // the hub list slides up and out while the section list slides in
-        // from below, attached at its bottom edge. The anim advances before
-        // the rail width is sampled so the band eases with the pan.
         var sectionMode = IsSectionPage(_activePage)
             || (_activePage == SpheneHubPage.Syncshells && _selectedGroupGid != null);
         var railTarget = sectionMode ? 1f : 0f;
@@ -760,15 +667,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         var railWidth = CurrentRailWidth;
         var bandHeight = CollapsedStripHeight;
-        // No chrome title bar · the header band is the title bar and owns the
-        // fold/close buttons plus the drag region between its widgets.
         var bandMin = ImGui.GetWindowPos();
         var railRightX = ImGui.GetCursorScreenPos().X + railWidth;
 
-        // Reserve the full-width header band; the nav rail begins below it and
-        // the band itself is painted after EndNavRail so both share one color.
-        // SetCursorScreenPos lands exactly on the band edge · a Dummy would
-        // trail ItemSpacing and leave a window-bg strip under the band.
+        // Reserve the full-width header band (painted after EndNavRail). SetCursorScreenPos lands exactly on its edge -
+        // a Dummy would trail ItemSpacing.
         var reserve = bandMin.Y + bandHeight - ImGui.GetCursorScreenPos().Y;
         if (reserve > 0f)
         {
@@ -776,14 +679,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
 
         var railAnim = _sectionRailAnim;
-        // Sequential crossfade · the leaving list dissolves during the first
-        // half of the pan and the arriving list only appears in the second
-        // half, so the two menus are never on screen together. A rail-colored
-        // veil peaks at the swap instant so the handoff reads as a dissolve.
-        // Entering a section pans content up; returning lets it come back down.
         var pan = railAnim * railAnim * (3f - 2f * railAnim);
-        // Swap progress measured from the departing side · entering a section
-        // p follows the pan up, returning to the hub p runs it back down.
+        // Swap progress measured from the departing side.
         var swap = sectionMode ? pan : 1f - pan;
         var outT = Math.Clamp(swap * 2f, 0f, 1f);
         var inT = Math.Clamp(swap * 2f - 1f, 0f, 1f);
@@ -793,17 +690,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var hubShiftY = sectionMode ? -outT * slideDist : -(1f - inT) * slideDist;
         var sectionShiftY = sectionMode ? (1f - inT) * slideDist : outT * slideDist;
         var swapVeil = 1f - MathF.Abs(pan * 2f - 1f);
-        // Pinned zone at the rail top while a section rail is shown: the
-        // "Back to Hub" item plus a pinned category band · same anatomy as the
-        // standalone settings sidebar. The scroll top-inset clips items below
-        // it and eases in with the pan.
+        // Pinned zone at the rail top while a section rail shows:
+        // "Back to Hub" + pinned category band. The scroll top-inset clips items below it.
         var pinItemH = SpheneUI.Layout.NavRailItemHeightPx;
         var pinDividerH = SpheneUI.Layout.NavRailDividerHeight;
         var pinBandH = ImGui.GetTextLineHeight() + 8f * SpheneUI.Scale;
         var contentPadY = 8f * SpheneUI.Scale;
-        // Distance from the rail top to the first item slot · the pinned
-        // "Back to Hub" row lands on the Home slot so the rail's top row
-        // stays put when the menus swap.
         var pinOffsetY = SpheneUI.Spacing.X8.Scaled + ImGui.GetStyle().ItemSpacing.Y;
 
         SpheneUI.Layout.BeginNavRail("sphenehub", railWidth,
@@ -811,13 +703,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 + (pinDividerH + pinBandH) * railAnim,
             backdropPattern: true, transition: railAnim,
             bottomInset: RailFooterHeight);
-        // Window pos inside the rail child · unlike the cursor this is not
-        // shifted by the child's own scroll offset, so the pinned strip never
-        // rides the scroll.
+        // Window pos inside the rail child is not shifted by the child's scroll offset - the pinned strip never rides the scroll.
         var railItemOrigin = ImGui.GetWindowPos() + new Vector2(0f, contentPadY);
-        // The nav child keeps its scroll offset across menu swaps · a
-        // leftover offset from the longer section list would park the first
-        // hub row under the header band. Reset when the drawn set changes.
         var drawnRailList = showSection ? _activePage : SpheneHubPage.Home;
         if (drawnRailList != _drawnRailList)
         {
@@ -826,26 +713,19 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         var blockStart = ImGui.GetCursorScreenPos();
-        // Fixed top slot · anchored to the rail window, never to the
-        // scrolled cursor: the row never pans or scrolls. It recompiles its
-        // own contents between "Home" and the section's back item while the
-        // lists beneath it travel; only the section extras ride the pan.
         var pinTop = new Vector2(railItemOrigin.X, railItemOrigin.Y + pinOffsetY);
         var pinnedCenterY = pinTop.Y + sectionShiftY
             + pinItemH + pinDividerH + pinBandH * 0.5f;
         if (showHub)
         {
             ImGui.SetCursorScreenPos(blockStart + new Vector2(0f, hubShiftY));
-            // The morphing top slot owns the first row · reserve its height
-            // so the list beneath keeps the same rhythm.
+            // Reserve the morphing top slot's height.
             ImGui.Dummy(new Vector2(1f, pinItemH));
             if (SpheneUI.Layout.NavRailSegmentItem("My Profile", FontAwesomeIcon.UserCircle,
                     _activePage is SpheneHubPage.Profile or SpheneHubPage.ProfileStyle, accentMe))
             {
                 SetPage(SpheneHubPage.Profile);
             }
-            // Until discovered the Supporter entry keeps the special gold
-            // label · visiting the page through any route clears it once.
             var supporterPageActive = _apiController.SupporterFeaturesEnabled
                 && _activePage == SpheneHubPage.Supporter;
             var supporterSeen = _configService.Current.HasSeenSupporterSection;
@@ -917,11 +797,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         if (showSection)
         {
             ImGui.SetCursorScreenPos(blockStart + new Vector2(0f, sectionShiftY));
-            // Reserve the back item + divider + the pin offset so the first
-            // category's slot center lands exactly on the band. The X8 spacer
-            // and this dummy each carry a trailing ItemSpacing, and the banded
-            // label skips its own top spacer · a plain height would park the
-            // label's slot below the band and open a gap before the first button.
+            // Reserve back item + divider + pin offset so the first category slot centers on the band (spacer and dummy each carry a
+            // trailing ItemSpacing).
             ImGui.Dummy(new Vector2(1f,
                 pinItemH + pinDividerH + pinOffsetY
                 - SpheneUI.Spacing.X4.Value * SpheneUI.Scale
@@ -950,8 +827,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             ImGui.SetCursorScreenPos(blockStart);
         }
-        // The morphing top slot reports its own active state · it lives in
-        // an overlay child, outside the scroll rail's report path.
         if (_activePage == SpheneHubPage.Home)
         {
             SpheneUI.Layout.NavRailReportActive("sphenehub", "Home",
@@ -961,21 +836,17 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             + pinOffsetY + pinItemH + (pinDividerH + pinBandH) * railAnim);
 
         var railPad = SpheneUI.Layout.NavRailPadX * SpheneUI.Scale;
-        // Items span to railMax-pad; measuring from the right edge keeps the
-        // pinned row exactly as wide as the scroll items.
+        // Items span to railMax-pad. Measuring from the right edge keeps the pinned row as wide as the scroll items.
         var pinW = railRightX - railPad - pinTop.X;
         var railDrawList = ImGui.GetWindowDrawList();
         var railBg = SpheneUI.Layout.NavRailBandColor() with { W = 1f };
         var railClipMin = new Vector2(pinTop.X - railPad, railItemOrigin.Y);
         var railClipMax = new Vector2(railRightX, bandMin.Y + ImGui.GetWindowSize().Y);
 
-        // rail footer · brand lockup pinned to the rail's bottom edge so
-        // the logo always reads, like the mock's bottom-left mark.
+        // Rail footer - brand lockup pinned to the rail's bottom edge.
         var footH = RailFooterHeight;
         var logoSz = 40f * SpheneUI.Scale;
         var footY = railClipMax.Y - footH;
-        // opaque band behind the lockup · the scroll area already ends
-        // above it, this covers the frame where an item slides out.
         railDrawList.AddRectFilled(
             new Vector2(railClipMin.X - railPad, footY),
             new Vector2(railClipMax.X, railClipMax.Y),
@@ -1037,8 +908,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.AttachTooltip("Send a privacy-redacted support report");
         }
 
-        // Section extras below the fixed top slot · divider + pinned category
-        // band. They belong to the section rail and travel with its pan.
+        // Section extras (divider + pinned category band) travel with the section rail's pan.
         if (showSection)
         {
             var extrasMin = new Vector2(pinTop.X, pinTop.Y + pinItemH + sectionShiftY);
@@ -1059,9 +929,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ImGui.EndChild();
             if (pinnedCategories != null)
             {
-                // Frame spans the whole extras strip so the band can slide up
-                // and out when the next category pushes in · clipping it to
-                // just the band would cut the transition off.
                 SpheneUI.Layout.PinnedSectionLabel(extrasMin, extrasMax, pinnedCategories,
                     bandMin, bandMin + ImGui.GetWindowSize(),
                     baseColor: railBg, pinCenterY: pinnedCenterY);
@@ -1069,9 +936,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ImGui.PopClipRect();
         }
 
-        // Swap veil over the rail column · peaks at the pan midpoint where
-        // neither list is drawn, so the handoff reads as the rail dissolving
-        // into its next contents instead of one list covering the other.
         if (railAnim is > 0f and < 1f && swapVeil > 0.01f)
         {
             var veilC = SpheneUI.Layout.NavRailBandColor();
@@ -1082,9 +946,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     SpheneUI.ColorUtils.WithAlpha(veilC, veilC.W * swapVeil * 0.97f)));
         }
 
-        // Fixed top slot · painted after the swap veil so the row's recompile
-        // sweep stays visible while the lists dissolve beneath it. Zero
-        // padding so the row spans the same width the scroll child offers.
         ImGui.PushClipRect(railClipMin, railClipMax, false);
         ImGui.SetCursorScreenPos(pinTop);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
@@ -1123,26 +984,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         DrawHubHeaderBand(bandMin, bandHeight, railRightX, accentMe);
 
-        // the perks preview window draws while the hub is open
         _supporterStudio.DrawUnlockWindow();
 
-        // Embedded admin needs a fixed container: it owns its inner rail
-        // and scroll regions; an outer scroll area would fight its layout.
-        // Same for embedded analysis: its pages own the roster scroll area
-        // and fill-to-bottom ScrollY tables · an outer page scroll would
-        // slide frozen table headers away and let the page fade cover them.
+        // Embedded admin/analysis own their inner rail and scroll regions - an outer scroll area would fight their layout.
         var ownsScrolling = _activePage == SpheneHubPage.DataAnalysis
             || (_activePage == SpheneHubPage.Community && _communityTab == 0);
-        // The community detail page draws edge-to-edge chrome (hero banner)  · 
-        // the uniform page padding would leave a bare strip along its right
-        // edge, so that page opts out and indents itself.
         var communityEdge = _activePage == SpheneHubPage.Syncshells
             && _selectedGroupGid != null
             && _syncshellDetailTab == SyncshellDetailTab.Community;
-        // Page-switch transition · a surface veil fades out over the content
-        // child so pages materialize in place instead of snapping in. No
-        // positional shift: edge-to-edge content (profile banner) would show
-        // a gap while travelling.
         var switchEase = 1f;
         if (_pageSwitchAt >= 0)
         {
@@ -1164,12 +1013,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             contentMin = ImGui.GetWindowPos();
             contentMax = contentMin + ImGui.GetWindowSize();
             _contentScrollY = ImGui.GetScrollY();
-            // One scroll child serves every page · a stale offset would shift
-            // fresh content down. Snap to the top on each location change so
-            // pages (and embedded tab switches, folded into the location's
-            // SubPage) start at their header. Back/forward entries carry the
-            // scroll offset they were captured at - restoring it lands the
-            // user where they left, clamped to the restored content height.
+            // One scroll child serves every page - snap to top on location change. Back/forward restores the captured offset.
             var drawn = CurrentLocation;
             if (_lastDrawnLocation != drawn)
             {
@@ -1179,8 +1023,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     if (_lastDrawnLocation?.ChroniclePostId == null
                         && drawn.ChroniclePostId != null)
                     {
-                        // Reader opens in place - stash the list offset so
-                        // closing it lands back at the same position.
                         _preReaderScrollY = _contentScrollY;
                     }
                     else if (_lastDrawnLocation?.ChroniclePostId != null
@@ -1195,9 +1037,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             else if (_pendingScrollRestore is float mirroredScroll)
             {
-                // Mirror/restore updates on the current location never re-enter
-                // the branch above - consume the pending offset here so live
-                // scroll following applies without a location change.
                 ImGui.SetScrollY(Math.Max(mirroredScroll, 0f));
                 _pendingScrollRestore = null;
             }
@@ -1256,9 +1095,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
         }
         SpheneUI.Layout.EndNavContent();
-        // The community page's pinned header · an input-taking child parked
-        // over the nav content's pinned zone, so it must run after the
-        // scroll child ends. Its absolute positioning moves the flow cursor.
+        // The community page's pinned header parks over the nav content's pinned zone - it must run after the scroll child ends.
         if (_communityOverlay != null)
         {
             var resumeCursor = ImGui.GetCursorScreenPos();
@@ -1266,8 +1103,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ImGui.SetCursorScreenPos(resumeCursor);
             _communityOverlay = null;
         }
-        // Fade veil over the content child · painted after it on the parent's
-        // shared draw list, so the new page dissolves in underneath.
         if (switchEase < 1f && contentMax.X > contentMin.X)
         {
             var windowPos = ImGui.GetWindowPos();
@@ -1307,9 +1142,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
 #if SPHENE_UI_WORKBENCH
-    /// <summary>Seeds one mirrored opened discussion into the matching hub
-    /// comment widget (blog threads and community news/event threads use
-    /// separate production widget instances).</summary>
+    /// <summary>Seeds one mirrored opened discussion into the matching hub comment widget.</summary>
     internal void DevClearCommentThreads()
     {
         _blogComments.DevClearThreads();
@@ -1327,8 +1160,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 #endif
 
 #if SPHENE_UI_WORKBENCH || SPHENE_DEV_BRIDGE
-    /// <summary>Dev-bridge restore entry point - identical navigation shape;
-    /// separate name so call sites read as what they are.</summary>
+    /// <summary>Dev-bridge restore entry point - same navigation shape as production.</summary>
     internal void DevApplyNavigationForRestore(string pageName, int? subPage,
         string? groupGid, Pair? friend, string? housingKey, string? releaseVersion,
         long? announcementId, bool announcementEdit, string? communitySectionName,
@@ -1339,14 +1171,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             communityItemId, chroniclePostId, publicUid, openDiscussion, contentScrollY,
             studioScrollY);
 
-    /// <summary>Deterministic workbench probes read the applied location
-    /// here - same shape the interaction report publishes.</summary>
+    /// <summary>Applied location read by deterministic workbench probes.</summary>
     internal (string Page, int? SubPage) DevLocationSnapshot
         => (CurrentLocation.Page.ToString(), CurrentLocation.SubPage);
 
-    /// <summary>Diagnostics view of the staged profile draft: pending
-    /// privacy/tier change count plus the committed listing flag and
-    /// audience mask the profile manager currently holds.</summary>
+    /// <summary>Diagnostics view of the staged profile draft.</summary>
     internal (int StagedPrivacy, bool CommittedPublic, int CommittedAudience)
         DevProfilePrivacySnapshot
     {
@@ -1359,13 +1188,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Flushes the staged profile draft the same way the toast's
-    /// Apply button does - deterministic verification hook only.</summary>
+    /// <summary>Flushes the staged profile draft like the toast's Apply - verification hook only.</summary>
     internal Task DevApplyProfileDraftAsync() => ApplyProfileDraftAsync();
 
-    /// <summary>Workbench live mirror entry point - applies the same hub
-    /// location shape the production navigation uses instead of mutating
-    /// page fields directly.</summary>
+    /// <summary>Workbench live mirror entry - applies a hub location like production navigation.</summary>
     internal void DevApplyWorkbenchNavigation(string pageName, int? subPage,
         string? groupGid, Pair? friend, string? housingKey, string? releaseVersion,
         long? announcementId, bool announcementEdit, string? communitySectionName,
@@ -1382,9 +1208,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         NavigateTo(new HubLocation(page, groupGid, friend, subPage, housingKey,
             releaseVersion, announcementId, announcementEdit, section, communityItemId,
             chroniclePostId, null, publicUid, openDiscussion));
-        // The dev transport uses an empty section string for the Overview digest:
-        // null means "no explicit community navigation", while Overview itself is
-        // represented by a null production tab. Apply that explicit state here.
         if (page == SpheneHubPage.Syncshells
             && string.Equals(communitySectionName, string.Empty, StringComparison.Ordinal))
         {
@@ -1398,10 +1221,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _communityPage.Subpage = SyncshellCommunityView.CommunitySubpage.None;
             _communityPage.SwitchT = 0f;
         }
-        // Restore replay carries the scroll offset the user left the page at -
-        // assigned after the navigation so a fresh-location reset inside
-        // NavigateTo can never overwrite it; the content child consumes it on
-        // its next draw, the same path back/forward navigation uses.
+        // Assign the replayed scroll offset after navigation so NavigateTo's fresh-location reset cannot overwrite it.
         if (contentScrollY.HasValue)
         {
             _pendingScrollRestore = contentScrollY.Value;
@@ -1429,23 +1249,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private HubLocation CurrentLocation => BuildCurrentLocation();
 
-    /// <summary>Snapshots the live surface into a location for the history
-    /// stacks - page + embedded sub-state + the open chronicle reader and a
-    /// pending comment focus, so back/forward lands where the user was, not
-    /// just on the right page.</summary>
+    /// <summary>Snapshots the live surface into a location - page + sub-state + open reader + pending comment focus.</summary>
     private HubLocation BuildCurrentLocation()
     {
-        // The open chronicle reader rides the location on every
-        // reader-hosting page - own profile, friend profile, public
-        // profile - matched by owner, so a back press re-opens the same
-        // entry instead of the bare list.
         var chronId = _openChronicle is { OwnerUid: var openOwner, Id: var openId }
             && ChronicleOwnerOnPage(openOwner)
             ? openId : (long?)null;
-        // FocusCommentId stays unset - the pending focus lives in the
-        // thread state keyed by target and survives navigation on its own.
-        // Capturing it here would flip the location identity when the
-        // focus is consumed and yank the scroll back to the top.
+        // FocusCommentId stays unset -
+        // capturing it would flip the location identity when the focus is consumed and yank scroll to top.
         return new HubLocation(_activePage, _selectedGroupGid, _viewingFriend,
             _activePage switch
             {
@@ -1458,9 +1269,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneHubPage.Syncshells => _selectedGroupGid != null
                     ? (int)_syncshellDetailTab : (int)_syncshellSubPage,
                 SpheneHubPage.Community => _communityTab,
-                // Profile-tab surfaces carry their tab in SubPage so
-                // back/forward lands on the same tab - without it the
-                // friend-change path resets to the Profile tab every time.
+                // Profile-tab surfaces carry their tab in SubPage so back/forward lands on the same tab.
                 SpheneHubPage.Friends => _pendingFriendTab ?? _friendPageTab,
                 SpheneHubPage.Profile => _profilePageTab,
                 _ => null
@@ -1478,9 +1287,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _activePage == SpheneHubPage.PublicProfile ? _publicUid : null);
     }
 
-    /// <summary>Whether the open chronicle's owner is this page's host -
-    /// own uid on Profile, the viewed pair on Friends, the public uid on
-    /// PublicProfile. Readers elsewhere never claim the slot.</summary>
     private bool ChronicleOwnerOnPage(string ownerUid) => _activePage switch
     {
         SpheneHubPage.Profile => string.Equals(ownerUid, _apiController.UID,
@@ -1492,10 +1298,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _ => false,
     };
 
-    /// <summary>Folds a settings-page switch into the hub history · only for changes that happened on
-    /// the embedded surface while the hub shows the settings page, so the standalone Settings window
-    /// never hijacks hub navigation. The page is already applied when the event fires, so the previous
-    /// location is pushed directly.</summary>
+    /// <summary>
+    /// Folds an embedded settings-page switch into hub history - the page is already applied,
+    /// so the previous location is pushed directly.
+    /// </summary>
     private void OnSettingsPageChanged(SettingsUi.SettingsPage previous, SettingsUi.SettingsPage next, bool embedded)
     {
         if (!embedded || _activePage is not (SpheneHubPage.Settings or SpheneHubPage.Supporter)) return;
@@ -1547,9 +1353,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private void SetPage(SpheneHubPage page)
         => NavigateTo(new HubLocation(page, null, null));
 
-    /// <summary>Tears down every embedded image viewer - explicit user
-    /// navigation always closes them, even a reselect of the current page.
-    /// Ordinary frame rendering and background refreshes never call this.</summary>
+    /// <summary>Tears down every embedded image viewer on explicit user navigation.</summary>
     private void CloseEmbeddedViewers()
     {
         _communityPage.CloseViewer();
@@ -1622,12 +1426,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _communityPage.FocusItemId = null;
             _communityPage.ViewerImages = null;
         }
-        // Community deep-links: a location carrying a section lands on the
-        // exact tab + drill-in (event detail or focused list item). Plain
-        // shell navigations carry neither and leave the surface untouched.
-        // Same-shell jumps reuse the page state - stale drill-ins (an open
-        // album, a manage subpage, a leftover viewer/focus) would otherwise
-        // intercept the target and strand the deep-link.
+        // Community deep-links land on tab + drill-in. Same-shell jumps clear stale drill-ins (open album, manage subpage,
+        // leftover viewer) so they cannot intercept the target.
         if (target.Page == SpheneHubPage.Syncshells && target.CommunitySection.HasValue)
         {
             _communityPage.Tab = target.CommunitySection.Value;
@@ -1642,8 +1442,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _communityPage.PickingAlbumPhotos = false;
             _communityPage.Subpage = SyncshellCommunityView.CommunitySubpage.None;
             _communityPage.SwitchT = 0f;
-            // Comment deep-link: arm the shared thread view - it walks the
-            // thread to the comment (auto-paginating) once it renders.
+            // Arm the shared thread view - it walks the thread to the comment (auto-paginating) once it renders.
             if (target.CommunityItemId is { } commentHostId)
             {
                 var commentKind = target.CommunitySection == SyncshellCommunitySection.Events
@@ -1659,12 +1458,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 }
             }
         }
-        // Chronicle deep-links: the reader opens once the post list resolves
-        // the id; the comment focus waits in the thread view until the
-        // discussion loads it (auto-paginating roots/replies meanwhile).
-        // Public-profile state: uid swap clears the per-uid texture cache and
-        // drops an open reader that belongs to the previous profile; leaving
-        // the page entirely clears the surface.
+        // Chronicle deep-links open the reader once the post list resolves the id.
+        // Uid swap clears the per-uid texture cache and drops the previous profile's reader.
         var nextPublicUid = target.Page == SpheneHubPage.PublicProfile
             ? target.PublicUid : null;
         if (!string.Equals(nextPublicUid, _publicUid, StringComparison.Ordinal))
@@ -1700,10 +1495,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         else if (_openChronicle is { OwnerUid: var openOwner })
         {
-            // A plain profile visit (name/avatar deep-link, friends-list row,
-            // back/forward to a list location) lands on the profile page
-            // itself - a reader left open on that same profile must not
-            // survive the navigation.
+            // Plain profile visits land on the profile page itself - an open reader on that profile must not survive.
             var hostUid = target.Page switch
             {
                 SpheneHubPage.PublicProfile => target.PublicUid,
@@ -1756,10 +1548,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             _lastHubLocation = target;
         }
-        // A fresh section entry lands on the surface's entry page · embedded
-        // sections otherwise resurrect their last tab, which reads as stale
-        // state on a new visit. History restores and deep links carry a
-        // SubPage and bypass this.
+        // A fresh section entry lands on the surface's entry page. History restores and deep links carry a SubPage and bypass
+        // this.
         if (target.SubPage == null)
         {
             switch (target.Page)
@@ -1783,8 +1573,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     _statusDebugUi.ResetEmbeddedNavigation();
                     break;
                 case SpheneHubPage.Syncshells:
-                    // Detail navs carry the gid; plain syncshell entries land
-                    // on the list · a stale join/create form must not resurrect.
+                    // Plain syncshell entries land on the list - a stale join/create form must not resurrect.
                     _syncshellSubPage = SyncshellHubSubPage.List;
                     break;
                 case SpheneHubPage.Community:
@@ -1884,8 +1673,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _lastDrawnLocation = null;
         _areaBoundShells = null;
         _areaBoundLoading = false;
-        // New generation: in-flight directory/preview completions land as
-        // stale and the freed flags let this profile request immediately.
+        // New generation: in-flight completions land as stale and the freed flags let this profile request immediately.
         _discover.Reset();
         _profileEditMode = false;
         _styleSeeded = false;
@@ -1955,13 +1743,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Explicit user-consent support-report dialog. The first click
-    /// only explains the bounded package; submission happens on the separate
-    /// confirmation action inside this dialog.</summary>
-    /// <summary>The support/crash report lives as a Hub page instead of a
-    /// floating dialog: a short three-step explanation up front, the exact
-    /// payload and privacy wording folded behind one expander so the page
-    /// stays readable without hiding the details entirely.</summary>
+    /// <summary>Explicit user-consent support-report dialog - the first click explains the package, submission needs the separate confirm action.</summary>
+    /// <summary>The support/crash report as a hub page: three-step explanation plus payload/privacy wording behind one expander.</summary>
     private void DrawSupportReportPage()
     {
         var theme = SpheneTheme.Current;
@@ -1989,8 +1772,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
         }
 
-        // Three steps say what happens without a wall of text - the exact
-        // payload wording stays behind the details expander below.
+        // The exact payload wording stays behind the details expander.
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Section);
         SpheneUI.Layout.AccentCard(() =>
         {
@@ -2154,7 +1936,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         drawList.AddRectFilled(bandMin, bandMax, railBgU32, windowRounding,
             ImDrawFlags.RoundCornersTop);
         DrawHeaderBackdrop(bandMin, bandMax, railRightX, railBg, profile);
-        // Accent seam along the bottom edge of the band.
         drawList.AddRectFilledMultiColor(
             new Vector2(bandMin.X, bandMax.Y - 1f), bandMax,
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.05f)),
@@ -2163,10 +1944,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.05f)));
         ImGui.PopClipRect();
 
-        // toolbar row: the profile card claims the band's left (rail-colored)
-        // segment · the sidebar owns that part of the header · and the nav
-        // cluster sits right behind it at the content edge. Bell/burger
-        // mirror it on the right · one row, one height.
         var btnSize = HeaderActionButtonSize * scale;
         var btnY = bandMin.Y + (bandHeight - btnSize) * 0.5f;
         var actionsLeftX = HeaderActionsLeftEdge(bandMax.X, scale,
@@ -2177,13 +1954,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawHeaderActionsZone(bandMin, bandHeight, bandMax);
     }
 
-    /// <summary>
-    /// The banner backdrop right of the rail edge inside the header band  · 
-    /// shared by the open band and the collapsed strip. Drawn flush to the
-    /// window top; the fade keeps the left transition seamless, and corner
-    /// spill is masked back to the window rounding so the frame edge stays
-    /// clean.
-    /// </summary>
+    /// <summary>The banner backdrop right of the rail edge inside the header band, shared by the open band and the collapsed strip.</summary>
     private void DrawHeaderBackdrop(Vector2 bandMin, Vector2 bandMax, float railRightX,
         Vector4 railBg, SpheneProfileData profile)
     {
@@ -2197,11 +1968,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var windowMax = ImGui.GetWindowPos() + ImGui.GetWindowSize();
         var style = ImGui.GetStyle();
         var borderSize = MathF.Max(style.WindowBorderSize, 0f);
-        // The band's window-side edges belong to the border ring · the image
-        // nests inside them and rounds only the corners sitting on the window
-        // silhouette, so the configured window arc survives the artwork. The
-        // bottom-right arc joins in only once the band reaches the window
-        // bottom (the collapsed strip); mid-fold it is an interior edge.
         var reachesBottom = bandMax.Y >= windowMax.Y - 1f;
         var imgMin = new Vector2(railRightX, bandMin.Y + borderSize);
         var imgMax = new Vector2(bandMax.X - borderSize,
@@ -2217,9 +1983,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.Media.ImageInRect(drawList, backdrop, imgMin, imgMax,
             ImageFit.Cover, new Vector4(1f, 1f, 1f, 0.85f),
             rounding: imgRounding, corners: imgCorners);
-        // The blend overlay is a square fill · it must stop short of the
-        // rounded corner column or it would repaint the notch the image
-        // just gave back.
+        // The blend overlay stops short of the rounded corner column or it would repaint the notch.
         var overlayMax = new Vector2(imgMax.X - imgRounding,
             reachesBottom ? imgMax.Y - imgRounding : imgMax.Y);
         drawList.AddRectFilledMultiColor(imgMin, overlayMax,
@@ -2228,11 +1992,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(railBg, 0.5f)),
             railBgU32);
 
-        // The blend must stop short of the corner column or it would repaint
-        // the notch the image just gave back · so the remaining sliver gets
-        // the gradient's edge tone in the same arc instead of the raw
-        // artwork. Bottom row joins in only once the band sits on the
-        // window's bottom edge (the collapsed strip).
         if (imgRounding > 0f)
         {
             var edgeColor = SpheneUI.ColorUtils.ToU32(
@@ -2249,12 +2008,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// The user identity card inside the band's rail-colored left segment
-    /// (Discord-style, but top-docked): circular avatar with presence badge
-    /// plus name/status, hugging the rail width. Clicking opens the profile
-    /// page. Lives in the parent window · no child covers the band area.
-    /// </summary>
+    /// <summary>User identity card in the band's rail-colored left segment - avatar, name/status; clicking opens the profile page.</summary>
     private void DrawHeaderProfileCard(Vector2 bandMin, float bandHeight, float railRightX,
         SpheneProfileData profile, Vector4 accent)
     {
@@ -2264,8 +2018,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var cardMax = new Vector2(railRightX - 4f * scale, bandMin.Y + bandHeight - 4f * scale);
         var cardW = cardMax.X - cardMin.X;
         var cardH = cardMax.Y - cardMin.Y;
-        // Inset by 4px, the card arc must run concentric with the window's
-        // corner · same center, radius minus the inset.
         var cardRadius = MathF.Max(0f, ImGui.GetStyle().WindowRounding - 4f * scale);
 
         ImGui.SetCursorScreenPos(cardMin);
@@ -2323,9 +2075,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             : "Notifications");
         SpheneUI.Chrome.DrawTitleBarButtonBadge(ImGui.GetItemRectMin(), btnSize, pending, scale);
 
-        // Flyout (not Dropdown) - the header band has no popup stack, and
-        // dropdown windows are Popup-flagged: ImGui::Begin dereferences a
-        // garbage PopupId without OpenPopup (native crash).
+        // Flyout, not Dropdown - the band has no popup stack. ImGui::Begin would dereference a garbage PopupId (native crash).
         if (SpheneUI.Popups.BeginFlyout("hub-inbox", NotificationInbox.Width))
         {
             NotificationInbox.DrawPanel("hub-inbox", _notificationInbox, _pairManager,
@@ -2383,8 +2133,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var groupPaddingX = HeaderActionGroupPaddingX * scale;
         var groupPaddingY = HeaderActionGroupPaddingY * scale;
         var groupGap = HeaderActionGroupGap * scale;
-        // Window controls live on the far right · fold, then close, matching
-        // the order the chrome title bar used.
         var closeX = bandMax.X - outerMargin - btnSize;
         var foldX = closeX - controlGap - btnSize;
         var burgerX = foldX - controlGap - btnSize;
@@ -2398,9 +2146,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var spheneX = bellX - utilityGap - btnSize;
         var kofiX = spheneX - utilityGap - btnSize;
         var discordX = kofiX - utilityGap - btnSize;
-        // Pending plugin update: a gold indicator slot grows the utility
-        // plate one cell leftward - the nav cluster bound already accounts
-        // for it via HeaderActionsLeftEdge's extra slot.
         var updateAvailable = _hubUpdateInfo?.IsUpdateAvailable == true;
         var updateX = discordX - utilityGap - btnSize;
         var utilityPlateMin = new Vector2(
@@ -2426,8 +2171,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 #if SPHENE_UI_WORKBENCH
             WorkbenchLayoutProbeSink.ProbeCurrentItem("hub-update-button", "clickable");
 #endif
-            // Ghost like its neighbors - no plate, no border; the green
-            // update glyph glows only while hovered.
+            // Ghost like its neighbors - the update glyph glows only while hovered.
             var green = ImGuiColors.HealerGreen;
             using (SpheneUI.Icons.PushFont())
             {
@@ -2478,8 +2222,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 #endif
         SpheneUI.AttachTooltip("Settings");
 
-        // Anchored flyout like the inbox panel - it opens directly under the
-        // trigger, right edge aligned, and dismisses on outside click/focus.
         if (SpheneUI.Popups.BeginFlyout("hub-settings-menu", 232f * scale))
         {
             var menuW = ImGui.GetContentRegionAvail().X;
@@ -2522,10 +2264,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// The folded strip: avatar and notification access on the left, fold and
-    /// close on the right · the rest of the hub is hidden while collapsed.
-    /// </summary>
+    /// <summary>The folded strip: avatar and notification access left, fold and close right.</summary>
     protected override void DrawCollapsedContent()
     {
         var scale = SpheneUI.Scale;
@@ -2552,21 +2291,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var identityPlateMax = new Vector2(identityPlateMin.X + CollapsedIdentityPlateWidth * scale,
             controlPlateMax.Y);
 
-        // The window draw list clips to the content region · lift it to the
-        // full window rect or the strip stops WindowPadding short of the
-        // edges and the themed surface/blur peeks through the slivers.
         ImGui.PushClipRect(windowPos, windowPos + windowSize, false);
-        // The strip is the whole window · the fill must reach the window
-        // bottom or the border-wide sliver below it shows the surface and
-        // the bottom arcs float above the frame edge.
         var bandMax = windowPos + windowSize;
         var railBg = SpheneUI.Layout.NavRailBandColor();
         drawList.AddRectFilled(windowPos, bandMax,
             SpheneUI.ColorUtils.ToU32(railBg),
             ImGui.GetStyle().WindowRounding, ImDrawFlags.RoundCornersAll);
 
-        // The artwork starts behind the open strip space rather than under
-        // the avatar plate; both plates carry their own readability scrims.
         DrawHeaderBackdrop(windowPos, bandMax, identityPlateMax.X, railBg, profile);
         var seamInset = ImGui.GetStyle().WindowRounding;
         drawList.AddRectFilledMultiColor(
@@ -2603,10 +2334,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.PopClipRect();
     }
 
-    /// <summary>
-    /// Back/forward buttons plus the breadcrumb pill, anchored right of the
-    /// profile zone's content edge · replaces the former centered page title.
-    /// </summary>
+    /// <summary>Back/forward buttons plus the breadcrumb pill, anchored right of the profile zone's content edge.</summary>
     private void DrawHeaderNavCluster(Vector2 pos, float btnSize, float rightLimitX)
     {
         var scale = SpheneUI.Scale;
@@ -2637,20 +2365,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         SpheneUI.AttachTooltip("Home");
 
-        // breadcrumb continues on the same toolbar row, vertically centered
-        // on the buttons · page-level help lives on the nav rail entries.
         var pillH = 26f * scale;
         var crumbX = pos.X + btnSize * 3f + 8f * scale + 10f * scale;
         DrawBreadcrumbPill(new Vector2(crumbX, pos.Y + (btnSize - pillH) * 0.5f),
             MathF.Max(0f, rightLimitX - crumbX - 8f * scale));
     }
 
-    /// <summary>
-    /// The current location as a pill ("Page › detail") · resolves the crumb
-    /// labels from the hub state and renders via the shared
-    /// <see cref="SpheneUI.Chrome.CrumbPill"/>; the parent segment navigates
-    /// one level up.
-    /// </summary>
+    /// <summary>The current location as a pill ("Page > detail"); the parent segment navigates one level up.</summary>
     private void DrawBreadcrumbPill(Vector2 pillMin, float maxWidth)
     {
         string? parentLabel = null;
@@ -2752,8 +2473,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return data.Length == 0 ? null : SpheneUI.Media.Texture(BannerKey, data);
     }
 
-    /// <summary>Content-aware texture lookup - the media cache swaps on
-    /// changed bytes itself, no caller-side eviction needed.</summary>
+    /// <summary>Content-aware texture lookup - the media cache swaps on changed bytes.</summary>
     private static IDalamudTextureWrap? GetFriendTexture(string key, byte[] data)
         => data.Length == 0 ? null : SpheneUI.Media.Texture(key, data);
 
@@ -2766,8 +2486,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return data.Length == 0 ? null : SpheneUI.Media.Texture($"hubfriend-list:{uid}", data);
     }
 
-    /// <summary>Home world of an online pair · empty while the remote
-    /// character is not spawned (offline users expose no world data).</summary>
+    /// <summary>Home world of an online pair; empty while the remote character is not spawned.</summary>
     private static string FriendWorldName(Pair pair) => pair.HomeWorldName;
 
     private string OwnHeroName()
@@ -2789,10 +2508,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             : "--";
     }
 
-    /// <summary>Start page: own community profile hero (theme + banner + stats) followed by the editor.</summary>
-    /// <summary>Fixed chrome of My Profile · hero banner (identity, banner
-    /// art, edit actions) plus the Profile/Gallery/Blog tab strip. Drawn in
-    /// the nav content's fixed zone so it stays put while the body scrolls.</summary>
+    /// <summary>Start page: own community profile hero followed by the editor.</summary>
+    /// <summary>Fixed chrome of My Profile - hero banner plus the Profile/Gallery/Blog tab strip, drawn in the fixed zone.</summary>
     private void DrawProfileChrome(Vector4 accent,
         SpheneUI.Profile.HeroHost heroHost)
     {
@@ -2906,8 +2623,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             actions: heroActions,
             edit: _heroEdit, host: heroHost);
 
-        // Sub-pages: Profile (classic editor) / Gallery / Blog · same
-        // aether-trace strip + slide-in ease as the community pages.
+        // Sub-pages: Profile / Gallery / Blog with the aether-trace strip + slide-in ease.
         _profileTabItems.Clear();
         _profileTabItems.Add(new SpheneUI.Controls.TabItem(FontAwesomeIcon.IdCard, "Profile"));
         _profileTabItems.Add(new SpheneUI.Controls.TabItem(FontAwesomeIcon.Images, "Gallery"));
@@ -2926,9 +2642,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawProfileVisibilityStrip(stripMin, stripRight, renderProfile);
     }
 
-    /// <summary>Scrollable body of My Profile · the active tab's content
-    /// (classic editor, gallery or blog) with the tab-switch slide ease,
-    /// plus the unsaved-changes toast and the image viewer overlay.</summary>
+    /// <summary>Scrollable body of My Profile - active tab content plus unsaved-changes toast and image viewer overlay.</summary>
     private void DrawProfilePage(Vector4 accent)
     {
         var profile = _spheneProfileManager.GetSpheneProfile(new UserData(_apiController.UID));
@@ -2985,8 +2699,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawProfileViewerOverlay();
     }
 
-    /// <summary>Profile with all staged patch fields applied · the hero, link
-    /// card and theme render this so pending edits preview before Apply.</summary>
+    /// <summary>Profile with staged patch fields applied so pending edits preview before Apply.</summary>
     private SpheneProfileData EffectiveProfilePreview(SpheneProfileData profile)
     {
         var p = _profilePatch;
@@ -3009,8 +2722,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         };
     }
 
-    /// <summary>Read-only link chips on the own profile's Profile tab  · 
-    /// same card grid as the community links widget.</summary>
     private static void DrawOwnProfileLinks(SpheneProfileData profile, Vector4 accent)
     {
         var links = profile.Links?.Where(l => !string.IsNullOrWhiteSpace(l.Url)).ToList();
@@ -3027,8 +2738,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
     }
 
-    /// <summary>Own Profile overview under the About-me section · recent
-    /// Chronicles, recent photos, then the existing links and the hint.</summary>
+    /// <summary>Own Profile overview - recent Chronicles, recent photos, links.</summary>
     private void DrawOwnProfileOverview(SpheneProfileData renderProfile, Vector4 accent)
     {
         var me = new UserData(_apiController.UID);
@@ -3041,8 +2751,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 id => NavigateTo(new HubLocation(SpheneHubPage.Profile, null, null,
                     SubPage: 2, ChroniclePostId: id)));
         }
-        // About-me rides beside Recent Chronicles when a bio is set - unset
-        // bios leave the chronicles spanning the full width, no empty card.
         if (HasVisibleBio(renderProfile))
         {
             using var cols = SpheneUI.Layout.BeginCardColumns("##own-overview-cols", 2);
@@ -3070,9 +2778,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             "This is how your profile looks to others · hit Edit in the banner to restyle it, or add photos and Chronicles on the other tabs.");
     }
 
-    /// <summary>(flag, label) pairs for the eight audience-controlled
-    /// profile sections - shared between the declaration summary and any
-    /// per-section surface.</summary>
+    /// <summary>(flag, label) pairs for the audience-controlled profile sections.</summary>
     private static readonly (ProfileVisibility Flag, string Label)[]
         ProfileAudienceSections =
     [
@@ -3086,9 +2792,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         (ProfileVisibility.HideLinks, "links"),
     ];
 
-    /// <summary>One-line summary of the effective audience tiers. Listed
-    /// profiles describe what strangers vs friends see; unlisted ones what
-    /// friends see vs what stays private.</summary>
     private static string AudienceSummary(SpheneProfileData profile,
         bool listingSupported)
     {
@@ -3125,17 +2828,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             (listingSupported ? " Not listed for strangers." : "");
     }
 
-    /// <summary>Visibility controls docked at the right edge of the
-    /// Profile/Gallery/Chronicles tab strip: a clickable Public/Private pill
-    /// that stages the listing flip through the draft pipeline, and a
-    /// settings gear that opens the per-section audience flyout (same
-    /// anchored panel mechanics as the inbox). Hovering the pill shows the
-    /// current per-section breakdown.</summary>
+    /// <summary>
+    /// Visibility controls docked at the tab strip's right edge:
+    /// a Public/Private pill staging the listing flip plus a gear for the per-section audience flyout.
+    /// </summary>
     private void DrawProfileVisibilityStrip(Vector2 stripMin, float stripRight,
         SpheneProfileData profile)
     {
-        // Old servers have no public profiles at all - the strip would
-        // promise a flag nothing reads, so it stays hidden entirely.
         if (!_apiController.ServerInfo.PublicProfilesEnabled)
         {
             return;
@@ -3205,8 +2904,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.SetCursorScreenPos(restore);
     }
 
-    /// <summary>Flyout width that fits the longest section label plus the
-    /// 3-option segment bar without overlap.</summary>
+    /// <summary>Flyout width fitting the longest section label plus the 3-option segment bar.</summary>
     private static float VisibilityFlyoutWidth()
     {
         var barW = SpheneUI.Controls.SegmentedWidth(
@@ -3215,8 +2913,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return barW + labelW + 40f * SpheneUI.Scale;
     }
 
-    /// <summary>True when the profile carries a real bio - the placeholder
-    /// string and whitespace count as unset.</summary>
     private static bool HasVisibleBio(SpheneProfileData? profile)
     {
         var bio = profile?.Description;
@@ -3225,10 +2921,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 StringComparison.Ordinal);
     }
 
-    /// <summary>About-me card · the full bio as markdown. Unset bios render
-    /// nothing at all - except in edit mode, where the card hosts the bio
-    /// input itself (the hero no longer carries it). Same card chrome as the
-    /// community widgets.</summary>
+    /// <summary>About-me card - bio as markdown; in edit mode it hosts the bio input itself.</summary>
     private void DrawProfileAboutMe(SpheneProfileData? profile, Vector4 accent,
         bool canEdit)
     {
@@ -3250,10 +2943,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             {
                 if (editing)
                 {
-                    // The bio edit lives here now - keystrokes only update the
-                    // buffer; committing per char would stage the draft early
-                    // and pop the unsaved toast window into existence, which
-                    // steals nav focus mid-typing.
+                    // Keystrokes only update the buffer - committing per char would stage the draft early and pop the toast,
+                    // stealing nav focus mid-typing.
                     var edit = _heroEdit;
                     if (edit.EmojiQueue.ConsumeRefocus())
                     {
@@ -3278,7 +2969,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     }
                     if (descBuf.Length == 0 && !ImGui.IsItemActive())
                     {
-                        // multiline inputs carry no hint flag · painted placeholder
                         ImGui.GetWindowDrawList().AddText(ImGui.GetItemRectMin()
                                 + ImGui.GetStyle().FramePadding + new Vector2(1f, 1f),
                             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted),
@@ -3297,9 +2987,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }, null, actions);
     }
 
-    /// <summary>Up to two recent Chronicles as compact nav rows · the same
-    /// extras the full tab shows (privacy already applied server-side).
-    /// A row lands on the full tab with the entry expanded.</summary>
+    /// <summary>Up to two recent Chronicles as compact nav rows landing on the full tab.</summary>
     private static void DrawChroniclePreviewSection(UserProfileExtrasDto? extras,
         Vector4 accent, bool isOwn, Action onViewAll, Action<long> onOpenPost)
     {
@@ -3332,8 +3020,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                             SpheneUI.Layout.Separator();
                         }
                         var post = blog[i];
-                        // Compact nav row · title + date only, the full
-                        // entry lives on the Chronicles tab.
                         var title = string.IsNullOrWhiteSpace(post.Title)
                             ? "Untitled Chronicle"
                             : post.Title;
@@ -3346,9 +3032,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             (FontAwesomeIcon.ArrowRight, "View all Chronicles", onViewAll));
     }
 
-    /// <summary>Up to three recent gallery photos through the established grid
-    /// · click opens the shared viewer on the FULL gallery collection at the
-    /// clicked image's index.</summary>
+    /// <summary>Up to three recent photos; click opens the shared viewer on the full gallery at the clicked index.</summary>
     private void DrawPhotoPreviewSection(UserProfileExtrasDto? extras,
         string gridGid, string ownerKey, Vector4 accent, bool isOwn,
         Action onViewAll)
@@ -3390,8 +3074,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             (FontAwesomeIcon.ArrowRight, "Open gallery", onViewAll));
     }
 
-    /// <summary>Enters the profile edit flow the banner Edit button drives ·
-    /// used by the About-me pen so the bio is editable from its own section.</summary>
     private void EnterProfileEditMode()
     {
         _profileEditMode = true;
@@ -3415,9 +3097,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         if (theme.BannerBottom.HasValue) _styleBottom = SpheneProfileTheme.ToVector4(theme.BannerBottom.Value);
     }
 
-    /// <summary>The style buffers projected as a live-preview theme · fields
-    /// the editor no longer owns (row/card effects, shimmer) ride through
-    /// from the stored theme so saving cannot wipe them.</summary>
+    /// <summary>Style buffers projected as a live-preview theme; fields the editor no longer owns ride through so saving cannot wipe them.</summary>
     private SpheneProfileTheme PreviewStyleTheme() => _styleBaseTheme with
     {
         Accent = _styleUseAccent ? SpheneProfileTheme.FromVector4(_styleAccent) : null,
@@ -3427,20 +3107,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         BannerBottomOver = _styleBottomOver,
     };
 
-    /// <summary>
-    /// Dedicated style page reached via the hero's "Style" action or the
-    /// "My Profile › Style" breadcrumb. Tab strip + live preview stay pinned
-    /// under the header while the settings cards scroll beneath; Save/Reset
-    /// persist and return to the previous location.
-    /// </summary>
-    /// <summary>Scrollable body of the style editor · the staged-theme
-    /// settings cards for the active preview tab plus the unsaved-changes
-    /// toast.</summary>
+    /// <summary>Style page - tab strip + live preview pinned under the header, settings cards scroll; Save/Reset persist and return.</summary>
+    /// <summary>Scrollable body of the style editor - staged-theme cards plus the unsaved-changes toast.</summary>
     private void DrawStylePage(Vector4 pageAccent)
     {
         var accent = PreviewStyleTheme().AccentColor(pageAccent);
-        // the profile card is the only styled surface left - list-row
-        // styling moved to the supporter list-row studio entirely
         SpheneUI.Layout.SectionCard(() =>
         {
             SpheneUI.Profile.ThemeColorRow("Custom accent color",
@@ -3481,11 +3152,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 Solid: true));
     }
 
-    /// <summary>Fixed chrome of the style editor · the preview-context tab
-    /// strip with Save/Reset docked in its row, then the live preview of the
-    /// staged theme (profile hero card or friends-list row). Drawn in the
-    /// nav content's fixed zone · replaces the old reserve-and-redraw sticky
-    /// header.</summary>
+    /// <summary>Fixed chrome of the style editor - preview tab strip with Save/Reset plus the live preview.</summary>
     private void DrawStyleChrome(Vector4 pageAccent)
     {
         var scale = SpheneUI.Scale;
@@ -3507,8 +3174,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ? GetFriendTexture("hub:profile-draft:banner", _profileBannerBytes)
             : GetBannerTexture(previewProfile);
 
-        // Save/Reset stay docked right on the action row · the profile card
-        // is the only styled surface, so there is no preview tab strip.
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var actionWidth = SpheneUI.Icons.TextButtonWidth(FontAwesomeIcon.Save, "Save style")
             + SpheneUI.Icons.TextButtonWidth(FontAwesomeIcon.Undo, "Reset") + spacing;
@@ -3532,10 +3197,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _styleSeeded = false;
             LeaveStylePage();
         }
-        // the complete profile surface, live-bound to the unsaved buffers  ·
-        // exactly what viewers see (banner, avatar, name, status, tags).
-        // Bounded to the preview column so the banner does not bleed
-        // mid-page.
+        // The complete profile surface live-bound to the unsaved buffers, bounded to the preview column.
         var previewMin = ImGui.GetCursorScreenPos();
         SpheneUI.Profile.Hero(displayName, OwnHeroSubtitle(), previewProfile,
             pfpWrap, bannerWrap, previewTheme,
@@ -3546,7 +3208,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.Dummy(new Vector2(0f, 8f * scale));
     }
 
-    /// <summary>Returns from the style page to wherever the user came from.</summary>
     private void LeaveStylePage()
     {
         if (_navBack.Count > 0)
@@ -3580,9 +3241,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _heroEdit.Feedback = null;
     }
 
-    /// <summary>Stages a <see cref="UserProfileDto"/> patch · non-null fields
-    /// merge into the pending patch so nothing reaches the server until the
-    /// toast's Apply flushes everything in one <c>UserSetProfile</c>.</summary>
+    /// <summary>Stages a UserProfileDto patch - nothing reaches the server until the toast's Apply flushes one UserSetProfile.</summary>
     private void StageProfilePatch(UserProfileDto patch)
     {
         _profilePatch = _profilePatch == null ? patch : _profilePatch with
@@ -3603,8 +3262,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         PruneNoOpProfilePatch();
     }
 
-    /// <summary>Complete-value profile fields must not keep the draft alive
-    /// when the user returns them to the committed server state.</summary>
+    /// <summary>Complete-value fields must not keep the draft alive when returned to committed state.</summary>
     private void PruneNoOpProfilePatch()
     {
         if (_profilePatch is not { } patch) return;
@@ -3649,8 +3307,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private bool ProfileDraftDirty()
         => _profilePatch != null || _profileNameSet || _profileAliasSet;
 
-    /// <summary>Drops every staged profile change without saving and puts the
-    /// visible edit buffers back onto the committed server state.</summary>
+    /// <summary>Drops every staged change and resets the edit buffers to committed state.</summary>
     private void ResetProfileEdits()
     {
         ClearProfileDraftState();
@@ -3659,8 +3316,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _editProfileUi.ResetDraftState();
     }
 
-    /// <summary>Clears only the draft itself. Apply uses this after publishing;
-    /// the edit buffers then already contain the values that were just sent.</summary>
+    /// <summary>Clears only the draft - Apply uses this after publishing.</summary>
     private void ClearProfileDraftState()
     {
         _profilePatch = null;
@@ -3702,8 +3358,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         if (_profilePatch is not { } patch) return 0;
         var profile = _spheneProfileManager.GetSpheneProfile(new UserData(_apiController.UID));
         var count = 0;
-        // A tier change can move both masks at once (Everyone <-> Private
-        // flips two bits) - count changed sections, not changed bits.
+        // A tier change can move both masks at once - count changed sections, not changed bits.
         if (patch.Visibility != null || patch.Audience != null)
         {
             count += ProfileAudience.TierChangeCount(profile.Visibility,
@@ -3718,10 +3373,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return count;
     }
 
-    /// <summary>Commits the staged profile edits: alias rename and display
-    /// name through their dedicated endpoints, then one merged
-    /// <c>UserSetProfile</c>. A failed alias rename keeps the draft so the
-    /// user can fix and retry.</summary>
+    /// <summary>
+    /// Commits staged edits: alias rename and display name via their endpoints, then one merged UserSetProfile;
+    /// a failed rename keeps the draft.
+    /// </summary>
     private async Task ApplyProfileDraftAsync()
     {
         try
@@ -3758,8 +3413,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Opens the photo studio's file browser for the avatar or banner  · 
-    /// the rendered result is uploaded as the profile image.</summary>
+    /// <summary>Opens the photo studio for avatar/banner - the render uploads as the profile image.</summary>
     private void PickAndCropImage(PhotoStudioTarget target)
     {
         Mediator.Publish(new OpenPhotoStudioMessage(null, target, prepared =>
@@ -3782,13 +3436,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>Friends list of paired users; selecting one shows their themed profile inline.</summary>
-    /// <summary>
-    /// Landing page: banner hero with avatar and status, live stats, quick
-    /// access into every hub section, a community/news area and the supporter
-    /// promo · the single place where the hub converges.
-    /// </summary>
-    /// <summary>Bottom strip of the nav rail reserved for the brand
-    /// lockup · scroll content always ends above it.</summary>
+    /// <summary>Landing page: banner hero, live stats, quick access into every section, community/news area and the supporter promo.</summary>
     private static float RailFooterHeight => 58f * SpheneUI.Scale;
 
     private void DrawHomePage(Vector4 accent)
@@ -3799,10 +3447,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawHomeHero(profile, accent);
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.CardGap);
 
-        // two-column dashboard · feed on the left, the consolidated rail on
-        // the right: the stat summary (absorbing the old quick-nav tiles) on
-        // top of the compact community discover card. A single table row
-        // gives both columns their own content width + independent height.
         using (var cols = SpheneUI.Layout.BeginCardColumns("##home-cols", 2))
         {
             if (cols.Success)
@@ -3820,12 +3464,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Consolidated "Overview" card for the home side rail - online friends,
-    /// joined shells, pending items and the news status as clickable rows
-    /// that deep-link to their pages (replaces the quick-nav tiles, which
-    /// repeated the same figures).
-    /// </summary>
+    /// <summary>Consolidated "Overview" card - online friends, joined shells, pending items and news status as clickable deep-link rows.</summary>
     private void DrawHomeGlanceCard(Vector4 accent)
     {
         var online = 0;
@@ -3871,8 +3510,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }, title: "Overview", icon: FontAwesomeIcon.ChartBar, accentColor: accent);
     }
 
-    /// <summary>Single stat row inside the Overview card - tinted icon plate,
-    /// muted label, right-aligned value, whole row clickable.</summary>
     private static void DrawGlanceRow(string key, FontAwesomeIcon icon, Vector4 tint,
         string label, string value, Action onClick)
     {
@@ -3917,17 +3554,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The community activity feed: news, events and photos across the
-    /// user's syncshells, newest first. The header carries title +
-    /// refresh; the latest 10 activities sit in a compact internal scroll
-    /// viewport above a persistent "Community overview" footer link; each
-    /// row deep-links into the owning shell's community page.
+    /// Community activity feed - latest 10 rows in an internal scroll viewport above a "Community overview" footer link;
+    /// rows deep-link into owning shells.
     /// </summary>
     private void DrawHomeFeedCard(Vector4 accent)
     {
         _communityFeed.EnsureRequested();
-        // Title actions: the overview jump nav first, the in-place refresh
-        // second - the same order the community overview card uses.
         (FontAwesomeIcon Icon, string Tooltip, Action OnClick)?[] feedActions =
         [
             (FontAwesomeIcon.ArrowRight, "Open the full community overview",
@@ -3955,8 +3587,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             else if (items.Count == 0 && _communityFeed.RefreshFailed)
             {
-                // First-page outage - an honest error state with a manual
-                // retry instead of the misleading "nothing new" empty card.
+                // First-page outage - an honest error state with manual retry instead of a misleading empty card.
                 SpheneUI.Layout.EmptyState(FontAwesomeIcon.ExclamationTriangle,
                     "Couldn't load the feed",
                     "The community feed could not be reached - it retries on its own, or try again now.",
@@ -3975,22 +3606,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             else
             {
-                // The inner viewport always fills to the bottom of the
-                // visible page - the same contract the community overview's
-                // activity stream uses, so scrolling happens inside the card
-                // and the page below never fights it. The preview still caps
-                // at 10 items behind the "Community overview" footer link.
-                // FillToViewBottomHeight is scroll-invariant, so the size
-                // only follows window height, never page scroll.
-                // Fill contract identical to DrawRecentActivity on the
-                // community overview: the card's outer edge lands one
-                // ItemSpacing above the page bottom. The reserve is exactly
-                // what the parent cursor consumes below the viewport inside
-                // the card - the card's bottom padding - plus TWO ItemSpacing:
-                // one for the hair the edge leaves above the baseline, one for
-                // the trailing spacing ImGui's ItemSize counts after the last
-                // widget (CursorMaxPos includes it - an unreserved notch of
-                // phantom scroll range, the exact residual reported here).
+                // The inner viewport fills to the page bottom like the community overview's stream - scrolling happens inside the card.
+                // The reserve is the card's bottom padding plus two ItemSpacing: one hair above the baseline,
+                // one trailing spacing ImGui counts after the last widget (unreserved = phantom scroll range).
                 var footerReserve = SpheneUI.Spacing.CardPadding.Scaled
                     + ImGui.GetStyle().ItemSpacing.Y * 2f;
                 var feedH = SpheneUI.Layout.FillToViewBottomHeight(footerReserve);
@@ -4001,8 +3619,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     var any = false;
                     foreach (var item in items)
                     {
-                        // Activity-on-your-content rows live in the
-                        // community Activity tab, never in a feed.
+                        // Activity-on-your-content rows live in the Activity tab, never in a feed.
                         if (item.Kind is SyncshellFeedItemKind.Comment
                             or SyncshellFeedItemKind.Reaction or SyncshellFeedItemKind.Rsvp)
                         {
@@ -4013,8 +3630,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         {
                             SpheneUI.Layout.ItemSeparator();
                         }
-                        // actor in the key - reaction/comment rows can share
-                        // the same target id across different users.
                         if (FeedItemRow.Draw($"feed-{item.Kind}-{item.Id}-{item.ActorUid}", item, "hub:",
                                 fallbackAccent: accent, onActorClick: NavigateToAuthor,
                                 profileFor: ProfileForUid, shellAvatarFor: ShellAvatar,
@@ -4027,8 +3642,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         shown++;
                         any = true;
                     }
-                    // Stream-tail jump link - clickable text, not a button -
-                    // the persistent nav lives on the card's title actions.
                     if (any)
                     {
                         SpheneUI.Layout.ItemSeparator();
@@ -4044,16 +3657,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
         }, title: "Community feed", icon: FontAwesomeIcon.Newspaper,
             accentColor: accent, actions: feedActions);
-        // No trailing space after a fill-height card - it would sit below
-        // the card edge, inflate the gap to the page bottom and leak a few
-        // px of phantom page scroll.
+        // No trailing space after a fill-height card - it would leak phantom page scroll.
     }
 
-    /// <summary>Deep-link routing for feed rows. Section-tagged rows land on
-    /// the owning shell's community tab + drill-in. Chronicle rows - a blog
-    /// post or activity on one - route through the same deep-link the
-    /// notification inbox uses: the TARGET owner decides the host profile
-    /// (never the interactor's), with the post id and comment focus attached.</summary>
+    /// <summary>
+    /// Deep-link routing for feed rows: section-tagged rows land on the owning shell's community tab;
+    /// chronicle rows route via the TARGET owner's profile.
+    /// </summary>
     private bool IsCommunityMember(string gid)
         => _pairManager.GroupPairs.Keys.Any(group => string.Equals(group.Group.GID, gid, StringComparison.Ordinal));
 
@@ -4083,8 +3693,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Pair lookup by UID across direct pairs and shell co-members -
-    /// the two populations the blog origin rule can emit.</summary>
     private Pair? FindPairByUid(string uid)
     {
         foreach (var p in _pairManager.DirectPairs)
@@ -4101,12 +3709,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return null;
     }
 
-    /// <summary>
-    /// Discover card in the home side rail: up to four publicly listed
-    /// shells the user has not joined, as compact row entries. A row opens
-    /// the public community preview; the footer link and the title action
-    /// deep-link to the Syncshells Discover tab.
-    /// </summary>
+    /// <summary>Discover card - up to four publicly listed unjoined shells; rows open the public community preview.</summary>
     private void DrawHomeDiscoverCard(Vector4 accent)
     {
         EnsureDirectoryLoaded();
@@ -4181,11 +3784,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             accentColor: accent, actions: discoverActions);
     }
 
-    /// <summary>
-    /// The landing hero: the user's own banner bleeds across the card (with a
-    /// scrim for readability), a big avatar with presence dot carries the
-    /// greeting and status line · the community-page masthead.
-    /// </summary>
+    /// <summary>The landing hero - own banner bleeds across the card, avatar + presence dot carry greeting and status.</summary>
     private void DrawHomeHero(SpheneProfileData profile, Vector4 accent)
     {
         var avatar = GetAvatarTexture(profile);
@@ -4195,9 +3794,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             var scale = SpheneUI.Scale;
             var drawList = ImGui.GetWindowDrawList();
-            // ringPad keeps the avatar's outer ring inside the content clip  · 
-            // the table cell clips at the content origin and would cut the
-            // ring's top/left edge.
             var ringPad = 3f * scale;
             var avatarSize = 58f * scale;
             var avatarPos = ImGui.GetCursorScreenPos() + new Vector2(ringPad, ringPad);
@@ -4228,14 +3824,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var textX = avatarPos.X + avatarSize + 14f * scale;
             var statusLine = SpheneUI.Profile.StatusLineText(profile, out _);
 
-            // card's inner right edge · measured from the content region, not
-            // the window, so pinned controls never overhang the card
+            // Card's inner right edge measured from the content region so pinned controls never overhang.
             var rightX = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
 
             var titleY = avatarPos.Y;
             ImGui.SetCursorScreenPos(new Vector2(textX, titleY));
-            // supporters see no CTA - the card stays clean · everyone else
-            // gets the joined Patreon|perks split plus a small Ko-fi tip chip
             var ctaW = supporter ? 0f : 230f * scale;
             var supporterExtraW = supporter
                 ? SpheneUI.Layout.BadgeWidth("SUPPORTER") + 28f * scale : 0f;
@@ -4267,9 +3860,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Text.Muted($"· {SpheneUI.Text.Ellipsize(statusLine, MathF.Max(40f * scale, statusMaxW))}");
             var statusMax = ImGui.GetItemRectMax();
 
-            // right-pinned CTA · supporters get none, others the joined
-            // Patreon|perks split - perks opens the preview window · the small
-            // Ko-fi chip next to it is a plain tip link (no perks)
+            // Right-pinned CTA - Patreon|perks split plus a plain Ko-fi tip link for non-supporters.
             var frameH = 30f * scale;
             var ctaY = avatarPos.Y + (avatarSize - frameH) * 0.5f;
             var rightBottom = ctaY + frameH;
@@ -4295,7 +3886,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 }
             }
 
-            // friends strip · online friends live inside the hero itself
             var stripY = MathF.Max(avatarPos.Y + avatarSize,
                 MathF.Max(statusMax.Y, rightBottom)) + 12f * scale;
             var stripLeft = avatarPos.X - ringPad;
@@ -4308,11 +3898,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }, accentColor: supporter ? gold : accent, id: "home-hero");
     }
 
-    /// <summary>
-    /// Online friends woven into the hero banner: a mini avatar cluster
-    /// (click one to open their profile), the online count, and a right-pinned
-    /// "View all" link · the landing page's community signal without a tile.
-    /// </summary>
+    /// <summary>Online friends woven into the hero: avatar cluster, online count and a right-pinned "View all" link.</summary>
     private void DrawHeroFriendsStrip(float rightX)
     {
         var scale = SpheneUI.Scale;
@@ -4396,10 +3982,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.SetCursorScreenPos(new Vector2(rowTop.X, rowTop.Y + avatarSize));
     }
 
-    /// <summary>
-    /// Muted inline text with a text-width-only invisible button: hover lifts
-    /// the background like a toggle row · no visible chrome, still clickable.
-    /// </summary>
+    /// <summary>Muted inline text with a text-width-only invisible button.</summary>
     private static void DrawHeroTextLink(Vector2 pos, string text, string tooltip, Action onClick)
     {
         var scale = SpheneUI.Scale;
@@ -4430,9 +4013,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private static Vector4 CommunityAccent => SpheneUI.Theme.Current.AccentBlue;
 
-    /// <summary>Page help shared by the nav rail's "?" dock and the page's
-    /// own registration · one source so both affordances show the same
-    /// flyout.</summary>
+    /// <summary>Page help shared by the rail's "?" dock and the page's own registration.</summary>
     private static void HomeHelpContent()
     {
         SpheneUI.Text.Colored("Home", SpheneUI.Colors.TextPrimary);
@@ -4518,7 +4099,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             return;
         }
 
-        // Friends tab · requests first like the mock, then the list
         if (_friendsIncoming.Count > 0)
         {
             DrawFriendRequestCards(_friendsIncoming, accent, cap: 3);
@@ -4549,11 +4129,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Fixed toolbar of the Friends list · search + Add Friend row and the
-    /// section chips. Runs in the nav content's fixed zone and stages the
-    /// request/pair snapshots the scrollable body then renders.
-    /// </summary>
+    /// <summary>Fixed toolbar of the Friends list - search + Add Friend row and section chips.</summary>
     private void DrawFriendsToolbar(Vector4 accent)
     {
         _friendsIncoming = _pairManager.GetInboundIndividualPairRequestsSnapshot();
@@ -4566,7 +4142,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         _friendsDirect = _pairManager.DirectPairs;
 
-        // search + add · one row under the header
         var scale = SpheneUI.Scale;
         var addW = 130f * scale;
         var searchW = SpheneUI.Controls.BoundedAvailX() - addW
@@ -4587,8 +4162,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.AttachTooltip("Open pair requests to add a friend");
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 
-        // filter chips with counts + icons · wraps to a second row before
-        // any chip would overhang, so the minimum window width stays clean
         _friendsGroupOnly.Clear();
         foreach (var p in _pairManager.PairsWithGroups.Keys)
         {
@@ -4639,10 +4212,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private bool _notesOverwriteExistingLabels;
     private string _friendWhitelistUid = string.Empty;
 
-    /// <summary>
-    /// The Notes sub-page of Friends · pair-note backup transfer plus the
-    /// defaults that decide when a note popup appears for a new pair.
-    /// </summary>
+    /// <summary>Notes sub-page - pair-note backup transfer plus note-popup defaults.</summary>
     private void DrawFriendsNotesPage(Vector4 accent)
     {
         SpheneUI.Layout.SectionCard(() =>
@@ -4695,10 +4265,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }, "Labels & Popups", accent, icon: FontAwesomeIcon.Tags);
     }
 
-    /// <summary>
-    /// The Whitelist sub-page of Friends · the raw handle list backing the
-    /// per-friend shield toggle on the rows, for users not in your pair list.
-    /// </summary>
+    /// <summary>Whitelist sub-page - the raw handle list behind the per-friend shield toggle.</summary>
     private void DrawFriendsWhitelistPage(Vector4 accent)
     {
         var scale = SpheneUI.Scale;
@@ -4755,8 +4322,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             icon: FontAwesomeIcon.ShieldAlt);
     }
 
-    /// <summary>Resolves a handle entry (UID or alias) to a known pair,
-    /// or null when it belongs to nobody in the pair list.</summary>
     private Pair? ResolvePairByHandle(string entry)
     {
         var pair = _pairManager.GetPairByUID(entry);
@@ -4789,11 +4354,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     StringComparison.OrdinalIgnoreCase) ?? false));
     }
 
-    /// <summary>
-    /// One whitelist entry as a player row - the same <see cref="SpheneUI.Profile.FriendRow"/>
-    /// renderer the friends list uses, with pair presence when the handle
-    /// resolves and a raw-handle fallback when it does not.
-    /// </summary>
+    /// <summary>One whitelist entry as a player row - FriendRow renderer with pair presence or raw-handle fallback.</summary>
     private void DrawWhitelistRow(string entry, float rowGap)
         => DrawUserHandleRow(entry, ResolvePairByHandle(entry),
             "Whitelisted · not in your pairs", FontAwesomeIcon.Trash,
@@ -4806,11 +4367,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             },
             rowGap, navigateOnClick: true);
 
-    /// <summary>
-    /// One blocked UID as a player row - same renderer and resolution as the
-    /// whitelist rows, with live pair presence when the user is still known
-    /// and an Unblock action instead of a delete.
-    /// </summary>
     private void DrawBlockedRow(string uid, float rowGap)
         => DrawUserHandleRow(uid, ResolvePairByHandle(uid), "Blocked",
             FontAwesomeIcon.Unlock,
@@ -4823,11 +4379,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             },
             rowGap, navigateOnClick: false);
 
-    /// <summary>
-    /// Shared player-row renderer for handle-based lists (whitelist, blocked)
-    /// - avatar, resolved name/presence when a pair exists, raw-handle
-    /// fallback otherwise, one trailing action button.
-    /// </summary>
+    /// <summary>Shared player-row renderer for handle-based lists - avatar, resolved name/presence, one trailing action.</summary>
     private void DrawUserHandleRow(string entry, Pair? pair, string unresolvedPresence,
         FontAwesomeIcon actionIcon, string actionTooltip, Action onAction,
         float rowGap, bool navigateOnClick)
@@ -4902,10 +4454,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         ImGui.SetCursorScreenPos(new Vector2(pos.X + width - actPad - actBtn,
             pos.Y + (rowH - actBtn) * 0.5f));
-        // Icons.Button seeds its widget id from the glyph alone - every row
-        // sharing the same action icon would collide on one id, so the
-        // button runs under the row's own scope (same fix the friend strip
-        // uses); width keeps the widget inside the reserved action column.
+        // Icons.Button seeds its widget id from the glyph alone -
+        // the button runs under the row's own scope so rows do not collide.
         using var handleActionScope = ImRaii.PushId($"handle-actions-{rowKey}");
         if (SpheneUI.Icons.Button(actionIcon, height: actBtn, width: actBtn))
         {
@@ -4916,10 +4466,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
 
-    /// <summary>
-    /// Incoming pair requests as cards - avatar, name, status and
-    /// Accept/Decline actions · mirrors the mock's request tiles.
-    /// </summary>
     private void DrawFriendRequestCards(IReadOnlyList<Pair> incoming,
         Vector4 accent, int cap = 0)
     {
@@ -4957,9 +4503,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             + pad + btnH;
         var pos = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
-        // The card button must not cover the accept/decline strip - the
-        // first-submitted widget claims the hover id and would swallow
-        // every click meant for the two action buttons.
+        // The card button must not cover the accept/decline strip - the first-submitted widget would claim the hover id.
         var clicked = ImGui.InvisibleButton($"##req{pair.UserData.UID}",
             new Vector2(cellW, cardH - pad - btnH - 2f * scale));
         var hovered = ImGui.IsItemHovered();
@@ -5036,10 +4580,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.SetCursorScreenPos(new Vector2(pos.X, max.Y));
     }
 
-    /// <summary>
-    /// Blocked UIDs - local list, request entries and friends carrying a
-    /// blocked UID are hidden elsewhere. Unblock restores them.
-    /// </summary>
+    /// <summary>Blocked UIDs - hidden elsewhere; Unblock restores them.</summary>
     private void DrawBlockedList()
     {
         var blocked = _configService.Current.BlockedUserUids;
@@ -5091,7 +4632,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         IEnumerable<Pair> pairs, string filter = "")
     {
         var any = false;
-        // Online friends first, then the rest · both passes keep list order.
         foreach (var onlinePass in new[] { true, false })
         {
             foreach (var pair in pairs)
@@ -5159,9 +4699,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var width = ImGui.GetContentRegionAvail().X;
         var drawList = ImGui.GetWindowDrawList();
 
-        // The row button must stop short of the action strip - an
-        // InvisibleButton submitted first would claim the hover id and
-        // swallow every click meant for the overlay buttons.
+        // The row button stops short of the action strip - an InvisibleButton submitted first would claim the hover id.
         var actPad = 10f * scale;
         var actGap = 6f * scale;
         var actBtn = ImGui.GetFrameHeight();
@@ -5176,11 +4714,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var t = SpheneUI.Fx.HoverT(rowId, hovered);
 
         var profile = _spheneProfileManager.GetSpheneProfile(pair.UserData);
-        // the friend's own accent drives their hover glow and avatar ring
         var friendAccent = profile.ProfileTheme.Value.AccentColor(SpheneUI.Palette.SpheneGold);
 
-        // the full friends-list row via the shared renderer · identical to
-        // what the style preview shows for your own entry
+        // The full friends-list row via the shared renderer.
         var friendRowAnim = pair.UserData.IsSupporter && profile.RowImageData.Value.Length > 0
             ? GetFriendRowImage(pair.UserData.UID, profile.RowImageData.Value)
             : null;
@@ -5208,11 +4744,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             NavigateTo(new HubLocation(SpheneHubPage.Friends, null, pair, SubPage: 0));
         }
-        // DM shortcut as the first overlay action - an accent dot marks
-        // unread conversations so the list itself signals pending chats.
-        // Icons.Button seeds its widget id from the glyph alone, so the whole
-        // strip runs under the friend's UID scope - without it every row
-        // shares the same ids and only the topmost buttons respond.
+        // DM shortcut first, accent dot marks unread. The strip runs under the friend's UID scope so button ids do not collide
+        // across rows.
         var hasUnreadChat = _chatService.HasUnread(pair.UserData.UID);
         float ActionX(int indexFromRight) => pos.X + width - actPad
             - actBtn * indexFromRight - actGap * (indexFromRight - 1f);
@@ -5238,8 +4771,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Palette.SpheneGold));
         }
 
-        // whitelist + block actions overlaid at the row's right edge - the
-        // gauge reads as a status: fixed neutral pill off, status green on
+        // Whitelist + block actions overlaid at the row's right edge.
         var banH = actBtn;
         var uidsToIgnore = _playerPerformanceConfigService.Current.UIDsToIgnore;
         var whitelisted = uidsToIgnore.Contains(pair.UserData.UID, StringComparer.Ordinal)
@@ -5308,9 +4840,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private long? _viewingAnnouncementId;
     private bool _announcementEditMode;
 
-    // Admin editor buffers · seeded once per editing target, submitted via the
-    // hub admin methods. _editorSeededId = which announcement the buffers
-    // belong to (-1 = new draft, long.MinValue = not seeded yet).
     private long _editorSeededId = long.MinValue;
     private string _editorTitle = string.Empty;
     private int _editorCategory;
@@ -5332,15 +4861,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private static readonly string[] AnnouncementCategoryLabels =
         ["News", "Event", "Maintenance", "Patch"];
 
-    /// <summary>
-    /// News & Updates - Sphene-side announcements: plugin releases,
-    /// server notices and community feed highlights as media cards with
-    /// badges, like the mock's news wall.
-    /// </summary>
-    /// <summary>Fixed chrome of News &amp; Updates · release-art hero banner
-    /// (identity overlay = the designed page banner) plus the kind filter
-    /// chips and the staff create chip. Drawn in the nav content's fixed
-    /// zone so it stays put while the article list scrolls.</summary>
+    /// <summary>News &amp; Updates - announcements, releases and feed highlights as media cards.</summary>
+    /// <summary>Fixed chrome of News &amp; Updates - release hero banner plus kind filter chips and the staff create chip.</summary>
     private void DrawNewsChrome(Vector4 accent)
     {
         var scale = SpheneUI.Scale;
@@ -5349,8 +4871,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         SpheneUI.Layout.RegisterPageHelp("news", NewsHelpContent);
 
-        // hero banner · newest release art with the page identity overlaid,
-        // like the release-notes banner (mockup's branded page header).
+        // Hero banner - newest release art with the page identity overlaid.
         var heroUrl = _newsChangelog?.FirstOrDefault(
             e => !string.IsNullOrWhiteSpace(e.Banner))?.Banner;
         var heroBytes = heroUrl != null
@@ -5395,7 +4916,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         }
 
-        // filter chips · icon + label sized to content (labels never clip)
+        // Filter chips sized to content (labels never clip).
         (string Label, FontAwesomeIcon Icon)[] chips =
         [
             ("All", FontAwesomeIcon.LayerGroup),
@@ -5415,7 +4936,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
         }
 
-        // admin entry · editors get a create chip next to the filters
         if (isStaff)
         {
             ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
@@ -5439,8 +4959,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _announcements.EnsureStaffRequested();
         }
 
-        // Detail branch · the reader/editor replace the feed so back/forward
-        // lands on the article, not on the list.
+        // Reader/editor replace the feed so back/forward lands on the article.
         if (_announcementEditMode && (_apiController.IsAdmin || _apiController.IsModerator))
         {
             DrawAnnouncementEditor(accent);
@@ -5459,8 +4978,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         var logoWrap = SpheneBrandIcons.SpheneLogo();
 
-        // unified list, newest first · every card carries a real date so
-        // ordering stays honest across kinds.
         var cards = new List<NewsCardData>(16);
         foreach (var rel in _newsChangelog ?? [])
         {
@@ -5489,8 +5006,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     null, (int)SettingsUi.SettingsPage.ReleaseNotes,
                     ReleaseVersion: rel.Version))));
         }
-        // staff see drafts merged into the feed · a draft card jumps straight
-        // into the editor, published ones open the reader.
         var announcementSource = isStaff && _announcements.StaffItems.Count > 0
             ? _announcements.StaffItems
             : _announcements.Items;
@@ -5600,11 +5115,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _ => SpheneUI.Palette.CrystalBlue,
         };
 
-    /// <summary>
-    /// Announcement reader · the release-detail hero language applied to the
-    /// persisted article: edge-to-edge banner, left fade + bottom scrim,
-    /// category badge, title, date and author, then the markdown body.
-    /// </summary>
+    /// <summary>Announcement reader - the release-detail hero language applied to the persisted article.</summary>
     private void DrawAnnouncementReader(long id, Vector4 accent)
     {
         var scale = SpheneUI.Scale;
@@ -5654,9 +5165,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var bannerBytes = _announcements.GetCachedImage(ann.BannerImageUrl);
         var wrap = bannerBytes != null
             ? SpheneUI.Media.Texture($"ann:{id}", () => bannerBytes) : null;
-        // The article keeps its "?" locally at the title edge · no rail
-        // entry exists for an open announcement, and the dock rides the
-        // header row so neither title branch pays an extra line for it.
         var articleHelpId = $"announcement-{id}";
         void DrawArticleHelp()
         {
@@ -5707,11 +5215,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// The announcement hero - banner image under the badge/date overlay.
-    /// Shared by the reader and the editor preview so both render the
-    /// identical article chrome.
-    /// </summary>
+    /// <summary>Announcement hero shared by the reader and the editor preview.</summary>
     private static void DrawAnnouncementHero(ImDrawListPtr dl, Vector2 min, Vector2 max,
         IDalamudTextureWrap wrap, string badge, Vector4 badgeColor, string title,
         string meta)
@@ -5778,19 +5282,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         dl.AddText(font, titleSize, new Vector2(tx, titleY), white, displayTitle);
     }
 
-    /// <summary>
-    /// Admin announcement editor · create (id −1) or update. Fields seed once
-    /// per target; the live preview renders through the same markdown pipeline
-    /// the reader uses. Publish/Delete run on a task so the UI never blocks.
-    /// </summary>
+    /// <summary>Admin announcement editor - create (id -1) or update; fields seed once per target, Publish/Delete run on a task.</summary>
     private void DrawAnnouncementEditor(Vector4 accent)
     {
         var scale = SpheneUI.Scale;
         var editing = _viewingAnnouncementId.GetValueOrDefault(-1);
         var isNew = editing <= 0;
 
-        // never seed buffers from a miss · an empty form would clobber the
-        // row on save, so edits wait until the source row is actually known.
+        // Never seed buffers from a miss - an empty form would clobber the row on save.
         if (!isNew && FindAnnouncementAnywhere(editing) == null)
         {
             if (_announcements.IsLoading)
@@ -5823,8 +5322,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         _announcementComposer.MentionProvider ??= AnnouncementMentionCandidates;
 
-        // Editor keeps its "?" locally at the title edge · no rail entry
-        // exists for the editor subpage.
         SpheneUI.Layout.PageHeader(isNew ? "New Announcement" : "Edit Announcement",
             "announcement-editor", () =>
         {
@@ -5984,8 +5481,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             description: "Hero art, outbound link and publish state.");
     }
 
-    /// <summary>Right column - a live article preview using the reader's hero
-    /// composition, the shared markdown pipeline and the entity-chip overlay.</summary>
+    /// <summary>Right column - live article preview via the reader's hero and shared markdown pipeline.</summary>
     private void DrawAnnouncementEditorPreview(Vector4 accent)
     {
         var scale = SpheneUI.Scale;
@@ -6046,9 +5542,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             description: "Exactly what readers get - hero, body and link.");
     }
 
-    /// <summary>Studio pick + media-store upload for the hero banner - routes
-    /// through the composer's shared studio picker so the pick keeps the
-    /// announcement-banner crop spec (3:1, 1200w).</summary>
+    /// <summary>Studio pick + media-store upload for the hero banner (announcement-banner crop: 3:1, 1200w).</summary>
     private void PickAnnouncementBanner()
     {
         if (_bannerPickTask is { IsCompleted: false }
@@ -6077,8 +5571,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         });
     }
 
-    /// <summary>Mention typeahead candidates for announcements - the paired
-    /// friend list, same label/detail contract the community composer uses.</summary>
+    /// <summary>Mention typeahead candidates - the paired friend list.</summary>
     private IEnumerable<MarkdownComposer.MentionCandidate> AnnouncementMentionCandidates()
         => _pairManager.DirectPairs.Select(p
             => new MarkdownComposer.MentionCandidate(p.UserData.UID,
@@ -6103,8 +5596,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _editorBanner = src?.BannerImageUrl ?? string.Empty;
         _editorLink = src?.LinkUrl ?? string.Empty;
         _editorPinned = src?.IsPinned ?? false;
-        // new articles start as drafts · publishing is an explicit choice,
-        // not a footgun. Edits keep the row's current draft state.
         _editorDraft = src?.IsDraft ?? editing <= 0;
         _editorCategory = 0;
         if (src?.Category is { } cat)
@@ -6121,10 +5612,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Announcement lookup across the public list and (for staff) the draft-
-    /// inclusive admin list · null when the row is gone from both.
-    /// </summary>
+    /// <summary>Announcement lookup across the public list and the draft-inclusive admin list.</summary>
     private AnnouncementDto? FindAnnouncementAnywhere(long id)
     {
         foreach (var a in _announcements.Items)
@@ -6171,8 +5659,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
            || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
            || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Client mirror of the server rule - banner refs additionally
-    /// accept uploaded media-store images: <c>media:{40-hex}</c>.</summary>
+    /// <summary>Client mirror of the server rule - banner refs additionally accept media-store images: media:{40-hex}.</summary>
     private static bool IsValidBannerRef(string? url)
     {
         if (IsHttpUrl(url)) return true;
@@ -6273,27 +5760,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly List<SpheneUI.Controls.TabItem> _communityTabItems = [];
     private readonly List<SyncshellCommunityFeedItemDto> _communityFeedScratch = [];
 
-    /// <summary>
-    /// Fixed page chrome for the nav-content layout · drawn in the parent
-    /// window above the scroll child (banner, top tabs). Returns the height
-    /// consumed from the content origin; 0 for pages without fixed chrome.
-    /// </summary>
+    /// <summary>Fixed page chrome drawn above the scroll child; returns the consumed height (0 for pages without fixed chrome).</summary>
     private float PageFixedChrome(Vector2 contentMin, Vector4 accentMe,
         Vector4 accentCommunity)
     {
         var pad = SpheneUI.Spacing.PagePadding.Scaled;
         ImGui.SetCursorScreenPos(contentMin + new Vector2(pad, pad));
-        // Hero banner bleeds pane-wide · inside a scroll child the pane IS
-        // the child, but the fixed zone's enclosing window is the whole hub
-        // frame (rail included), so the bleed rect must be passed
-        // explicitly or the banner paints over the sidebar.
         var heroHost = new SpheneUI.Profile.HeroHost(contentMin,
             new Vector2(ImGui.GetWindowPos().X + ImGui.GetWindowSize().X,
                 contentMin.Y));
-        // The fixed zone runs in the hub window's flow - SetCursorScreenPos
-        // leaves the line origin at the window edge (under the rail), so
-        // every wrapped line and TabBar would snap back there. Re-anchor it
-        // to the content edge for the whole chrome dispatch.
+        // Re-anchor the line origin to the content edge - wrapped lines and TabBar would snap back under the rail.
         var chromeIndent = SpheneUI.Layout.FlowIndentTo(contentMin.X + pad);
         switch (_activePage)
         {
@@ -6336,13 +5812,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return fixedBottom - contentMin.Y;
     }
 
-    /// <summary>
-    /// Community - the hub where everything the user's syncshells publish
-    /// lands. A compact purple banner carries the identity plus the
-    /// joined-shell counters and affordances, the shared
-    /// <see cref="SpheneUI.Controls.TabBar"/> strip sits on its own row
-    /// below it, and the feed runs full width underneath.
-    /// </summary>
+    /// <summary>Community - the hub where syncshell content lands: identity banner, tab strip, feed underneath.</summary>
     private void DrawCommunityPage(Vector4 accent)
     {
         _communityFeed.EnsureRequested();
@@ -6423,7 +5893,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private void DrawCommunityOverview(IReadOnlyList<SyncshellCommunityFeedItemDto> items, Vector4 accent)
     {
-        // Capture the viewport edge before entering the auto-height table and card.
         var bodyBottom = ImGui.GetCursorScreenPos().Y + ImGui.GetContentRegionAvail().Y;
         if (SpheneUI.Controls.BoundedAvailX() < 740f * SpheneUI.Scale)
         {
@@ -6462,9 +5931,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             {
                 if (activity)
                 {
-                    // The stream leads straight into content rows - no
-                    // highlights preview and no inner "Recent Activity"
-                    // section header; the tab bar already names the pane.
                     DrawCommunityCardFeed(items, accent, only: null);
                     DrawCommunityLoadMore(accent);
                 }
@@ -6480,8 +5946,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 : [communities]);
     }
 
-    /// <summary>The left column: Highlights + section heading + the
-    /// selected tab's feed layout, then cursor paging.</summary>
+    /// <summary>Left column: Highlights + heading + the tab's feed layout + cursor paging.</summary>
     private void DrawCommunityMainColumn(
         IReadOnlyList<SyncshellCommunityFeedItemDto> items, Vector4 accent)
     {
@@ -6528,21 +5993,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawCommunityLoadMore(accent);
     }
 
-    /// <summary>Cursor-paged stream tail, Twitter-style: an invisible
-    /// sentinel auto-loads the next page once it scrolls into view - the
-    /// store dedups concurrent page fetches. While a page is in flight a
-    /// muted "Loading..." hint keeps the spot; a failed page swaps in a
-    /// warning + retry link (explicit click only - never an auto-retry
-    /// loop against a dead backend).</summary>
+    /// <summary>
+    /// Cursor-paged stream tail - sentinel auto-loads the next page; loading hint in flight,
+    /// failed page shows warning + retry (no auto-retry loop).
+    /// </summary>
     private static void DrawFeedLoadTail(string id, bool hasMore, bool loading,
         bool failed, Func<Task> load, Vector4 accent)
     {
         if (!hasMore) return;
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-        // Fixed-height tail: the sentinel, loading hint and retry row all
-        // occupy one line-height slot so the host's scroll range never
-        // oscillates when a fetch starts or lands - a shrinking range
-        // clamps ScrollY, which is the sporadic "list snaps back" jump.
+        // Fixed-height tail so the scroll range never oscillates - a shrinking range clamps ScrollY (the "list snaps back" jump).
         if (failed)
         {
             SpheneUI.Text.Colored("Couldn't load more.", SpheneUI.Palette.Warning);
@@ -6560,9 +6020,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             return;
         }
         ImGui.Dummy(new Vector2(1f, ImGui.GetTextLineHeightWithSpacing()));
-        // Prefetch margin: fire while the last ~1.3 viewports are in range -
-        // the next page lands before the user bottoms out, which is what
-        // makes the stream feel endless instead of button-gated.
         var remain = ImGui.GetScrollMaxY() - ImGui.GetScrollY();
         if (remain <= ImGui.GetWindowHeight() * 1.3f)
         {
@@ -6575,9 +6032,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _communityFeed.IsLoading, _communityFeed.PageFailed,
             _communityFeed.LoadMoreAsync, accent);
 
-    /// <summary>Content type each card-feed tab shows · tabs with their own
-    /// layout (photos grid, events list, activity rows) map to null and are
-    /// switched on before this is consulted.</summary>
+    /// <summary>Content type per card-feed tab; own-layout tabs map to null.</summary>
     private static SyncshellFeedItemKind? CommunityTabKind(int tab) => tab switch
     {
         1 => SyncshellFeedItemKind.News,
@@ -6585,9 +6040,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _ => null,
     };
 
-    /// <summary>
-    /// Community identity and live membership totals, with feed and discovery actions on the title row.
-    /// </summary>
+    /// <summary>Community identity and live membership totals, with feed and discovery actions on the title row.</summary>
     private void DrawCommunityBanner(Vector4 accent,
         SpheneUI.Profile.HeroHost host)
     {
@@ -6600,14 +6053,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var plate = 32f * scale;
 
         var bannerH = pad + plate + 6f * scale + lineH + pad;
-        // The bleed starts at the pane's top edge, `pad` above the padded
-        // cursor - reserve only the height below the cursor or the flow
-        // would gain an extra pad of phantom space under the hairline.
+        // Reserve only the height below the cursor or the flow gains phantom pad under the hairline.
         ImGui.Dummy(new Vector2(w, bannerH - pad));
 
-        // Full-bleed wash: window surface under a faint accent gradient
-        // that dissolves toward the bottom - the hero language without
-        // card chrome.
         var bMin = host.Min;
         var bMax = new Vector2(host.Max.X, host.Min.Y + bannerH);
         var surface = ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg];
@@ -6664,12 +6112,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.SetCursorScreenPos(min + new Vector2(0f, bannerH));
     }
 
-    /// <summary>
-    /// The single content-type filter: the shared top-tab strip. Labels
-    /// collapse to icon-only (with tooltips) before they could clip, so the
-    /// strip stays whole at every window width. Tab switches ride the hub's
-    /// <see cref="HubLocation"/> sub-state so back/forward restores them.
-    /// </summary>
+    /// <summary>Content-type filter strip - labels collapse to icon-only before clipping; tab switches ride HubLocation sub-state.</summary>
     private void DrawCommunityTabs(Vector4 accent)
     {
         var scale = SpheneUI.Scale;
@@ -6708,8 +6151,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             NavigateTo(new HubLocation(SpheneHubPage.Community, null, null, hit));
         }
-        // manual refresh - reactions live-patch and content pushes invalidate,
-        // but the user always gets a deterministic re-fetch escape hatch
         ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
         if (SpheneUI.Controls.IconButton("community-feed-refresh",
                 FontAwesomeIcon.SyncAlt, enabled: !_communityFeed.IsLoading))
@@ -6728,13 +6169,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly HashSet<string> _onlineUidScratch = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Folds one syncshell into the member/online UID sets. The honest
-    /// definition, same everywhere the stats appear: the server's
-    /// <c>GroupPairUserInfos</c> roster only carries pinned/staff entries,
-    /// so members = the union of its keys, the client's member pairs and the
-    /// local user (joined shells only reach us as members). Online = the
-    /// distinct online pair UIDs plus self while connected - no +1 fakes,
-    /// no double counting when a pair shares several shells.
+    /// Folds one syncshell into member/online UID sets - members = roster keys + member pairs + self,
+    /// online = distinct online pair UIDs + self.
     /// </summary>
     private void CollectPresence(GroupFullInfoDto group, List<Pair> pairs)
     {
@@ -6761,7 +6197,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Distinct member/online counts for one syncshell.</summary>
     private (int Members, int Online) ShellPresence(GroupFullInfoDto group, List<Pair> pairs)
     {
         _memberUidScratch.Clear();
@@ -6770,8 +6205,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return (_memberUidScratch.Count, _onlineUidScratch.Count);
     }
 
-    /// <summary>The same counts aggregated across every joined syncshell ·
-    /// a person in several shells is still counted once.</summary>
+    /// <summary>Same counts aggregated across every joined syncshell - counted once per person.</summary>
     private (int Members, int Online) TotalPresence()
     {
         _memberUidScratch.Clear();
@@ -6783,20 +6217,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return (_memberUidScratch.Count, _onlineUidScratch.Count);
     }
 
-    /// <summary>The real membership numbers - the same counts the
-    /// Syncshells overview reports.</summary>
+    /// <summary>Real membership numbers - the same counts the Syncshells overview reports.</summary>
     private (int Shells, int Members, int Online) CommunityStats()
     {
         var (members, online) = TotalPresence();
         return (_pairManager.GroupPairs.Count, members, online);
     }
 
-    /// <summary>
-    /// "For You" tab on Overview - the server-ranked digest: community
-    /// content and followed authors' posts, scored by real engagement
-    /// (reactions, comments, views) against recency, followed authors
-    /// boosted. One ranked slice, no paging - a digest, not a stream.
-    /// </summary>
+    /// <summary>"For You" tab - the server-ranked digest slice (engagement vs recency, followed authors boosted), no paging.</summary>
     private void DrawForYouFeed(Vector4 accent)
     {
         _communityFeed.EnsureForYouRequested();
@@ -6840,9 +6268,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Unified feed list - Overview (all kinds) plus the News and
-    /// Blog tabs, in the same compact identity-first row language as the
-    /// Home community feed.</summary>
+    /// <summary>Unified feed list - Overview plus News/Blog tabs in compact identity-first rows.</summary>
     private void DrawCommunityCardFeed(
         IReadOnlyList<SyncshellCommunityFeedItemDto> items, Vector4 accent,
         SyncshellFeedItemKind? only)
@@ -6850,9 +6276,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var any = false;
         foreach (var item in items)
         {
-            // Comment/reaction/RSVP rows are activity ON the viewer's own
-            // content - they live in the Activity tab's stream, never in a
-            // content feed.
+            // Comment/reaction/RSVP rows on the viewer's own content live in the Activity tab, never a content feed.
             if (item.Kind is SyncshellFeedItemKind.Comment
                 or SyncshellFeedItemKind.Reaction or SyncshellFeedItemKind.Rsvp
                 || (only.HasValue && item.Kind != only.Value))
@@ -6901,12 +6325,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.EmptyState(icon, title, hint, accent: accent);
     }
 
-    /// <summary>
-    /// Photos tab - square-thumb grid over the feed's photo rows (cover-crop,
-    /// hover zoom, caption + provenance meta). Click deep-links into the
-    /// owning shell's gallery viewer; missing thumbs degrade to a tinted
-    /// fill with a faint kind glyph.
-    /// </summary>
+    /// <summary>Photos tab - square-thumb grid over feed photo rows; click deep-links into the owning shell's gallery viewer.</summary>
     private void DrawCommunityPhotos(
         IReadOnlyList<SyncshellCommunityFeedItemDto> items, Vector4 accent)
     {
@@ -6991,10 +6410,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextPrimary),
                 SpheneUI.Text.Ellipsize(item.Title, tile));
 
-            // Identity meta: the author's avatar ahead of the
-            // "actor · shell · when" line - resolved through the same
-            // caches the feed rows use (actor profile first, shell avatar
-            // otherwise).
+            // Identity meta - the author's avatar ahead of the "actor · shell · when" line.
             var avatarD = lineH;
             var metaX = min.X;
             IDalamudTextureWrap? avatar = null;
@@ -7054,8 +6470,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Events tab - date-plate cards nearest-first (the feed's
-    /// event rows carry their real <c>StartUtc</c> and location).</summary>
+    /// <summary>Events tab - date-plate cards nearest-first.</summary>
     private void DrawCommunityEvents(
         IReadOnlyList<SyncshellCommunityFeedItemDto> items, Vector4 accent)
     {
@@ -7110,8 +6525,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Activity tab - compact actor-centric rows for comments,
-    /// reactions and RSVPs on the caller's own content.</summary>
+    /// <summary>Activity tab - compact actor-centric rows on the caller's own content.</summary>
     private void DrawCommunityActivity(
         IReadOnlyList<SyncshellCommunityFeedItemDto> items, Vector4 accent)
     {
@@ -7189,8 +6603,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>The whole feed is empty - usually no joined shells · point
-    /// at discovery instead of leaving a dead end.</summary>
+    /// <summary>Whole feed empty (usually no joined shells) - point at discovery.</summary>
     private void DrawCommunityFeedEmpty(Vector4 accent)
     {
         if (_communityFeed.RefreshFailed)
@@ -7214,8 +6627,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return string.IsNullOrWhiteSpace(shell) ? null : shell;
     }
 
-    /// <summary>"actor · shell · when" meta - blog rows have no shell so the
-    /// author carries the origin; activity rows lead with the actor.</summary>
+    /// <summary>"actor · shell · when" meta - blog rows have no shell, activity rows lead with the actor.</summary>
     private static string FeedMeta(SyncshellCommunityFeedItemDto item)
     {
         var actor = item.ActorDisplayName;
@@ -7224,8 +6636,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             : $"{actor} · {FeedMetaTail(item)}";
     }
 
-    /// <summary>The meta line without the leading actor segment - used when
-    /// the actor name is drawn as its own hit target next to it.</summary>
+    /// <summary>Meta line without the leading actor segment - used when the actor is a separate hit target.</summary>
     private static string FeedMetaTail(SyncshellCommunityFeedItemDto item)
     {
         var when = FeedWhen(item.TimestampUtc);
@@ -7234,9 +6645,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ? when : $"{shell} · {when}";
     }
 
-    /// <summary>"2h ago" for the past, "in 3d" for the near future - events
-    /// sort into the feed by their real start time, so future stamps read
-    /// forward instead of collapsing into "soon".</summary>
     private static string FeedWhen(DateTime utc)
     {
         var delta = utc - DateTime.UtcNow;
@@ -7252,9 +6660,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private static IDalamudTextureWrap? FeedThumb(SyncshellCommunityFeedItemDto item)
     {
-        // Media-hash art first (events: preview → banner) - resolved through
-        // the community media cache; while the download is still in flight
-        // this returns null and the caller's plate stays a one-frame fallback.
+        // Media-hash art via the media cache - null while the download is in flight (one-frame fallback).
         if (!string.IsNullOrEmpty(item.ThumbnailMediaHash))
         {
             var wrap = SpheneUI.Media.Texture(
@@ -7267,10 +6673,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 () => Convert.FromBase64String(item.ThumbnailBase64));
     }
 
-    /// <summary>One feed card · a cover-cropped left visual (real thumbnail,
-    /// or a kind-tinted fallback fill with a large faint glyph when no art
-    /// exists) carrying the kind badge on its top-left corner, then title,
-    /// description, provenance meta and a trailing chevron.</summary>
+    /// <summary>One feed card - left visual (art or kind-tinted fallback) + title, description, meta, chevron.</summary>
     private static void DrawNewsCard(string badge, Vector4 badgeColor, string title,
         string? desc, DateTime? date, IDalamudTextureWrap? thumb,
         Vector4 accent, Action? onClick,
@@ -7292,8 +6695,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var clicked = onClick != null
             && ImGui.InvisibleButton("##nc", new Vector2(w, h));
         var hovered = onClick != null && ImGui.IsItemHovered();
-        // The actor link sits inside the card's own hit rect - it can only
-        // steal HoveredId when the card button opts into overlap.
         if (onClick != null)
         {
             ImGui.SetItemAllowOverlap();
@@ -7301,8 +6702,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.PopID();
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
-        // The actor hit zone repositions the cursor absolutely - keep the
-        // post-card cursor so the next card doesn't slide under this one.
         var resumeCursor = ImGui.GetCursorScreenPos();
 
         dl.AddRectFilled(min, max,
@@ -7314,8 +6713,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 hovered ? accent : SpheneUI.Colors.Border, hovered ? 0.7f : 0.38f)),
             radius);
 
-        // Left visual slot · real art cover-cropped, or the kind's gradient
-        // plate with a large centered glyph for entries without images.
+        // Left visual slot - real art cover-cropped or the kind's fallback plate.
         var visMin = min + new Vector2(pad * 0.75f, pad * 0.75f);
         var visMax = visMin + new Vector2(visW, visH);
         if (thumb != null)
@@ -7325,8 +6723,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         else
         {
-            // No art · restrained kind-tinted fill + faint glyph, the
-            // same fallback language as the photos grid.
             dl.AddRectFilled(visMin, visMax, SpheneUI.ColorUtils.ToU32(
                 SpheneUI.ColorUtils.WithAlpha(badgeColor, 0.12f)), 8f * scale);
             if (fallbackIcon.HasValue)
@@ -7358,9 +6754,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.ContrastTextColor(badgeColor)),
             badge);
 
-        // Text column · title leads, meta sits at the top-right, the
-        // description wraps underneath into two lines. A linkable actor name
-        // leads the meta block as its own hit target.
         var actorLink = onActorClick != null && actorUid != null
             && !string.IsNullOrWhiteSpace(actorName);
         var metaText = meta ?? (date.HasValue
@@ -7489,9 +6882,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _chatSealChecks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _chatKeyWarnDismissed = new(StringComparer.Ordinal);
 
-    /// <summary>Cached per-peer "can we seal for this conversation" probe;
-    /// refreshed at most every 30s so a peer that just published keys isn't
-    /// locked out for the session. Null while the first check is in flight.</summary>
+    /// <summary>Cached per-peer "can we seal" probe, refreshed at most every 30s; null while the first check is in flight.</summary>
     private bool? ChatSealReady(string uid)
     {
         if (_chatSealChecks.TryGetValue(uid, out var check)
@@ -7504,11 +6895,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return null;
     }
 
-    /// <summary>
-    /// Direct messages with this friend - history bubbles (own right,
-    /// theirs left) with a fixed-height scroll area and the send row at
-    /// the bottom. Opening the view marks the conversation read.
-    /// </summary>
+    /// <summary>Direct messages - history bubbles, fixed-height scroll area, send row at the bottom; opening marks the conversation read.</summary>
     private void DrawFriendChat(Pair pair, Vector4 accent)
     {
         var uid = pair.UserData.UID;
@@ -7522,8 +6909,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         var w = SpheneUI.Controls.BoundedAvailX();
         var composerLeftInset = SpheneUI.Layout.ScrollAreaContentInset * SpheneUI.Scale;
-        // The composer height is content-driven (1-3 wrapped lines) and has
-        // to be known before the scroll area so the field grows upward.
         var emojiHook = SpheneUI.EmojiPickerHook;
         var showGif = _gifProvider.IsConfigured;
         var frameH = ImGui.GetFrameHeight();
@@ -7544,61 +6929,33 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var composerW = MathF.Max(80f,
             w - settingsButtonSize - settingsGap);
         var composerInnerW = MathF.Max(60f, composerW - composerPadX * 2f - capsW);
-        // matches InputComposerMultiline: the inner child insets text by
-        // FramePadding, so the wrap width is the field minus that inset
         var composerTextW = MathF.Max(40f,
             composerInnerW - ImGui.GetStyle().FramePadding.X * 2f);
         var composerView = _chatEmojiQueue.Codec.Encode(_chatInput);
         var composerLines = Math.Clamp(Helpers.Emoji.ChatComposerWrap.Lines(
             Helpers.Emoji.ChatComposerWrap.Wrap(composerView, composerTextW,
                 s => ImGui.CalcTextSize(s).X).Buf), 1, 3);
-        // the multiline's inner child pads content by FramePadding - the
-        // widget must own that space or the child is permanently scrolled
-        // (and shows a scrollbar) even on a single line
+        // The widget must own the inner child's FramePadding space or the child stays scrolled even on one line.
         var composerInset = ImGui.GetStyle().FramePadding;
         var composerWidgetH = composerLines * lineH + composerInset.Y * 2f;
-        // extra air splits evenly so the first line + caps sit vertically
-        // centered inside the frame
         var composerTop = composerPadY + SpheneUI.Spacing.X4.Scaled * 0.5f;
         var inputH = composerWidgetH + composerTop + composerPadY
             + SpheneUI.Spacing.X4.Scaled * 0.5f;
         var singleLineInputH = lineH + composerInset.Y * 2f + composerTop
             + composerPadY + SpheneUI.Spacing.X4.Scaled * 0.5f;
         var settingsIconCenterY = inputH - singleLineInputH * 0.5f;
-        // caps center on the first text band whatever the line count is
         var composerCapY = (lineH + composerInset.Y * 2f - frameH) * 0.5f;
-        // The scroll area fills everything above strip + composer - reserving
-        // too little pushes them past the view, too much wastes a row. The
-        // blocked-chat hint line is only reserved when it can render.
         var bottomReserve = inputH + ImGui.GetTextLineHeightWithSpacing()
             * (canSeal == false ? 2f : 1f) + SpheneUI.Spacing.X4.Scaled;
         var listH = SpheneUI.Layout.FillToViewBottomHeight(bottomReserve);
 
-        // Hoisted so EndScrollArea below can read the fade strength after
-        // the (possibly clipped) content block.
         var chatAlpha = 1f;
         if (SpheneUI.Layout.BeginScrollArea("chat-scroll",
                 new Vector2(w, listH), chainWheel: false))
         {
-            // Draw through the CHILD's draw list - the parent list is not
-            // clipped by the scroll area, so bubbles painted there overdraw
-            // the strip/composer whenever the content or window resizes.
             var dl = ImGui.GetWindowDrawList();
             var items = _chatService.History(uid);
 
-            // Snap to the newest message on first open, and on new arrivals
-            // only while the view already sits at the bottom - scrolling up
-            // to read history must not be yanked back every frame/message.
-            // Reopening the SAME uid counts as an open too: the child keeps
-            // its previous scroll offset, and _chatScrollUid still matches,
-            // so without the frame-gap check the view restores mid-history.
-            // ScrollMax trails the items drawn this frame by one Begin pass,
-            // and EndScrollArea's bottom spacer grows it a frame later still -
-            // it is gated on LAST frame's scrollMax, so the range can grow
-            // once more AFTER it first looked stable. The snap therefore
-            // holds until the view sits at the bottom and the range has not
-            // moved for two consecutive frames; releasing earlier strands a
-            // few pixels of scroll and keeps the bottom fade lit.
             var frame = ImGui.GetFrameCount();
             var scrollY = ImGui.GetScrollY();
             var scrollMax = ImGui.GetScrollMaxY();
@@ -7607,22 +6964,17 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 || frame != _chatScrollFrame + 1;
             if (switched)
             {
-                // ChatScroll telemetry: Debug level, gated by the
-                // Settings > Diagnostics "Log Level" option (the
-                // DalamudLogger drops Debug before it reaches /xllog).
+                // ChatScroll telemetry at Debug level (gated by Settings > Diagnostics).
                 _logger.LogDebug(
                     "ChatScroll telemetry active - switch uid={Uid} f={Frame} y={Y:0.0} max={Max:0.0}",
                     uid, frame, scrollY, scrollMax);
-                // A freshly opened conversation stays invisible while the
-                // scroll snap converges, then reveals through a fade.
+                // A freshly opened conversation stays invisible until the snap converges, then fades in.
                 _chatIntroActive = true;
                 _chatIntroStart = now;
                 _chatRevealStart = -1.0;
                 _chatScrollDistance = 0f;
                 _chatPrevScrollY = scrollY;
                 _chatWheelUpFrame = -1;
-                // Animated atlases for the previous conversation free their
-                // GPU memory through the deferred media eviction queue.
                 foreach (var key in _chatGifAnimKeys)
                 {
                     SpheneUI.Media.Evict(key);
@@ -7631,15 +6983,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 _chatGifMeta.Clear();
                 _chatGifBytes.Clear();
             }
-            // ImGui wheel scrolling is animated: a wheel tick writes
-            // ScrollTarget once and Scroll eases toward it over many
-            // frames. MouseWheel is nonzero on the tick frame only, so
-            // steering detection must cover the whole sweep - an upward
-            // scrollY delta means the user's wheel animation is still in
-            // flight. Without that coverage a message arriving mid-sweep
-            // re-arms the bottom snap, clobbers the in-flight target and
-            // the view visibly sweeps back toward the newest message
-            // ("springs back" while wheeling up from the bottom).
+            // ImGui wheel scrolling is animated -
+            // MouseWheel is nonzero on the tick frame only, so steering detection must cover the whole sweep. Otherwise a message
+            // arriving mid-sweep re-arms the bottom snap and the view visibly springs back.
             var wheel = ImGui.GetIO().MouseWheel;
             var childHovered = ImGui.IsWindowHovered();
             if (childHovered && wheel > 0f)
@@ -7648,10 +6994,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             if (MathF.Abs(wheel) > 0f)
             {
-                // Unconditional: when the wheel visibly scrolls but no line
-                // appears here, the input never reaches io.MouseWheel at
-                // all; when lines appear with childHovered=false or a
-                // foreign hovered window, something else eats the input.
+                // Diagnostic aid:
+                // wheel scrolls but no line = input never reaches io.MouseWheel.ChildHovered=false = something else eats it.
                 string hoveredName;
                 unsafe
                 {
@@ -7681,8 +7025,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             {
                 _chatScrollPending = true;
                 _chatScrollSettle = 0;
-                // A stale max from another conversation or an earlier snap
-                // must never satisfy the settle check on the first frame.
+                // A stale max from another conversation must never satisfy the settle check on the first frame.
                 _chatScrollLastMax = -1f;
                 _logger.LogDebug(
                     "ChatScroll arm({Reason}) uid={Uid} f={Frame} y={Y:0.0} max={Max:0.0} count={Old}->{New} steer={Steer}",
@@ -7724,25 +7067,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             else if (!switched && MathF.Abs(scrollMax - _chatScrollPrevMax) > 0.5f)
             {
-                // The scrollable range moved without a snap running - window
-                // resize, reflowed bubble wraps or the bottom spacer toggling.
-                // ImGui anchors scroll at the content TOP, so shrinking the
-                // view would dump the messages below the composer edge.
-                // Restoring the saved distance from the bottom re-applies
-                // every frame the range keeps moving, so an interactive
-                // resize drag stays pinned to the same bottom-edge message.
-                // A pure bottom APPEND (new message while reading history)
-                // is the exception: restoring bottom-distance would yank the
-                // view down by the new bubble's height every arrival, so the
-                // top-anchored scrollY must hold instead.
-                // A scroll sweep still moving (either direction) means the
-                // user's wheel/drag animation is in flight. Restoring here
-                // would clobber its target every frame - and scrollMax
-                // drifts by ~1px while scrolling (content-size noise), so
-                // the restore used to fire on virtually every frame and
-                // yank the view back ("springs back while scrolling").
-                // Prepends are structural: a history page landing above
-                // must keep the bottom-distance anchor even mid-sweep.
+                // Scroll range moved without a snap (resize, rewrap, spacer toggle):
+                // ImGui anchors scroll at the content TOP, so restore the saved bottom-distance -
+                // except a pure bottom append (scrollY must hold) and an in-flight sweep. Prepends keep the bottom anchor.
                 var sweepInFlight = userSteers
                     || (scrollMax > 0f
                         && MathF.Abs(scrollY - _chatPrevScrollY) > 0.05f);
@@ -7762,9 +7089,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 }
                 else
                 {
-                    // Top anchor holds for pure appends; during a sweep the
-                    // noise restore is skipped - but the distance must stay
-                    // current so a later real resize still pins correctly.
                     _chatScrollDistance = Math.Clamp(scrollMax - scrollY, 0f, scrollMax);
                     _logger.LogDebug(
                         "ChatScroll hold uid={Uid} f={Frame} y={Y:0.0} max={Max:0.0} dmax={DMax:0.0} app={App} pre={Pre} sweep={Sweep}",
@@ -7775,15 +7099,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             else
             {
-                // Remember where the user left the view: the distance from
-                // the bottom edge is the anchor a later resize restores.
+                // The distance from the bottom edge is the anchor a later resize restores.
                 _chatScrollDistance = Math.Clamp(scrollMax - scrollY, 0f, scrollMax);
             }
             _chatScrollPrevMax = scrollMax;
-            // While the user steers the position latches only after the
-            // sweep ends: a wheel-up sweep may still sit within the 8px
-            // bottom window for its first frames and must not re-arm
-            // stick-to-bottom during that approach.
             _chatWasAtBottom = _chatScrollPending
                 || (!userSteers && scrollY >= scrollMax - 8f);
             _chatPrevScrollY = scrollY;
@@ -7793,12 +7112,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _chatScrollFirstId = items.Count > 0 ? items[0].Dto.Id : Guid.Empty;
             _chatScrollLastId = items.Count > 0 ? items[^1].Dto.Id : Guid.Empty;
 
-            // Intro reveal: the conversation stays hidden until the scroll
-            // has snapped to the bottom AND the first history page landed,
-            // then fades in - the user sees the settled chat instead of the
-            // scroll jump. The alpha only dims the paint: item layout stays
-            // identical, so the scroll range converges while still hidden.
-            // The wait cap keeps a stalled load from hiding it forever.
             if (_chatIntroActive && _chatRevealStart < 0.0
                 && ((!_chatScrollPending && _chatService.IsLoaded(uid))
                     || now - _chatIntroStart > ChatIntroMaxHiddenSeconds))
@@ -7821,9 +7134,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var alphaPushed = chatAlpha < 0.999f;
             if (alphaPushed)
             {
-                // Widget-resolved colors (empty state, body text) ride the
-                // global alpha; the explicit draw-list colors are dimmed
-                // through chatAlpha below.
                 ImGui.PushStyleVar(ImGuiStyleVar.Alpha, chatAlpha);
             }
             if (items.Count == 0)
@@ -7843,15 +7153,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var peerBase = SpheneUI.Layout.NavRailBandColor();
             var peerCol = SpheneUI.ColorUtils.ToU32(
                 SpheneUI.ColorUtils.WithAlpha(peerBase, peerBase.W * chatAlpha));
-            // Meta line runs ~22% smaller and dimmer than the body text -
-            // present but never competing with the message itself.
             var metaRatio = 0.78f;
             var metaSize = ImGui.GetFontSize() * metaRatio;
             var metaCol = SpheneUI.ColorUtils.ToU32(
                 SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.TextMuted,
                     0.65f * chatAlpha));
-            // WhatsApp-style state ticks: single check = sent, double check =
-            // delivered to the peer's client, blue double = read.
             var checkGlyph = FontAwesomeIcon.Check.ToIconString();
             var checkDoubleGlyph = FontAwesomeIcon.CheckDouble.ToIconString();
             float checkW, checkDoubleW;
@@ -7892,10 +7198,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         gifMeta?.Height ?? gif.Height, bwMax, scale)
                     : Vector2.Zero;
                 var ts = gif != null ? gifSize : SpheneUI.Emoji.Measure(text, wrapW);
-                // Stickers float bare on the chat surface - no bubble and no
-                // media plate; GIFs keep their edge-to-edge bubble, text its
-                // padded one. The time/tick line rides bare under the bubble
-                // in every mode instead of inside the surface.
                 var sticker = gifMeta?.IsSticker == true;
                 var bw = MathF.Min(bwMax, gif != null
                     ? sticker ? gifSize.X : MathF.Max(gifSize.X, metaW + padX * 2f)
@@ -7929,9 +7231,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                             : SpheneUI.Colors.TextPrimary,
                         chatAlpha);
                 }
-                // Own messages right-align the meta line to the bubble's
-                // right edge, received ones to the left edge - the same
-                // flush edge for text, GIFs and stickers.
                 var metaX = mine
                     ? pos.X + bx + bw - metaW
                     : pos.X + bx;
@@ -7963,9 +7262,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 ImGui.PopStyleVar();
             }
         }
-        // The edge fades ride the same reveal as the bubbles - while the
-        // conversation is still hidden they would only glow over empty
-        // space.
         SpheneUI.Layout.EndScrollArea(fadeStrength: chatAlpha);
 
         DrawChatSecurityStrip(pair, uid);
@@ -7978,9 +7274,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var frameMin = ImGui.GetCursorScreenPos();
         var dlFrame = ImGui.GetWindowDrawList();
         var frameMax = frameMin + new Vector2(composerW, inputH);
-        // Enclosing rounded frame in the value-control look, drawn by hand
-        // so the emoji/GIF/sticker caps live inside the field footprint and
-        // ride the top edge while the field grows upward.
         dlFrame.AddRectFilled(frameMin, frameMax,
             ImGui.GetColorU32(ImGuiCol.FrameBg), SpheneUI.Metrics.ControlRadius);
         var borderV = ImGui.ColorConvertU32ToFloat4(ImGui.GetColorU32(ImGuiCol.Border));
@@ -7989,7 +7282,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Metrics.ControlRadius, ImDrawFlags.None, SpheneUI.Metrics.ControlBorderSize);
         if (sealedBlocked || _chatInput.Length == 0)
         {
-            // hint sits where the multiline's inner child starts the text
             dlFrame.AddText(frameMin + new Vector2(
                     composerPadX + composerInset.X + 2f, composerTop + composerInset.Y),
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
@@ -8003,8 +7295,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var composerEdited = SpheneUI.Controls.InputComposerMultiline("##chatinput", ref _chatInput,
                 500, new Vector2(composerInnerW, composerWidgetH),
                 Helpers.Emoji.EmojiEditQueue.OnCallback, ref _chatEmojiQueue);
-            // EnterReturnsTrue deactivates the native item before this point,
-            // so the control's own return value is the reliable submit edge.
+            // EnterReturnsTrue deactivates the native item - the control's return value is the reliable submit edge.
             var io = ImGui.GetIO();
             var enterKeyPressed = ImGui.IsKeyPressed(ImGuiKey.Enter, false)
                 || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
@@ -8013,9 +7304,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             if (composerEdited && shiftEnterPressed
                 && CountHardNewlines(_chatInput) == CountHardNewlines(composerBefore))
             {
-                // Newer ImGui versions already treat Shift+Enter as newline when
-                // CtrlEnterForNewLine is active. Queue the same native-buffer edit
-                // only as a fallback so older runtime versions match Discord.
+                // Queue the Shift+Enter newline edit only as a fallback - newer ImGui already handles it.
                 _chatEmojiQueue.Enqueue("\n");
             }
             if (composerEdited && enterPressed)
@@ -8025,8 +7314,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     _ = SendChatAsync(uid, _chatInput.Trim());
                     _chatInput = string.Empty;
                     _chatEmojiQueue.RequestClear();
-                    // An own send always returns the view to the newest
-                    // message, even while the user was reading older history.
                     _chatScrollPending = true;
                     _chatScrollSettle = 0;
                     _chatScrollLastMax = -1f;
@@ -8036,9 +7323,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     _chatInput = _chatInput.TrimEnd('\n');
                 }
             }
-            // Ghost caps fill the field's top-right corner right-to-left:
-            // sticker outermost, then the GIF badge, emoji leftmost -
-            // vertically centered on the first text band.
+            // Ghost caps fill the top-right corner right-to-left: sticker, GIF badge, emoji.
             var capRight = frameMax.X - composerPadX;
             var capY = frameMin.Y + composerTop + composerCapY;
             if (showGif)
@@ -8105,11 +7390,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return count;
     }
 
-    /// <summary>Centered day pill between message groups (WhatsApp-style):
-    /// "Today"/"Yesterday" for the last two local days, otherwise the
-    /// canonical date. Drawn inside the chat scroll area's child. The label
-    /// and rules are draw-list primitives, so the intro fade reaches them
-    /// through <paramref name="alpha"/> rather than the global style alpha.</summary>
+    /// <summary>Centered day pill between message groups - "Today"/"Yesterday" or the canonical date; alpha via <paramref name="alpha"/>.</summary>
     private static void DrawChatDaySeparator(ImDrawListPtr dl, float w,
         DateTime day, float margin, float scale, float alpha)
     {
@@ -8138,15 +7419,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             new Vector2(pos.X + w - margin, cy), rule);
     }
 
-    /// <summary>Sends a sealed message; seal failures surface as a warning
-    /// notification instead of silently dropping the text.</summary>
+    /// <summary>Sends a sealed message; seal failures surface a warning instead of dropping the text.</summary>
     private async Task SendChatAsync(string uid, string text)
     {
         PublishSealFailure(await _chatService.Send(uid, text).ConfigureAwait(false));
     }
 
-    /// <summary>Sends a GIF through the same sealed path as text - the
-    /// provider reference rides inside the encrypted content.</summary>
+    /// <summary>Sends a GIF through the same sealed path as text.</summary>
     private async Task SendChatGifAsync(string uid, Services.Gifs.GifItem item)
     {
         Services.E2ee.ChatSealFailure failure;
@@ -8157,7 +7436,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         catch (Exception ex)
         {
-            // a dropped send must never die silently on the fire-and-forget
+            // A dropped send must never die silently on the fire-and-forget.
             _logger.LogDebug(ex, "GIF send to {UID} failed for item {Id}",
                 uid, item.Id);
             Mediator.Publish(new NotificationMessage("GIF not sent",
@@ -8195,38 +7474,31 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             TimeSpan.FromSeconds(6)));
     }
 
-    /// <summary>Resolves GIF metadata for a received message; the task is
-    /// cached so a scrolling history never refires provider lookups. Only
-    /// the active provider's ids are looked up - a payload naming another
-    /// provider renders as the bounded placeholder.</summary>
+    /// <summary>Resolves GIF metadata (task-cached); foreign-provider payloads render as the bounded placeholder.</summary>
     private Services.Gifs.GifItem? ResolveChatGifMeta(
         Services.E2ee.ChatContentCodec.GifContent gif)
     {
         if (!string.Equals(gif.Provider, _gifProvider.ProviderId, StringComparison.Ordinal)
             || !_gifProvider.ConsentGiven)
         {
-            // foreign providers and consent-off users render as the
-            // bounded placeholder (the latter gets an enable button)
+            // Foreign providers and consent-off users render as the bounded placeholder.
             return null;
         }
         var key = gif.Provider + ":" + gif.Id;
         if (!_chatGifMeta.TryGetValue(key, out var task)
             || TaskSettledEmpty(task))
         {
-            // a settled empty/faulted task must not pin the placeholder
-            // forever - the provider's negative cache keeps re-requests cheap
+            // A settled empty/faulted task must not pin the placeholder forever - the negative cache keeps re-requests cheap.
             task = _gifProvider.GetByIdAsync(gif.Id, CancellationToken.None);
             _chatGifMeta[key] = task;
         }
         return task is { IsCompletedSuccessfully: true } ? task.Result : null;
     }
 
-    /// <summary>True for tasks that finished without a usable result
-    /// (completed-null, faulted or cancelled) and so deserve a retry.</summary>
+    /// <summary>True for tasks that finished without a usable result and deserve a retry.</summary>
     private static bool TaskSettledEmpty<T>(Task<T?> task) where T : class
         => task.IsCompleted && (!task.IsCompletedSuccessfully || task.Result == null);
 
-    /// <summary>Resolves (or queues) the media bytes for a GIF message.</summary>
     private byte[]? ResolveChatGifBytes(string id,
         Services.Gifs.GifItem? meta)
     {
@@ -8244,10 +7516,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// GIF content inside a chat bubble: a themed plate underlay, the decoded
-    /// animation (or first frame under reduced motion), and a restrained
-    /// loading/failed state. Decode only starts once the row is on screen -
-    /// scrolled-away history never spins up animation work.
+    /// GIF content inside a chat bubble - plate underlay, decoded animation (or first frame under reduced motion);
+    /// decode starts on screen only.
     /// </summary>
     private void DrawChatGif(ImDrawListPtr dl, Vector2 pos,
         Services.E2ee.ChatContentCodec.GifContent gif,
@@ -8258,9 +7528,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var max = pos + size;
         var plate = SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
             SpheneUI.Layout.NavRailBandColor(), 0.9f * alpha));
-        // Stickers draw bare - their own alpha is the shape. The plate still
-        // backs every placeholder state (consent prompt, pending, failed)
-        // because those need a surface to sit on.
         if (!bare)
         {
             dl.AddRectFilled(pos, max, plate, rounding, corners);
@@ -8280,8 +7547,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ? SpheneUI.Media.Animated("chat-gif:" + gif.Id, bytes) : null;
         if (anim == null)
         {
-            // bounded pending/failed state - the message stays a small
-            // plate with a muted label, never a broken-media crater.
+            // Bounded pending/failed state - small plate with a muted label, never a broken-media crater.
             if (bare) dl.AddRectFilled(pos, max, plate, rounding, corners);
             var labelCol = SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
                 SpheneUI.Colors.TextMuted, 0.8f * alpha));
@@ -8299,12 +7565,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawChatGifStar(dl, pos, max, gif.Provider, meta, alpha);
     }
 
-    /// <summary>Favorite star glyph at a rendered GIF's top-right corner
-    /// (icon only + drop shadow, same language as the picker cells).
-    /// Sent and received bubbles both allow pinning - the favorite needs
-    /// the resolved <see cref="Services.Gifs.GifItem"/> for its rendition
-    /// URLs, so the affordance waits for metadata instead of storing a
-    /// dead reference.</summary>
+    /// <summary>Favorite star at a rendered GIF's top-right corner; the affordance waits for resolved metadata.</summary>
     private void DrawChatGifStar(ImDrawListPtr dl, Vector2 pos, Vector2 max,
         string provider, Services.Gifs.GifItem? meta, float alpha)
     {
@@ -8348,9 +7609,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Provider attribution at the bottom-left of a rendered GIF,
-    /// as the KLIPY terms require: the official wordmark on a small dark
-    /// plate so it stays readable over arbitrary frame content.</summary>
+    /// <summary>Provider attribution at the GIF's bottom-left, as the KLIPY terms require.</summary>
     private static void DrawChatGifWatermark(ImDrawListPtr dl, Vector2 pos,
         Vector2 max, float alpha)
     {
@@ -8399,14 +7658,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Consent prompt inside a received GIF plate when external
-    /// media is disabled: a small label plus an enable button that flips
-    /// the same flag as the picker disclosure card and Settings toggle.
-    /// </summary>
+    /// <summary>Consent prompt inside a received GIF plate when external media is disabled.</summary>
     private void DrawChatGifConsent(ImDrawListPtr dl, Vector2 pos,
         Vector2 size, string gifId, float alpha)
     {
-        // every bubble needs its own ImGui id or the buttons share state
         using var _ = ImRaii.PushId("chatgif-consent-" + gifId);
         var style = ImGui.GetStyle();
         var label = "GIF";
@@ -8431,11 +7686,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             + " servers. Can be changed in Settings anytime.");
     }
 
-    /// <summary>
-    /// One-line encryption status for the conversation plus a verify affordance.
-    /// Honest about mixed history: legacy plaintext rows are not E2EE even
-    /// though new sends are sealed, and undecryptable rows are called out.
-    /// </summary>
+    /// <summary>Encryption status line plus a verify affordance - honest about legacy plaintext and undecryptable rows.</summary>
     private void DrawChatSecurityStrip(Pair pair, string uid)
     {
         var items = _chatService.History(uid);
@@ -8451,8 +7702,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         if (!_chatService.PeerKeyChanged(uid))
         {
-            // Re-arm the dismiss set: the flag cleared, so the NEXT change
-            // must warn again instead of staying hidden by the old dismissal.
+            // Re-arm the dismiss set so the next change warns again.
             _chatKeyWarnDismissed.Remove(uid);
         }
         else if (!_chatKeyWarnDismissed.Contains(uid))
@@ -8482,7 +7732,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             SpheneUI.Icons.Icon(icon);
         }
-        // the lock icon itself is the verify affordance - no separate button
+        // The lock icon itself is the verify affordance.
         if (ImGui.IsItemHovered())
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
@@ -8502,10 +7752,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly ConcurrentDictionary<string, (Task<string?> Task, DateTime At)>
         _chatSafetyNumbers = new(StringComparer.Ordinal);
 
-    /// <summary>Verification popup: pairwise safety number plus the peer's
-    /// newest key fingerprint for out-of-band comparison. The number is
-    /// recomputed at most every 30s so a rotated peer key does not leave a
-    /// stale value on screen.</summary>
+    /// <summary>Verification popup - pairwise safety number plus peer key fingerprint, recomputed at most every 30s.</summary>
     private void DrawChatVerifyPopup(Pair pair, string uid)
     {
         var popupId = "chat-verify##" + uid;
@@ -8551,9 +7798,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Fixed chrome of the friend detail view · themed hero banner
-    /// (name, avatar, banner art, presence) plus the friend tab strip.
-    /// Drawn in the nav content's fixed zone.</summary>
+    /// <summary>Fixed chrome of the friend detail view - themed hero banner plus the friend tab strip.</summary>
     private void DrawFriendChrome(Pair pair, Vector4 accent,
         SpheneUI.Profile.HeroHost heroHost)
     {
@@ -8573,8 +7818,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 ? SpheneUI.Palette.NetworkActive : (Vector4?)null,
             host: heroHost);
 
-        // Sub-pages reset when navigating between friends - unless a deep
-        // link planted a target tab (feed → Chronicles, etc.).
+        // Sub-pages reset between friends unless a deep link planted a target tab.
         if (!string.Equals(_friendPageUid, pair.UserData.UID, StringComparison.Ordinal))
         {
             _friendPageUid = pair.UserData.UID;
@@ -8604,8 +7848,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Scrollable body of the friend detail view · the active tab's
-    /// content with the tab-switch slide ease and the image viewer overlay.</summary>
+    /// <summary>Scrollable body of the friend detail view with the tab-switch slide ease and image viewer.</summary>
     private void DrawFriendView(Pair pair, Vector4 accent)
     {
         var vis = (ProfileVisibility)_spheneProfileManager
@@ -8645,12 +7888,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawProfileViewerOverlay();
     }
 
-    /// <summary>
-    /// Activity tab - the friend's recent public-facing activity (blogs,
-    /// posts in shared shells, comments/reactions on visible hosts). Server
-    /// applies the full gate chain; invisible profile and empty activity
-    /// share the same empty shape, so this draw path needs no special-casing.
-    /// </summary>
+    /// <summary>Activity tab - the friend's public-facing activity; the server applies the full gate chain.</summary>
     private void DrawFriendActivity(Pair pair, Vector4 accent)
     {
         if (_apiController.IsConnected && _friendActivity.ShouldRequest(DateTime.UtcNow)
@@ -8699,8 +7937,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }, title: "Activity", icon: FontAwesomeIcon.Bolt, accentColor: accent);
     }
 
-    /// <summary>Pages the next profile-activity slice for the open friend
-    /// view; failures keep the cursor so the tail's retry reuses it.</summary>
+    /// <summary>Pages the next profile-activity slice; failures keep the cursor so the retry reuses it.</summary>
     private Task LoadMoreFriendActivity(Pair pair)
     {
         return _friendActivity.TryBeginPage(out var request)
@@ -8731,9 +7968,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var note = pair.GetNote();
         var editingNote = string.Equals(_noteEditUid, pair.UserData.UID, StringComparison.Ordinal);
 
-        // Personal overview first - bio, recent Chronicles and photos answer
-        // "who is this" before the connection meta below. All content rides
-        // the same server-gated extras the dedicated tabs use.
+        // Personal overview first. All content rides the same server-gated extras the dedicated tabs use.
         var friendProfile = _spheneProfileManager.GetSpheneProfile(pair.UserData);
         var friendExtras = _spheneProfileManager.GetProfileExtras(pair.UserData);
         void DrawFriendChronicles()
@@ -8744,8 +7979,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 id => NavigateTo(new HubLocation(SpheneHubPage.Friends, null, pair,
                     SubPage: 2, ChroniclePostId: id)));
         }
-        // About-me beside Recent Chronicles - same composition as the own
-        // profile overview; unset bios never render a card at all.
+        // About-me beside Recent Chronicles. Unset bios never render a card.
         if (HasVisibleBio(friendProfile))
         {
             using var cols = SpheneUI.Layout.BeginCardColumns("##friend-overview-cols", 2);
@@ -8868,10 +8102,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Inline note editor as a row · enter commits, right-click cancels,
-    /// matching the previous card behavior inside the RowGroup frame.
-    /// </summary>
+    /// <summary>Inline note editor row - enter commits, right-click cancels.</summary>
     private void DrawFriendNoteEditRow(Pair pair)
     {
         SpheneUI.GroupState.RowStart();
@@ -8916,10 +8147,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _profileViewerOpenT = MathF.Min(1f, _profileViewerOpenT + ImGui.GetIO().DeltaTime / 0.2f);
         var hostPos = ImGui.GetWindowPos();
         var hostSize = ImGui.GetWindowSize();
-        // Child overlay like the community viewer: it lives inside the host's
-        // draw list, so it can never lose z-order and turn into an invisible
-        // input ghost, and the host's resize hit test pierces child windows
-        // so the corner grip keeps working underneath it.
+        // Child overlay in the host's draw list -
+        // cannot lose z-order. The resize hit test pierces child windows so the grip keeps working.
         ImGui.SetCursorScreenPos(hostPos);
         ImGui.BeginChild("##profile-viewer", hostSize, false,
             ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
@@ -8939,8 +8168,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 },
                 onPopOut: () =>
                 {
-                    // The popped-out window keeps the list it receives, so
-                    // hand it a copy before clearing the overlay's field.
                     Mediator.Publish(new OpenSyncshellImageViewerMessage(
                         new List<SyncshellGalleryImageDto>(_profileViewerImages),
                         _profileViewerIndex, _profileViewerKey ?? string.Empty,
@@ -8980,8 +8207,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         catch (Exception ex)
         {
-            // Same contract as the community viewer: a broken overlay must
-            // close, not linger invisible while it eats input.
+            // A broken overlay must close, not linger invisible while it eats input.
             SpheneUI.LogError(ex, "Profile viewer draw failed");
             _profileViewerImages.Clear();
             _photoEditOpen = false;
@@ -8994,8 +8220,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Display title for the profile-gallery popout window - a real
-    /// name, never the raw owner key the viewer uses internally.</summary>
+    /// <summary>Display title for the gallery popout - a real name, never the raw owner key.</summary>
     private string ProfileViewerTitle()
     {
         var key = _profileViewerKey ?? string.Empty;
@@ -9007,11 +8232,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return "My Gallery";
     }
 
-    /// <summary>Opens a feed row's thumbnail in the image-viewer popout.
-    /// The gallery DTO is synthesized from the row's media hash/base64 -
-    /// deep-link ids keep captions honest but never navigate the page. Photo
-    /// rows resolve their canonical gallery payload after opening because
-    /// feed thumbnails can be compact previews without a media hash.</summary>
+    /// <summary>Opens a feed thumbnail in the image-viewer popout; photo rows resolve their canonical gallery payload after opening.</summary>
     private void OpenFeedItemPhoto(SyncshellCommunityFeedItemDto item)
     {
         var img = new SyncshellGalleryImageDto(item.ItemId ?? item.Id,
@@ -9025,17 +8246,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ResolveFullImages: item.Kind == SyncshellFeedItemKind.Photo));
     }
 
-    /// <summary>One-click Like toggle from a feed row's engagement strip.
-    /// The response carries the authoritative count and the caller's own
-    /// reaction kinds, so the row patches in place - the feed never
-    /// reloads for a like.</summary>
+    /// <summary>One-click Like toggle - the response patches the row in place, the feed never reloads.</summary>
     private void ToggleFeedItemLike(SyncshellCommunityFeedItemDto item)
         => ToggleFeedItemReaction(item, ReactionEmojiMap.ThumbsUp);
 
-    /// <summary>Feed-strip reaction toggle - likes ride the same path with
-    /// the thumbs glyph, emoji chips carry their own sequence. The desired
-    /// state comes from the row's viewer flags; the response patches just
-    /// this row's counts in place.</summary>
+    /// <summary>Feed-strip reaction toggle - the response patches just this row's counts in place.</summary>
     private void ToggleFeedItemReaction(SyncshellCommunityFeedItemDto item, string emoji)
     {
         var targetKind = ReactionKindFor(item.Kind);
@@ -9082,11 +8297,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// The viewer's edit drawer · caption field, album chips and a two-click
-    /// delete rendered inside the lightbox where the photo stays big. No
-    /// popups, no context menus: edit at the photo itself.
-    /// </summary>
+    /// <summary>Viewer edit drawer - caption field, album chips and two-click delete inside the lightbox.</summary>
     private void DrawPhotoEditor(SyncshellGalleryImageDto img, Vector2 min, float w)
     {
         var scale = SpheneUI.Scale;
@@ -9142,8 +8353,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Saves caption + album for the viewed photo and patches both caches.
-    /// Success closes the edit drawer; failure keeps it open with the draft intact.</summary>
+    /// <summary>Saves caption + album and patches both caches; failure keeps the drawer open.</summary>
     private async Task SavePhotoEdit(SyncshellGalleryImageDto img)
     {
         if (_photoEditSaving)
@@ -9281,8 +8491,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _chronicleError = null;
     }
 
-    /// <summary>Own Chronicles sub-tab · the published list, or the dedicated
-    /// editor workspace while a draft is open.</summary>
+    /// <summary>Own Chronicles sub-tab - the published list, or the editor workspace while a draft is open.</summary>
     private void DrawOwnProfileBlog(Vector4 accent)
     {
         var me = new UserData(_apiController.UID);
@@ -9296,9 +8505,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var avatarBytes = profile.ImageData.Value;
         var avatarWrap = avatarBytes.Length == 0 ? null
             : SpheneUI.Media.Texture($"chronicle-author:{me.UID}", () => avatarBytes);
-        // One headed card owns the section; the reader no longer needs a
-        // sibling Surface - the card supplies the chrome and its body is
-        // channel-free (reader content draws without channel splits).
+        // One headed card owns the section - reader content draws channel-free.
         SpheneUI.Layout.SectionCard(() =>
         {
             if (extras == null)
@@ -9312,8 +8519,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 if (_openChronicle is { OwnerUid: var missingOwner }
                     && string.Equals(missingOwner, me.UID, StringComparison.Ordinal))
                 {
-                    // A deep-link arrived but the post isn't in the list - deleted
-                    // or hidden since the feed row was emitted.
+                    // Deep-linked post missing from the list - deleted or hidden since the feed row was emitted.
                     _openChronicle = null;
                     _chronicleNotice = ChronicleMissingNotice;
                 }
@@ -9332,8 +8538,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     ? blog.FirstOrDefault(b => b.Id == openId) : null;
                 if (openPost != null)
                 {
-                    // Detail reader: just this entry, discussion below - the
-                    // excerpt toggle bounds the body, comments always show.
                     if (SpheneUI.Icons.TextButton(FontAwesomeIcon.ArrowLeft, "Back"))
                     {
                         _openChronicle = null;
@@ -9391,8 +8595,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                             SpheneUI.Layout.ItemSeparator();
                         }
                         var captured = blog[i];
-                        // Compact activity-feed row per entry - click opens the
-                        // dedicated reader with the full discussion below.
                         var item = new SyncshellCommunityFeedItemDto(
                             string.Empty, null, null, SyncshellFeedItemKind.Blog,
                             captured.Id,
@@ -9458,9 +8660,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         });
     }
 
-    /// <summary>Friend Chronicles sub-tab · reader cards through the shared
-    /// <see cref="Sphene.UI.Chronicles.ChronicleReaderView"/> - same surface
-    /// the own list and the editor's Live Preview use.</summary>
+    /// <summary>Friend Chronicles sub-tab - reader cards through the shared ChronicleReaderView.</summary>
     private void DrawFriendProfileBlog(Pair pair, Vector4 accent)
     {
         var extras = _spheneProfileManager.GetProfileExtras(pair.UserData);
@@ -9468,8 +8668,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var avatarBytes = fProfile.ImageData.Value;
         var avatarWrap = avatarBytes.Length == 0 ? null
             : SpheneUI.Media.Texture($"chronicle-author:{pair.UserData.UID}", () => avatarBytes);
-        // One headed card owns the section - same structure as the own
-        // profile's Chronicles card (list, reader and states share the body).
         SpheneUI.Layout.SectionCard(() =>
         {
             if (extras == null)
@@ -9579,8 +8777,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             accentColor: accent, count: extras?.Blog?.Count);
     }
 
-    /// <summary>Opens the photo studio's file browser · the rendered result is
-    /// uploaded as a profile gallery photo.</summary>
+    /// <summary>Opens the photo studio - the render uploads as a profile gallery photo.</summary>
     private void PickOwnGalleryImage()
     {
         Mediator.Publish(new OpenPhotoStudioMessage(null, PhotoStudioTarget.ProfileGalleryPhoto,
@@ -9620,7 +8817,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private static void DrawAlbumChipRow(List<UserProfileGalleryAlbumDto>? albums, long? filter,
         Action<long?> setFilter, string idPrefix)
     {
-        // Stale filters · album deleted or a different owner's extras · reset to All.
+        // Stale filters (deleted album / other owner's extras) reset to All.
         if (filter is { } stale && albums?.Any(a => a.Id == stale) != true)
         {
             setFilter(null);
@@ -9821,9 +9018,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return colon >= 0 ? key![(colon + 1)..] : null;
     }
 
-    /// <summary>Persists the Chronicle draft through the shared blog upsert -
-    /// the server keeps ownership + visibility enforcement; the returned DTO
-    /// reseeds the extras cache and the composer baseline.</summary>
+    /// <summary>Persists the Chronicle draft via the shared blog upsert; the returned DTO reseeds caches and the composer baseline.</summary>
     private async Task SaveChronicle()
     {
         if (_chronicleSaving)
@@ -9873,8 +9068,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>"N views · M comments" meta segment for the compact
-    /// Chronicle list rows - singular/plural kept explicit.</summary>
     private static string ChronicleRowMeta(UserProfileBlogPostDto post)
         => $"{post.ViewCount} {(post.ViewCount == 1 ? "view" : "views")} · "
             + $"{post.CommentCount} {(post.CommentCount == 1 ? "comment" : "comments")}";
@@ -9892,9 +9085,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Entity-reference chip navigation - maps the server's
-    /// <c>NavKey</c> onto <see cref="HubLocation"/>; unpaired users land on the
-    /// friends list instead of a specific profile.</summary>
+    /// <summary>Entity-reference chip navigation - maps NavKey onto HubLocation; unpaired users land on the friends list.</summary>
     private void NavigateEntityRef(string navKey)
     {
         var parts = navKey.Split(':');
@@ -9903,9 +9094,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             case "user" when parts.Length > 1:
             case "blog" when parts.Length > 2:
             {
-                // Chronicle refs land on the author's Chronicles tab; plain
-                // user refs land on the profile's main page, not on whatever
-                // sub-page was open the last time this profile was viewed.
                 var isBlog = string.Equals(parts[0], "blog", StringComparison.Ordinal);
                 if (string.Equals(parts[1], _apiController.UID, StringComparison.Ordinal))
                 {
@@ -9920,8 +9108,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 break;
             }
             case "community" when parts.Length > 1:
-                // Deep-linked content rides on the location itself so
-                // back/forward restores the drilled-in surface.
+                // Deep-linked content rides on the location so back/forward restores it.
                 SyncshellCommunitySection? refSection = null;
                 long? refItemId = null;
                 if (parts.Length > 3 && long.TryParse(parts[3], out var refId))
@@ -9946,19 +9133,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>The dedicated Chronicle authoring workspace - ~2/3 editor
-    /// column (title, cover, markdown composer) against a ~1/3 settings rail
-    /// (visibility, pinned, draft, publishing info), with the action footer
-    /// pinned at the bottom. The Live Preview opens as a separate window so
-    /// the draft column keeps the full workspace width.</summary>
+    /// <summary>Chronicle authoring workspace - ~2/3 editor column + ~1/3 settings rail + pinned action footer; Live Preview opens separately.</summary>
     private void DrawChronicleEditor(UserData me, Vector4 accent)
     {
         var scale = SpheneUI.Scale;
         var composer = _chronicleComposer;
         var editing = composer.IsEditing;
 
-        // Breadcrumb - back returns to the list; the dirty check guards the
-        // destructive Discard, not navigation (the draft survives switching).
+        // The dirty check guards the destructive Discard, not back navigation (the draft survives switching).
         if (SpheneUI.Icons.TextButton(FontAwesomeIcon.ArrowLeft,
                 editing ? "Chronicles / Edit Chronicle" : "Chronicles / Write a Chronicle"))
         {
@@ -9986,10 +9168,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
             _blogComposer.ShowPreview = false;
             var chronicleBody = composer.Body;
-            // The text area fills the remaining editor-column height (the
-            // child already reserved the footer) - minus the toolbar row that
-            // Draw() emits above the input. Stacked mode keeps a fixed tall
-            // field inside the page's own scroll instead.
             var bodyH = stacked
                 ? 280f * scale
                 : MathF.Max(120f * scale, ImGui.GetContentRegionAvail().Y
@@ -10005,8 +9183,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         if (narrow)
         {
-            // Stacked fallback - the settings rail moves below the fields
-            // inside the host's own scroll; no split children needed.
+            // Stacked fallback - the settings rail moves below the fields.
             EditorBody(stacked: true);
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
             DrawChronicleSettings(composer);
@@ -10035,9 +9212,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
         }
 
-        // Footer - destructive Discard left, Live Preview + Save/Publish
-        // right. Cursor setters take WINDOW-LOCAL x - screen coordinates
-        // would push the actions off the visible workspace.
+        // Footer - Discard left, Live Preview + Save/Publish right. Cursor setters take window-local x.
         if (_chronicleError is { Length: > 0 } error)
         {
             SpheneUI.Text.Colored(error, SpheneUI.Palette.Warning);
@@ -10046,9 +9221,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var saveLabel = _chronicleSaving ? "Saving..."
             : editing ? "Save changes"
             : composer.Draft ? "Save draft" : "Publish";
-        // Measure with the REAL button width formula (SegAutoWidth -
-        // includes the icon/chevron zone both segmented buttons reserve),
-        // else the right dock lands short and Save overflows the edge.
+        // Measure with the real button width formula (SegAutoWidth) else the dock lands short and Save overflows.
         var frameH = ImGui.GetFrameHeight();
         var previewW = SpheneUI.Controls.SegAutoWidth("Live Preview",
             FontAwesomeIcon.Eye, frameH);
@@ -10059,8 +9232,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             composer.Close();
             _chronicleError = null;
         }
-        // Local x - cursor+avail is the container's inner right edge; the
-        // inset keeps the Save button inside the content padding.
         var right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X
             - SpheneUI.Spacing.X8.Scaled;
         ImGui.SameLine(MathF.Max(ImGui.GetCursorPosX(), right - actionsW));
@@ -10071,7 +9242,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         SpheneUI.AttachTooltip("Opens the draft as a visitor would see it - nothing is saved");
         ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
-        // Title is optional - a post needs a title OR meaningful body text.
         var valid = !string.IsNullOrWhiteSpace(composer.Title)
             || !string.IsNullOrWhiteSpace(composer.Body);
         using (ImRaii.Disabled(!valid || _chronicleSaving))
@@ -10083,8 +9253,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Settings rail - server-enforced visibility, pinned + draft
-    /// toggles and the honest publishing metadata for an existing post.</summary>
+    /// <summary>Settings rail - visibility, pinned + draft toggles, publishing metadata.</summary>
     private static void DrawChronicleSettings(Sphene.UI.Chronicles.ChronicleComposer c)
     {
         SpheneUI.Text.SectionHeader("Settings");
@@ -10123,10 +9292,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Cover row - the current cover thumb plus pick/clear actions.
-    /// The picker reuses the photo studio's banner preset (wide crop) and the
-    /// shared community-media upload, so covers are content-addressed like
-    /// every other image.</summary>
+    /// <summary>Cover row - thumb plus pick/clear; the picker reuses the banner preset and the shared media upload.</summary>
     private void DrawChronicleCoverRow(Sphene.UI.Chronicles.ChronicleComposer c)
     {
         if (c.CoverMediaHash is { } hash
@@ -10163,8 +9329,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Uploads the prepared cover through the shared media pipeline -
-    /// the hash lands on the draft and travels with the save DTO.</summary>
+    /// <summary>Uploads the prepared cover through the shared media pipeline.</summary>
     private async Task UploadChronicleCover(ImageUploadProcessor.Prepared prepared)
     {
         var media = MarkdownComposer.MediaClient;
@@ -10246,11 +9411,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         EventPlanner = 5,
     }
 
-    /// <summary>
-    /// Whether the viewer holds any community staff permission · owner, mod or
-    /// a staff role with at least one manage flag. Grants the manage affordances
-    /// entry even when the member is not a shell moderator.
-    /// </summary>
+    /// <summary>Whether the viewer holds any staff permission - owner, mod or a staff role with a manage flag.</summary>
     private bool CommunityStaffCanManage(GroupFullInfoDto group)
     {
         if (group.Group == null || !string.Equals(_communityCacheGid, group.Group.GID, StringComparison.Ordinal))
@@ -10272,12 +9433,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             & flag) != SyncshellStaffPermission.None;
     }
 
-    /// <summary>
-    /// The staff subpage's member list · everyone except the owner, mods
-    /// flagged, sorted like the old studio's assignment rows.
-    /// </summary>
-    /// <summary>Community name resolution: pair preferred name, the
-    /// server-provided identity rows, then the profile cache. Never a uid.</summary>
+    /// <summary>The staff subpage's member list - everyone except the owner, mods flagged.</summary>
+    /// <summary>Community name resolution - pair name, identity rows, profile cache; never a uid.</summary>
     private string? CommunityNameFor(string uid, GroupFullInfoDto? group,
         SyncshellCommunityDto? community)
     {
@@ -10312,8 +9469,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var selected = GetSelectedGroup();
         if (_selectedGroupGid != null && selected == null)
         {
-            // Group vanished (left/kicked) · drop back to the list without
-            // touching the history stacks.
             ApplyLocation(new HubLocation(SpheneHubPage.Syncshells, null, null));
         }
 
@@ -10343,15 +9498,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var shellCount = shells.Count;
         var maxShells = _apiController.ServerInfo.MaxGroupsJoinedByUser;
 
-        // Lazy fetches arm here so the tab counts resolve while the user
-        // still sits on the default tab.
+        // Lazy fetches arm here so tab counts resolve while the user sits on the default tab.
         EnsureAreaBoundShellsLoaded();
         EnsureDirectoryLoaded();
         EnsureFavoritesLoaded();
 
-        // Top tab strip · same aether-trace language as the overview feed and
-        // the inbox. Tabs are real sub-pages (history + deep links), not a
-        // local mode switch.
         var discoverCount = _discover.Entries?.Count;
         var followingCount = _favoriteEntries?.Count;
         var tabs = new SpheneUI.Controls.TabItem[]
@@ -10401,7 +9552,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         var atCap = shellCount >= maxShells;
 
-        // Dense overview strip · one accent-tinted line, not a stat tile grid.
         SpheneUI.Layout.AccentCard(() =>
         {
             ImGui.AlignTextToFramePadding();
@@ -10417,8 +9567,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                   (managedCount > 0 ? $" · {managedCount} managed by you" : ""));
         }, accentColor: theme.AccentBlue, animatedBackdrop: false, id: "syncshell-overview");
 
-        // Entry points sit side-by-side as tiles in the row language  · 
-        // the longer hint texts live on the info glyph's tooltip.
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
         var tileGap = SpheneUI.Spacing.CardGap.Scaled;
         var tileW = MathF.Floor((ImGui.GetContentRegionAvail().X - tileGap) * 0.5f);
@@ -10455,8 +9603,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Text.Colored(limitText, SpheneUI.Colors.Danger);
         }
 
-        // Joined area-bound shells are grouped into their own section below  · 
-        // "Your Syncshells" stays classic member-driven shells only.
         var areaJoinedGids = new HashSet<string>(StringComparer.Ordinal);
         if (_areaBoundShells != null)
         {
@@ -10473,8 +9619,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             .Where(kv => kv.Key.Group != null && !areaJoinedGids.Contains(kv.Key.Group.GID))
             .OrderBy(k => k.Key.GroupAliasOrGID, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        // Managed shells lead · ownership must never drown inside the member
-        // list, no matter whether the shell is classic or area-bound.
+        // Managed shells lead - ownership must never drown inside the member list.
         var managedShells = new List<(GroupFullInfoDto Group, List<Pair> Members, bool AreaBound)>();
         var managedAreaGids = new HashSet<string>(StringComparer.Ordinal);
         var memberShells = new List<(GroupFullInfoDto, List<Pair>, bool)>();
@@ -10510,9 +9655,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawAreaBoundSection(areaJoinedGids, managedAreaGids);
     }
 
-    /// <summary>Bookmarked shells stay reachable without membership - one
-    /// row per favorite, opening the same public community page the
-    /// directory cards land on.</summary>
+    /// <summary>Bookmarked shells stay reachable without membership - one row per favorite.</summary>
     private void DrawFollowedSection()
     {
         EnsureFavoritesLoaded();
@@ -10575,10 +9718,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         });
     }
 
-    /// <summary>Public community directory · opt-in listings from other
-    /// syncshells. The section stays mounted in every state - loading,
-    /// load error (with retry), empty directory, empty search - so a
-    /// transient failure never makes Discover disappear.</summary>
+    /// <summary>
+    /// Public community directory - stays mounted in every state (loading, error,
+    /// empty) so a transient failure never makes Discover disappear.
+    /// </summary>
     private void DrawDiscoverSection()
     {
         EnsureDirectoryLoaded();
@@ -10591,8 +9734,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var previewError = _discover.PreviewError;
         if (previewError != null)
         {
-            // A card click that failed to fetch the public page - the card
-            // stays mounted, so clicking it again is the retry.
+            // A card click that failed to fetch - clicking again is the retry.
             SpheneUI.Text.ColoredWrapped(previewError, SpheneUI.Palette.Warning);
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         }
@@ -10610,8 +9752,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 "Retry",
                 () =>
                 {
-                    // Clearing the flag re-arms the loader on the next frame -
-                    // search and sort ride on fields and stay untouched.
+                    // Clearing the flag re-arms the loader on the next frame.
                     _discover.ClearDirectoryError();
                 },
                 FontAwesomeIcon.SyncAlt, SpheneUI.Palette.CrystalBlue);
@@ -10641,7 +9782,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
         }
 
-        // Search + sort over the server-listed set · joined shells drop out.
         var scale = SpheneUI.Scale;
         var searchW = MathF.Min(190f * scale,
             SpheneUI.Controls.BoundedAvailX() - 150f * scale - SpheneUI.Spacing.X8.Scaled);
@@ -10729,9 +9869,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private void EnsureDirectoryLoaded()
     {
-        // The error latch needs the Retry button to clear it - without the
-        // latch a persistent outage would request per frame. Gate + claim +
-        // generation capture are one atomic step inside the tracker.
+        // Gate + claim + generation capture are one atomic step - the latch stops per-frame requests during an outage.
         if (!_discover.TryBeginDirectory(_discover.Entries != null,
                 _apiController.IsConnected, out var generation))
         {
@@ -10751,17 +9889,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             finally
             {
-                // Generation-bound release: a stale request can't evict a
-                // newer one that claimed the slot after a reset.
+                // Generation-bound release - a stale request cannot evict a newer claim.
                 _discover.EndDirectory(generation);
             }
         });
     }
 
-    /// <summary>Opens the public page behind a directory/favorite card.
-    /// Failures surface as an inline retry hint - the card stays mounted,
-    /// so clicking it again is the retry path. A queued notification could
-    /// be delivered after a profile switch, so no toast fires here.</summary>
+    /// <summary>Opens the public page behind a directory/favorite card; failures surface an inline retry hint (the card stays mounted).</summary>
     private void OpenPublicCommunity(SyncshellDirectoryEntryDto entry)
     {
         var gid = entry.GroupGID;
@@ -10781,9 +9915,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     _discover.ApplyPreviewError(generation, PreviewErrorText(entry));
                     return;
                 }
-                // The open is queued, so the request identity rides along
-                // and is re-validated when the preview actually opens - a
-                // reset between completion and consumption drops it.
+                // The open is queued - the request identity is re-validated when the preview actually opens.
                 Mediator.Publish(new OpenSyncshellCommunityMessage(community, null, JoinPopup: false,
                     IsStillValid: () => _discover.IsCurrent(generation)));
             }
@@ -10805,11 +9937,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return $"Couldn't open {name} - the community page could not be loaded. Click its card to retry.";
     }
 
-    /// <summary>
-    /// Full-width actionable row in the segmented-button language: icon zone on
-    /// the left, title, optional right-aligned meta plus a chevron, and an
-    /// optional muted description line. Used for landing-page entry points.
-    /// </summary>
+    /// <summary>Full-width actionable row in the segmented-button language - icon zone, title, optional meta + chevron, optional description.</summary>
     private static bool HubRow(string id, FontAwesomeIcon icon, Vector4 accent,
         string title, string? meta, Vector4 metaColor, string? description = null)
     {
@@ -10896,11 +10024,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return clicked;
     }
 
-    /// <summary>
-    /// Half-width entry tile in the HubRow language · icon zone, single title
-    /// line and a trailing info glyph; the explanatory text lives on the
-    /// caller-attached tooltip so two tiles share one row.
-    /// </summary>
+    /// <summary>Half-width entry tile - icon zone, title line, trailing info glyph; explanation lives on the tooltip.</summary>
     private static bool HubTile(string id, FontAwesomeIcon icon, Vector4 accent,
         string title, float width)
     {
@@ -10978,9 +10102,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             || group.GroupUserInfo.IsModerator()
             || group.GroupUserInfo.IsStaff();
 
-    /// <summary>Joined shells render as avatar rows in the same list language
-    /// the friends page uses - one line per shell, role/area tag as the third
-    /// line; cover cards stay reserved for browsing unjoined communities.</summary>
+    /// <summary>Joined shells as avatar rows; cover cards stay reserved for unjoined communities.</summary>
     private void DrawShellRowList(List<(GroupFullInfoDto Group, List<Pair> Members, bool AreaBound)> shells)
     {
         var width = ImGui.GetContentRegionAvail().X;
@@ -11006,8 +10128,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             : areaBound ? SpheneUI.Palette.CrystalBlue
             : SpheneUI.Palette.NetworkActive;
         var role = isOwner ? "Owner" : isModerator || isStaff ? "Staff" : null;
-        // Server-total membership is the same for every viewer; the local
-        // presence union stays only as fallback for old servers.
+        // Server-total membership is viewer-invariant. The local presence union is only the old-server fallback.
         var memberCount = group.MemberCount >= 0
             ? group.MemberCount
             : ShellPresence(group, members).Members;
@@ -11035,12 +10156,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly ConcurrentDictionary<string, SyncshellProfileDto> _shellMediaCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _shellMediaLoading = new(StringComparer.Ordinal);
 
-    /// <summary>Per-shell avatar/banner for list rows · lazily fetched once each.</summary>
-    /// <summary>Card media via the slim profile read - one welcome-page query
-    /// per shell instead of the full community aggregate per list row.</summary>
-    /// <summary>Directory-card cover texture - hash media resolve through the
-    /// shared media client, inline base64 keeps working for pre-migration
-    /// shells. Keys are content-versioned, so a replaced image needs no evict.</summary>
+    /// <summary>Per-shell avatar/banner for list rows - lazily fetched once each.</summary>
+    /// <summary>Card media via the slim profile read - one welcome-page query per shell.</summary>
+    /// <summary>Directory-card cover texture - hash media via the shared media client, inline base64 for pre-migration shells.</summary>
     private static IDalamudTextureWrap? DirectoryCover(SyncshellDirectoryEntryDto e)
     {
         if (e.BannerMediaHash != null || !string.IsNullOrEmpty(e.BannerImageBase64))
@@ -11095,11 +10213,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return null;
     }
 
-    /// <summary>The configured syncshell avatar for feed/event rows -
-    /// rides the shared <see cref="ShellMedia"/> cache (one lazy profile
-    /// fetch per gid, no per-row requests) and the same
-    /// <c>hub-shell:avatar</c> texture key the shell cards use, so a
-    /// decoded texture is shared rather than duplicated.</summary>
+    /// <summary>The configured syncshell avatar via the shared ShellMedia cache (hub-shell:avatar key).</summary>
     private IDalamudTextureWrap? ShellAvatar(string gid)
     {
         if (ShellMedia(gid) is { } p
@@ -11115,9 +10229,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private void DrawAreaBoundSection(HashSet<string> areaJoinedGids,
         HashSet<string> managedAreaGids)
     {
-        // Joined area-bound shells still live in GroupPairs · the fetched
-        // GID set just tells us which of them are location-bound. Shells the
-        // user owns or moderates were already pinned to "Managed by you".
         var joinedArea = new List<KeyValuePair<GroupFullInfoDto, List<Pair>>>();
         foreach (var kv in _pairManager.GroupPairs)
         {
@@ -11131,8 +10242,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var hasHere = _areaBoundService.HasAvailableAreaSyncshells();
         if (joinedArea.Count == 0 && !activeHere && !hasHere)
         {
-            // No joined area shells and nothing bound to this location  · 
-            // the section earns its place instead of sitting there empty.
             return;
         }
 
@@ -11144,8 +10253,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             + "Each joined one opens its own page, just like a classic syncshell.");
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
 
-        // Location-aware status stays · it is the actually actionable bit:
-        // shells bound to where you are right now can be joined on the spot.
         if (activeHere)
         {
             StatusLine(FontAwesomeIcon.MapMarkerAlt, SpheneUI.Palette.Success,
@@ -11221,12 +10328,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var admin = CanAdminister(group);
         var isAreaBound = group.GroupPairUserInfos.Count == 0;
         var accent = admin ? SpheneUI.Palette.NetworkWarning : SpheneUI.Palette.CrystalBlue;
-        // Staff roles resolve against the community cache · pull it early so
-        // manage affordances appear for non-mod staff as soon as data lands.
         EnsureCommunityLoaded(group.Group.GID);
 
-        // The shell's name becomes the pinned band label · the rail slides to
-        // shell scope exactly like the settings section rails do.
+        // The shell's name becomes the pinned band label.
         SpheneUI.Layout.NavRailCategoryLabel(group.GroupAliasOrGID, accent, pinnedCategories, pinnedCenterY);
 
         void RailItem(string label, FontAwesomeIcon icon, SyncshellDetailTab tab, Vector4 itemAccent)
@@ -11237,9 +10341,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
         }
 
-        // Hub-style grouped accents: shell pages get the community blue
-        // family (members in the roster green), management pages the tools
-        // purple and window actions the shell accent.
         var accentCommunity = SpheneTheme.Current.AccentBlue;
         var accentMembers = SpheneUI.Palette.NetworkActive;
         var accentTools = SpheneUI.Palette.EtherealPurple;
@@ -11249,9 +10350,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         if (!isAreaBound)
         {
             RailItem("Members", FontAwesomeIcon.Users, SyncshellDetailTab.Members, accentMembers);
-            // The Event Planner is the members' and staff's shared event
-            // workspace - submissions, own-event edits and management all
-            // live there now.
             if (CommunityStaffPermission(group, SyncshellStaffPermission.ManageEvents)
                 || group.GroupPairUserInfos.ContainsKey(_apiController.UID)
                 || admin)
@@ -11260,8 +10358,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     SyncshellDetailTab.EventPlanner, accentCommunity);
             }
         }
-        // Roles & Staff sits above the admin block · reachable for shell
-        // admins and for staff whose role carries the Roles right.
         var canRoles = CommunityStaffPermission(group, SyncshellStaffPermission.ManageRoles);
         if (canRoles)
         {
@@ -11315,8 +10411,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var admin = CanAdminister(group);
         var isAreaBound = group.GroupPairUserInfos.Count == 0;
 
-        // Identity strip on every detail page except Community · that one
-        // opens with its own banner/avatar header.
+        // Identity strip on every detail page except Community (that one opens with its own header).
         if (_syncshellDetailTab != SyncshellDetailTab.Community)
         {
             DrawShellIdentityHeader(group, isAreaBound);
@@ -11364,11 +10459,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         NavigateTo(new HubLocation(SpheneHubPage.Syncshells, group.Group.GID, null, (int)tab));
     }
 
-    /// <summary>
-    /// Compact identity strip for non-community detail pages · shell avatar,
-    /// name and a meta line (owner · members · your role) so every admin page
-    /// still reads as "inside this shell".
-    /// </summary>
+    /// <summary>Compact identity strip for non-community detail pages - avatar, name, meta line.</summary>
     private void DrawShellIdentityHeader(GroupFullInfoDto group, bool isAreaBound)
     {
         EnsureCommunityLoaded(group.Group.GID);
@@ -11383,8 +10474,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 && (!string.IsNullOrEmpty(profile.AvatarMediaHash)
                     || !string.IsNullOrEmpty(profile.AvatarImageBase64)))
             {
-                // Same resolution path as the community header - hash-backed
-                // media first, legacy base64 as fallback.
+                // Same resolution path as the community header - hash media first, base64 fallback.
                 avatar = SpheneUI.Media.Texture($"hub-shell-avatar:{group.Group.GID}",
                     SyncshellCommunityView.ResolveBytes(profile.AvatarMediaHash,
                         profile.AvatarImageBase64));
@@ -11443,8 +10533,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             return;
         }
 
-        // Staged community edits ride a per-shell session · switching shells
-        // drops the previous draft so nothing leaks across communities.
         var communityGid = community.Profile.GroupGID;
         if (!string.Equals(_communityEditSessionGid, communityGid, StringComparison.Ordinal))
         {
@@ -11482,8 +10570,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 }),
             onLikeImage: img => ToggleCommunityImageLike(group.Group, img));
 
-        // Area-bound shells have no Members tab · the leave affordance lives
-        // on the community page for them; normal shells carry it on Members.
         if (isAreaBound && CanLeave(group))
         {
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
@@ -11505,12 +10591,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 Solid: true));
     }
 
-    /// <summary>
-    /// The shared manage contract - the community page and the Event Planner
-    /// both build on it so affordances behave identically. Identity/aggregate
-    /// edits stage into the session; the planner hooks (edit routing,
-    /// organizer picker, live preview) are wired here too.
-    /// </summary>
+    /// <summary>The shared manage contract the community page and Event Planner both build on.</summary>
     private SyncshellCommunityView.SyncshellCommunityEdit? BuildManageEdit(
         GroupFullInfoDto group, SyncshellCommunityDto effectiveCommunity)
     {
@@ -11572,8 +10653,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         else if (group.GroupPairUserInfos.ContainsKey(_apiController.UID))
         {
-            // Plain member - no manage flags, but RSVP/calendar hooks and
-            // member content submissions (news/events → review queue).
+            // Plain member - RSVP/calendar hooks and member content submissions.
             manageEdit = new SyncshellCommunityView.SyncshellCommunityEdit
             {
                 CanSubmit = true,
@@ -11597,9 +10677,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             return null;
         }
 
-        // Planner hooks - editing routes out of the attendee page into the
-        // workspace; the organizer picker resolves member identities; the
-        // preview opens a separate inert window.
+        // Planner hooks - edit routing, organizer picker, inert preview window.
         manageEdit.OnEditEvent = (ev, occ) =>
         {
             if (occ != null)
@@ -11652,8 +10730,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return manageEdit;
     }
 
-    /// <summary>The Event Planner workspace page - shares the manage contract
-    /// and the travel hooks with the community surface.</summary>
+    /// <summary>The Event Planner workspace page - shares the manage contract and travel hooks.</summary>
     private void DrawEventPlannerTab(GroupFullInfoDto group)
     {
         EnsureCommunityLoaded(group.Group.GID);
@@ -11670,8 +10747,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 "You don't have event permissions in this Syncshell.");
             return;
         }
-        // Consume a pending deep-link edit seed - the composer opens on the
-        // requested event (or its occurrence date) before the planner draws.
         if (_pendingEditEventId is { } editEventId)
         {
             var target = community.Events?.FirstOrDefault(e => e.Id == editEventId);
@@ -11697,17 +10772,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             community.Events ?? [], accent);
     }
 
-    /// <summary>Stages a picked banner/avatar into the community session and
-    /// drops the cached textures so the preview picks up the new image.</summary>
+    /// <summary>Stages a picked banner/avatar and drops the cached textures for the preview.</summary>
     private void StageHubCommunityImage(SyncshellCommunityDto staged, bool banner)
         => _communityEditSession.StageImage(staged, banner);
 
-    /// <summary>Drops every staged community change without saving.</summary>
     private void ResetHubCommunityEdits() => _communityEditSession.Reset();
 
-    /// <summary>Commits the staged aggregate as one <c>GroupSetCommunity</c>
-    /// plus the staged alias via <c>GroupSetAlias</c>, then refreshes. A failed
-    /// save keeps the draft so the user can retry.</summary>
+    /// <summary>Commits the staged aggregate + alias; a failed save keeps the draft.</summary>
     private async Task ApplyHubCommunityEditsAsync()
     {
         var group = _communityEditSessionGroup;
@@ -11825,8 +10896,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             .ToList();
         var total = staff.Count + regulars.Count;
 
-        // Same Members widget the admin page uses · gauge and roster
-        // inside one tonal card.
         var accent = SpheneUI.Palette.CrystalBlue;
         SyncshellCommunityView.Widget("shell-members", "Members", FontAwesomeIcon.Users,
             total, accent, () =>
@@ -11843,8 +10912,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 return;
             }
 
-            // Roster - staff and regulars share one row list (owner first),
-            // the pills carry the staff badges, so no separate chip strip.
             var communityHere = CommunityFor(group.Group.GID);
             foreach (var kv in staff.Concat(regulars))
             {
@@ -11987,16 +11054,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _ = FetchCommunityAsync(gid);
     }
 
-    /// <summary>Author-name deep-link shared by feed rows, chronicle headers
-    /// and comment authors - self keeps the own profile page, pairs the
-    /// friend page, everyone else the public profile surface.</summary>
+    /// <summary>Author-name deep-link - self to own profile, pairs to friend page, others to the public surface.</summary>
     private void NavigateToAuthor(string uid)
     {
         if (string.IsNullOrEmpty(uid)) return;
-        // Name/avatar deep-links always land on the profile's main page
-        // (SubPage 0), never on the sub-page that happened to be open the
-        // last time this profile was viewed; ApplyLocation drops an open
-        // chronicle reader on the target profile as well.
         if (string.Equals(uid, _apiController.UID, StringComparison.Ordinal))
         {
             NavigateTo(new HubLocation(SpheneHubPage.Profile, null, null, SubPage: 0));
@@ -12007,16 +11068,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             NavigateTo(new HubLocation(SpheneHubPage.Friends, null, authorPair, SubPage: 0));
             return;
         }
-        // Always land on the public page - it resolves to the explicit
-        // "unavailable" state for unshared profiles and old servers alike,
-        // instead of the click silently doing nothing.
         NavigateTo(new HubLocation(SpheneHubPage.PublicProfile, null, null,
             PublicUid: uid));
     }
 
-    /// <summary>Decodes one public-profile image field; the caller caches
-    /// bytes per (uid, payload-hash) so a changed or redacted payload
-    /// re-decodes instead of serving the warm previous image.</summary>
+    /// <summary>Decodes one public-profile image field; the caller caches per (uid, payload-hash).</summary>
     private static byte[] PublicMedia(string? base64)
     {
         if (string.IsNullOrEmpty(base64)) return [];
@@ -12024,15 +11080,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         catch (FormatException) { return []; }
     }
 
-    /// <summary>Stable content key for a base64 payload - an ordinal hash
-    /// suffix keeps texture keys honest when a same-uid image is replaced.</summary>
+    /// <summary>Stable content key for a base64 payload via an ordinal hash suffix.</summary>
     private static int ContentKey(string? base64)
         => base64 == null ? 0 : StringComparer.Ordinal.GetHashCode(base64);
 
-    /// <summary>Fixed chrome of the public profile page - the same hero
-    /// language as friend/own profiles (banner, avatar, name, bio, tags)
-    /// plus the unilateral follow action. Unresolved entries skeleton; a
-    /// profile revoked since the click keeps a quiet placeholder hero.</summary>
+    /// <summary>Fixed chrome of the public profile page - hero language plus the follow action.</summary>
     private void DrawPublicProfileChrome(Vector4 accent,
         SpheneUI.Profile.HeroHost heroHost)
     {
@@ -12047,16 +11099,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         var dto = _publicProfiles.RedactIfNsfw(rawDto);
         var name = dto?.User.PreferredName ?? "Profile unavailable";
-        // The transient SpheneProfileData only feeds the hero's field reads
-        // (bio, status + tags - all already masked server-side by audience
-        // tier) and it never enters the pair profile caches.
+        // The transient profile data only feeds the hero's field reads and never enters the pair caches.
         var profile = new SpheneProfileData(false, dto?.IsNsfw ?? false,
             dto?.ProfilePictureBase64 ?? string.Empty, string.Empty,
             dto?.Description ?? string.Empty,
             dto?.StatusMessage ?? string.Empty,
             dto?.Tags ?? string.Empty, dto?.BannerImageBase64 ?? string.Empty);
-        // Content-keyed caches: a changed payload under the SAME uid re-decodes
-        // and re-keys the texture - a replaced/revoked image can never linger.
+        // Content-keyed caches - a changed payload re-decodes and re-keys the texture.
         var picB64 = dto?.ProfilePictureBase64;
         if (!string.Equals(picB64, _publicAvatarB64, StringComparison.Ordinal))
         {
@@ -12093,9 +11142,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             isNsfw: dto?.IsNsfw ?? false, actions: actions, host: heroHost);
     }
 
-    /// <summary>Optimistic follow/unfollow with a busy guard - a rejected
-    /// toggle rolls back inside <see cref="PublicProfileService"/> and the
-    /// user hears why.</summary>
+    /// <summary>Optimistic follow/unfollow with a busy guard and rollback.</summary>
     private void TogglePublicFollow(PublicProfileDto dto)
     {
         var uid = dto.User.UID;
@@ -12123,9 +11170,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         });
     }
 
-    /// <summary>Scrollable body of the public profile page - the shared
-    /// hero's content zone: public chronicles as rows, or the open reader
-    /// for one. Revoked profiles land on the neutral unavailable card.</summary>
+    /// <summary>Scrollable body of the public profile page - chronicle rows or the open reader.</summary>
     private void DrawPublicProfilePage(Vector4 accent)
     {
         if (_publicUid == null)
@@ -12165,8 +11210,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var openPost = _openChronicle is { OwnerUid: var openOwner, Id: var openId }
             && string.Equals(openOwner, uid, StringComparison.Ordinal)
             ? chronicles.FirstOrDefault(b => b.Id == openId) : null;
-        // The hero no longer carries the bio - surface it as the About-me
-        // card above the chronicle list so public profiles keep their intro.
         if (openPost == null && !string.IsNullOrWhiteSpace(dto.Description))
         {
             var bioProfile = new SpheneProfileData(false, dto.IsNsfw,
@@ -12174,8 +11217,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 string.Empty, string.Empty);
             DrawProfileAboutMe(bioProfile, accent, canEdit: false);
         }
-        // One headed card owns the section - same structure as the own and
-        // friend profile Chronicles cards.
         SpheneUI.Layout.SectionCard(() =>
         {
             if (openPost != null)
@@ -12246,8 +11287,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }, title: "Chronicles", icon: FontAwesomeIcon.FeatherAlt,
             accentColor: accent, count: chronicles.Count);
 
-        // Gallery and links only ship when the owner opened those sections
-        // to Everyone - server-masked, so a null list means "not public".
+        // Gallery and links only ship when the owner opened them to Everyone (server-masked).
         if (openPost == null && dto.Gallery is { Count: > 0 } gallery)
         {
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
@@ -12286,8 +11326,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Community → Following - public chronicles from followed
-    /// profiles only; its own store and cursor, never the All feed's.</summary>
+    /// <summary>Community > Following - public chronicles from followed profiles only.</summary>
     private void DrawFollowingFeed(Vector4 accent)
     {
         if (!_publicProfiles.Enabled)
@@ -12329,8 +11368,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             {
                 for (var i = 0; i < items.Count; i++)
                 {
-                    // NSFW-author rows redact title/snippet/thumb at read time -
-                    // a live settings flip takes effect the same frame.
+                    // NSFW-author rows redact at read time - a settings flip applies the same frame.
                     var item = _publicProfiles.RedactIfNsfw(items[i]);
                     if (i > 0)
                     {
@@ -12356,9 +11394,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             accentColor: accent);
     }
 
-    /// <summary>Community → People - the public profile search. Results
-    /// stay slim (identity, avatar, NSFW flag, follow state); a row click
-    /// opens the public profile page, a follow toggle flips in place.</summary>
     private void DrawPeopleSearch(Vector4 accent)
     {
         if (!_publicProfiles.Enabled)
@@ -12372,13 +11407,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             using (ImRaii.PushId("people-search"))
             {
-                // EnterReturnsTrue: changed fires once on submit, not per edit.
+                // EnterReturnsTrue - changed fires once on submit, not per edit.
                 var submitted = SpheneUI.Controls.InputTextWithHint("##query",
                     "Search public profiles by name...", ref _publicSearchInput, 64,
                     ImGuiInputTextFlags.EnterReturnsTrue);
                 ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
-                // A changed query may supersede a still-flying request - only a
-                // repeat of the committed query waits for the current flight.
                 var canSearch = !string.IsNullOrWhiteSpace(_publicSearchInput)
                     && (!_publicProfiles.SearchLoading
                         || !string.Equals(_publicSearchInput.Trim(),
@@ -12402,8 +11435,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     "Profiles shared in the Community Hub show up here by display name.");
                 return;
             }
-            // A transport failure is its own state - it must not read as
-            // "no matches"; visible page rows stay and retry reloads page one.
+            // A transport failure is its own state - never reads as "no matches".
             if (_publicProfiles.SearchFailed)
             {
                 SpheneUI.Layout.EmptyState(FontAwesomeIcon.ExclamationTriangle,
@@ -12430,8 +11462,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     "No public profile matches that name - only profiles that opted into the Community Hub appear.");
                 return;
             }
-            // Bounded revalidation while the tab sits open - a missed push or
-            // a revocation between pushes is caught inside the window.
+            // Bounded revalidation while the tab sits open.
             _publicProfiles.EnsureSearchFresh();
             for (var i = 0; i < results.Count; i++)
             {
@@ -12465,19 +11496,15 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             accentColor: accent);
     }
 
-    /// <summary>One search-result row - avatar, name, follow state. The row
-    /// opens the profile; the follow button is its own hit target.</summary>
+    /// <summary>One search-result row - opens the profile; the follow button is its own hit target.</summary>
     private void DrawPeopleSearchRow(PublicProfileSummaryDto hit)
     {
-        // List row inside the People card - no own surface (channel splits
-        // cannot nest inside the card's); separators come from the caller.
+        // List row inside the card - no own surface (channel splits cannot nest).
         ImGui.PushID($"person-{hit.User.UID}");
         var rowH = 28f * SpheneUI.Scale;
         if (hit.AvatarMediaHash is { } avatarHash && _communityMedia != null)
         {
             var hash = avatarHash;
-            // TryGetBytes is the non-blocking path - a miss kicks the
-            // background download and the row repaints when bytes land.
             var wrap = SpheneUI.Media.Texture(
                 $"pub-avatar:{hit.User.UID}:{hash}",
                 () => _communityMedia.TryGetBytes(hash) ?? []);
@@ -12523,8 +11550,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.PopID();
     }
 
-    /// <summary>Follow toggle straight from a search row - same path as the
-    /// profile hero, optimistic inside <see cref="PublicProfileService"/>.</summary>
+    /// <summary>Follow toggle from a search row - same optimistic path as the profile hero.</summary>
     private void TogglePublicFollowSummary(PublicProfileSummaryDto hit)
     {
         if (_publicFollowBusy != null) return;

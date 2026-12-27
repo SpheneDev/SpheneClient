@@ -17,13 +17,8 @@ using Sphene.Helpers.Emoji;
 namespace Sphene.UI.Design;
 
 /// <summary>
-/// Walks a Markdig inline tree and emits styled, word-wrap-aware ImGui items.
-/// Styles compose through a copy-down <see cref="SpanStyle"/> stack instead of
-/// per-combination render paths, so any emphasis nesting (bold inside italic
-/// inside a link ...) resolves independently. Bold is faked by a second
-/// draw-pass since ImGui ships a single face; italic is a synthetic oblique -
-/// neither the default ImGui font nor the shipped Lato-Regular has an italic
-/// face, so emitted glyph vertices are sheared in the draw list instead.
+/// Walks a Markdig inline tree into word-wrap-aware ImGui items - styles compose via a copy-down SpanStyle stack.
+/// Bold = second pass; italic = synthetic oblique.
 /// </summary>
 internal sealed class MarkdownInlineWriter
 {
@@ -46,8 +41,7 @@ internal sealed class MarkdownInlineWriter
         public string? Link;
         public string? SpoilerKey;
         public float FontScale;
-        /// <summary>Real font face for headings - pushed instead of
-        /// <see cref="FontScale"/> so glyphs stay crisp (no raster upscale).</summary>
+        /// <summary>Real font face for headings - pushed instead of FontScale so glyphs stay crisp.</summary>
         public Dalamud.Interface.ManagedFontAtlas.IFontHandle? Font;
     }
 
@@ -62,14 +56,10 @@ internal sealed class MarkdownInlineWriter
     private bool _lastWasChip;
     private float _lastChipEndX;
     private float _lastChipY = -1f;
-    // End of the last drawn underline segment: while consecutive words on one
-    // line carry underline/link styling in the same color, the next segment
-    // starts slightly BEFORE this end (overlap) and covers the inter-word
-    // space, so the underline reads as one solid line. The overlap hides
-    // segment joints, which can show as gaps at fractional DPI scales on
-    // secondary monitors (per-viewport DpiScale). The line is drawn
-    // immediately with the word - deferred drawing does not reach secondary
-    // viewports. -1 = no open run.
+    // End of the last drawn underline segment -
+    // consecutive underlined words start slightly BEFORE this end (overlap) so the run reads as one line and segment joints
+    // never gap at fractional DPI scales.
+    // Drawn immediately with the word (deferred drawing does not reach secondary viewports). -1 = no open run.
     private float _uRunEndX = -1f;
     private float _uRunLineY = -1f;
     private uint _uRunColor;
@@ -81,18 +71,11 @@ internal sealed class MarkdownInlineWriter
 
     public float RightBound { get; set; }
 
-    /// <summary>Closes the current underline run (next underlined word starts a
-    /// fresh segment). The segments themselves are drawn immediately with each
-    /// word - never deferred.</summary>
     private void ResetUnderlineRun() => _uRunEndX = -1f;
 
     /// <summary>
-    /// Marks the current cursor as the left edge of a logical line. ImGui's
-    /// <c>ItemSize</c> resets <c>DC.CursorPos.x</c> to the line start after
-    /// every item, so flow position is tracked manually in
-    /// <see cref="_nextX"/>/<see cref="_lineY"/> and each word is placed with
-    /// an explicit <c>SetCursorScreenPos</c> - SameLine packing cannot be
-    /// relied on here.
+    /// Marks the cursor as the left edge of a logical line - ItemSize resets CursorPos.x after every item,
+    /// so flow position is tracked manually and each word is placed with SetCursorScreenPos.
     /// </summary>
     public void BeginLine(float rightBound)
     {
@@ -219,10 +202,8 @@ internal sealed class MarkdownInlineWriter
                 var s = style;
                 var pt = Math.Clamp(c.SizePt, MarkdownRenderer.MinSizePt,
                     MarkdownRenderer.MaxSizePt);
-                // FontScale is the proportional fallback for the whole time
-                // the lazily-built handle reports !Available - and forever if
-                // the atlas never produces it. Real glyphs take over once
-                // ready; the writer checks Available before Push.
+                // FontScale is the proportional fallback while the lazily-built handle reports !Available -
+                // real glyphs take over once ready.
                 s.FontScale = pt / 16f;
                 if (SpheneUI.ResolveMarkdownFont(pt) is { } sizedFont)
                     s.Font = sizedFont;
@@ -259,8 +240,7 @@ internal sealed class MarkdownInlineWriter
             }
             case AutolinkInline auto:
             {
-                // Angle-bracket autolinks (<url>, <a@b.c>) are LeafInline, not
-                // LinkInline - without this case they'd emit as plain text.
+                // Angle-bracket autolinks are LeafInline, not LinkInline - without this case they'd emit as plain text.
                 var s = style;
                 var url = auto.IsEmail ? "mailto:" + auto.Url : auto.Url;
                 if (MarkdownRenderer.IsSafeLinkUrl(url))
@@ -275,9 +255,8 @@ internal sealed class MarkdownInlineWriter
                 break;
             case FootnoteLink backLink:
             {
-                // Return-reference inside the footnote list - click scrolls
-                // back to the body reference. The generic leaf fallback
-                // would emit the type name, so this case must stay first.
+                // Return-reference inside the footnote list -
+                // click scrolls back to the body reference. Must stay before the generic leaf fallback.
                 ImGui.SetCursorScreenPos(new Vector2(_nextX + _pendingSpaces * ImGui.CalcTextSize(" ").X, _lineY));
                 _pendingSpaces = 0;
                 SpheneUI.Icons.Icon(FontAwesomeIcon.Reply, SpheneUI.Colors.Accent);
@@ -326,7 +305,6 @@ internal sealed class MarkdownInlineWriter
         var t = s;
         switch (em.DelimiterChar, em.DelimiterCount)
         {
-            // Discord convention: __underline__ (not CommonMark bold). _x_ stays italic.
             case ('_', 2):
                 t.Underline = true;
                 break;
@@ -354,7 +332,6 @@ internal sealed class MarkdownInlineWriter
 
     private void WriteSpoiler(EmphasisInline em, SpanStyle style)
     {
-        // Position-based key - identical spoiler texts still toggle independently.
         var key = $"{em.Line}:{em.Span.Start}-{em.Span.End}";
         var s = style;
         s.SpoilerKey = key;
@@ -417,8 +394,8 @@ internal sealed class MarkdownInlineWriter
     /// <summary>Splits text into words and emits each via <see cref="EmitWord"/>, tracking runs of whitespace as pending space width.</summary>
     private void EmitText(string text, SpanStyle style)
     {
-        // Emoji runs become their own atoms: a cluster can never be split
-        // mid-word, so it rides the same wrap flow as an unbreakable word.
+        // Emoji runs become their own atoms - a cluster can never be split mid-word,
+        // so it rides the wrap flow like an unbreakable word.
         var runs = SpheneUI.Emoji.Segment(text);
         var i = 0;
         var n = text.Length;
@@ -462,10 +439,6 @@ internal sealed class MarkdownInlineWriter
             while (k < n && !char.IsWhiteSpace(text[k])
                 && !(runIdx < runs.Count && runs[runIdx].Start == k))
                 k++;
-            // Whitespace right after the word: when the word is underlined,
-            // its underline segment extends over these spaces, so spaces
-            // inside an underlined span are covered by the preceding word
-            // itself - independent of any run state.
             var t = k;
             while (t < n && text[t] != '\n' && char.IsWhiteSpace(text[t]))
                 t++;
@@ -475,8 +448,7 @@ internal sealed class MarkdownInlineWriter
         }
     }
 
-    /// <summary>One emoji sprite in the inline flow - wraps like a word,
-    /// draws via the atlas, keeps text line metrics.</summary>
+    /// <summary>One emoji sprite in the inline flow - wraps like a word, draws via the atlas, keeps text metrics.</summary>
     private void EmitEmojiAtom(string sequence, int spaces, in SpanStyle style)
     {
         var lineH = ImGui.GetTextLineHeight();
@@ -525,12 +497,9 @@ internal sealed class MarkdownInlineWriter
         int trailingSpaces = 0)
     {
         var scale = SpheneUI.Scale;
-        // Headings carry a real font face - FontScale is only the sup/sub
-        // shrink now; SetWindowFontScale raster-scales glyphs and must not
-        // be used for size steps.
-        // IFontHandle.Push() throws while the atlas hasn't built the face -
-        // and forever when it can't (missing asset/test build). Only push a
-        // handle that reports Available; otherwise scale the default face.
+        // Headings carry a real font face. FontScale is only the sup/sub shrink (SetWindowFontScale raster-scales glyphs).
+        // IFontHandle.Push throws while the atlas has not built the face -
+        // only push a handle reporting Available, otherwise scale the default face.
         var readyFont = style.Font is { Available: true } f ? f : null;
         var fontScale = readyFont != null ? 1f
             : (style.FontScale > 0f ? style.FontScale : 1f) * ((style.Sup || style.Sub) ? 0.75f : 1f);
@@ -548,8 +517,7 @@ internal sealed class MarkdownInlineWriter
 
             var wordW = ImGui.CalcTextSize(word).X;
             var spaceW = spaces * ImGui.CalcTextSize(" ").X;
-            // Sheared italic tops lean right by shear*lineH - reserve it in the
-            // wrap check so the last word's overhang can't cross the bound.
+            // Sheared italic tops lean right by shear*lineH - reserve it in the wrap check so the last word cannot cross the bound.
             var lineHPre = ImGui.GetTextLineHeight();
             var italicOverhang = style.Italic ? ItalicShear * lineHPre : 0f;
             var atLineStart = MathF.Abs(_nextX - _lineStartX) < 0.5f;
@@ -581,8 +549,6 @@ internal sealed class MarkdownInlineWriter
 
             if (style.Hidden)
             {
-                // Real text item keeps layout + interaction; an opaque rect
-                // covers it so nothing of the content shows through.
                 using (ImRaii.PushColor(ImGuiCol.Text, effColor))
                     SpheneUI.Text.Plain(word);
                 var frameBg = ImGui.GetStyle().Colors[(int)ImGuiCol.FrameBg];
@@ -606,9 +572,6 @@ internal sealed class MarkdownInlineWriter
                 var chip = style.Code || style.RevealedSpoiler;
                 if (chip)
                 {
-                    // Same-line continuation merges into the previous chip so a
-                    // multi-word code/spoiler span reads as one continuous bar
-                    // (spaces inside the span keep the background too).
                     var continues = _lastWasChip && MathF.Abs(_lastChipY - pos.Y) < 0.5f;
                     var padX = 2f * scale;
                     var left = continues ? _lastChipEndX : pos.X - padX;
@@ -627,7 +590,6 @@ internal sealed class MarkdownInlineWriter
                     SpheneUI.Text.Plain(word);
                 if (style.Bold)
                 {
-                    // Faux-bold: second pass offset by a fraction of a pixel.
                     drawList.AddText(pos + new Vector2(MathF.Max(1f, scale * 0.6f), 0f), effU32, word);
                 }
                 if (vtxStart >= 0)
@@ -635,15 +597,6 @@ internal sealed class MarkdownInlineWriter
                 if (style.Underline || style.Link != null)
                 {
                     var lineY = pos.Y + lineH - 1f;
-                    // Draw immediately with the word (deferred drawing does
-                    // not reach secondary viewports). The segment spans the
-                    // word PLUS its trailing spaces, so spaces inside an
-                    // underlined span are underlined by the preceding word
-                    // itself. When this word continues an open run on the
-                    // same line in the same color, start slightly before the
-                    // previous end so the joint overlaps - at fractional DPI
-                    // scales on secondary monitors abutting 1px segments can
-                    // otherwise show as gaps between words.
                     var startX = pos.X;
                     if (_uRunEndX >= 0f && MathF.Abs(_uRunLineY - lineY) < 0.5f
                         && _uRunColor == effU32)
@@ -698,11 +651,7 @@ internal sealed class MarkdownInlineWriter
         }
     }
 
-    /// <summary>
-    /// Synthetic italic: shears the draw-list vertices appended since
-    /// <paramref name="vtxStart"/> so glyph tops lean right and bottoms stay
-    /// anchored. Used because no loaded font face provides true italics.
-    /// </summary>
+    /// <summary>Synthetic italic: shears the draw-list vertices appended since vtxStart so glyph tops lean right and bottoms stay anchored.</summary>
     private static unsafe void ShearGlyphs(ImDrawListPtr drawList, int vtxStart, float baseline, float shear)
     {
         var buf = drawList.VtxBuffer;

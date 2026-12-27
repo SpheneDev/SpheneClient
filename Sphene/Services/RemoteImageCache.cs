@@ -7,11 +7,8 @@ using System.Text;
 namespace Sphene.Services;
 
 /// <summary>
-/// Memory + disk cache for remote image payloads (changelog banners,
-/// announcement media). The first call for a URL starts the resolution
-/// and returns null; later calls serve the bytes once they landed.
-/// Disk writes are atomic (tmp + move) and the directory is pruned by
-/// last-write time - a corrupt or stale file just means one extra fetch.
+/// Memory + disk cache for remote images - first call starts resolution and returns null, later calls serve bytes;
+/// atomic writes, pruned by last-write time.
 /// </summary>
 internal sealed class RemoteImageCache
 {
@@ -29,9 +26,10 @@ internal sealed class RemoteImageCache
         _directory = directory;
     }
 
-    /// <summary>Cached bytes for <paramref name="url"/> - null while the
-    /// resolution (disk seed or fetch) is still running. Safe to call every
-    /// frame; misses dedupe into a single background task.</summary>
+    /// <summary>
+    /// Cached bytes for <paramref name="url"/> - null while resolution is running; safe every frame,
+    /// misses dedupe into one background task.
+    /// </summary>
     public byte[]? Get(string url)
     {
         if (_cache.TryGetValue(url, out var cached))

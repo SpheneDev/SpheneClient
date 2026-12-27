@@ -2,17 +2,7 @@ using Sphene.API.Dto.Group;
 
 namespace Sphene.Services;
 
-/// <summary>
-/// Dependency-free request state for the Hub's Discover surface - the
-/// community directory fetch and public-community preview lookups.
-///
-/// Every request binds to the generation that issued it; every generation
-/// check and the state write it guards run inside one lock, so a profile
-/// reset (<see cref="Reset"/>) can't interleave between them. Queued UI
-/// work re-validates <see cref="IsCurrent"/> at open time - a stale
-/// completion can neither repopulate the directory, latch an error, claim a
-/// loading flag nor surface a retry hint under the new profile.
-/// </summary>
+/// <summary>Dependency-free request state for the Discover surface - directory fetch + preview lookups, generation-bound under one lock.</summary>
 public sealed class DiscoverRequestTracker
 {
     private readonly Lock _lock = new();
@@ -53,16 +43,13 @@ public sealed class DiscoverRequestTracker
         get { lock (_lock) { return _previewError; } }
     }
 
-    /// <summary>Whether a request issued under <paramref name="generation"/>
-    /// is still the current one - re-checked wherever queued work lands.</summary>
+    /// <summary>Whether a request issued under generation is still the current one - re-checked wherever queued work lands.</summary>
     public bool IsCurrent(int generation)
     {
         lock (_lock) { return generation == _generation; }
     }
 
-    /// <summary>Bumps the generation and clears all request state - a profile
-    /// switch or followed-set change. In-flight completions become stale and
-    /// the freed flags let the new state request immediately.</summary>
+    /// <summary>Bumps the generation and clears request state (profile switch, followed-set change) - in-flight completions become stale.</summary>
     public void Reset()
     {
         lock (_lock)
@@ -76,8 +63,7 @@ public sealed class DiscoverRequestTracker
         }
     }
 
-    /// <summary>Atomic gate + claim for the directory fetch - refuses while
-    /// entries exist, a fetch is in flight or an error is latched.</summary>
+    /// <summary>Atomic gate + claim for the directory fetch - refuses while entries exist, a fetch is in flight or an error is latched.</summary>
     public bool TryBeginDirectory(bool hasEntries, bool connected, out int generation)
     {
         lock (_lock)
@@ -92,8 +78,7 @@ public sealed class DiscoverRequestTracker
         }
     }
 
-    /// <summary>Publishes a successful directory result - no-op for a stale
-    /// generation.</summary>
+    /// <summary>Publishes a successful directory result - no-op for a stale generation.</summary>
     public bool ApplyDirectoryResult(int generation, List<SyncshellDirectoryEntryDto> entries)
     {
         lock (_lock)
@@ -104,8 +89,7 @@ public sealed class DiscoverRequestTracker
         }
     }
 
-    /// <summary>Latches the directory error state - no-op for a stale
-    /// generation.</summary>
+    /// <summary>Latches the directory error state - no-op for a stale generation.</summary>
     public bool ApplyDirectoryFailure(int generation)
     {
         lock (_lock)
@@ -122,9 +106,10 @@ public sealed class DiscoverRequestTracker
         lock (_lock) { _directoryError = false; }
     }
 
-    /// <summary>Releases the directory slot - only while the finishing
-    /// request still owns the generation, so a stale finally can't evict
-    /// the request that claimed it after <see cref="Reset"/>.</summary>
+    /// <summary>
+    /// Releases the directory slot - only while the finishing request still owns the generation,
+    /// so a stale finally cannot evict the request that claimed it after Reset.
+    /// </summary>
     public void EndDirectory(int generation)
     {
         lock (_lock)
@@ -134,8 +119,7 @@ public sealed class DiscoverRequestTracker
         }
     }
 
-    /// <summary>Atomic gate + claim for a public-preview fetch - one preview
-    /// request at a time; a fresh claim clears the previous hint.</summary>
+    /// <summary>Atomic gate + claim for a public-preview fetch - one preview request at a time; a fresh claim clears the previous hint.</summary>
     public bool TryBeginPreview(string gid, out int generation)
     {
         lock (_lock)
@@ -148,8 +132,7 @@ public sealed class DiscoverRequestTracker
         }
     }
 
-    /// <summary>Latches the inline preview retry hint - no-op for a stale
-    /// generation.</summary>
+    /// <summary>Latches the inline preview retry hint - no-op for a stale generation.</summary>
     public bool ApplyPreviewError(int generation, string error)
     {
         lock (_lock)
@@ -160,8 +143,7 @@ public sealed class DiscoverRequestTracker
         }
     }
 
-    /// <summary>Releases the preview slot - generation-bound like
-    /// <see cref="EndDirectory"/>.</summary>
+    /// <summary>Releases the preview slot - generation-bound like EndDirectory.</summary>
     public void EndPreview(int generation)
     {
         lock (_lock)

@@ -13,17 +13,14 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Layout containers and geometry: content bounds, cards, scroll areas,
-    /// tab strips, pinned section labels, separators, groups, indents and
-    /// spacing primitives. All bounds flow through
-    /// <see cref="ContentBounds"/> so nested helpers dock correctly.
+    /// Layout containers and geometry: content bounds, cards, scroll areas, tab strips, pinned labels, separators, groups,
+    /// indents and spacing. All bounds flow through ContentBounds.
     /// </summary>
     public static partial class Layout
     {
         /// <summary>
-        /// Standard horizontal inner spacing for scroll areas created with
-        /// noPadding. Applied automatically as a left indent; edge-bleed
-        /// elements must respect the same value on the right.
+        /// Standard horizontal inner spacing for noPadding scroll areas - applied as left indent;
+        /// edge-bleed elements respect it on the right.
         /// </summary>
         public const float ScrollAreaContentInset = 10f;
 
@@ -35,17 +32,11 @@ public static partial class SpheneUI
 
         internal const float AccentCardRounding = 8f;
 
-        /// <summary>The AccentCard's semi-transparent accent-tinted body
-        /// color · shared so banners can fade into the exact same tone.</summary>
+        /// <summary>The AccentCard's accent-tinted body color - shared so banners can fade into the same tone.</summary>
         internal static Vector4 AccentCardTint(Vector4 accent)
             => new(accent.X * 0.16f, accent.Y * 0.14f, accent.Z * 0.07f, 0.82f);
 
-        /// <summary>
-        /// Content width that aligns with the section cards of the current
-        /// page: remaining width clamped to the window edge minus the active
-        /// scroll-area inset and border. For elements outside cards (e.g. a
-        /// tab bar) that must share the cards' edges.
-        /// </summary>
+        /// <summary>Content width aligned with the current page's section cards - for elements outside cards that must share the cards' edges.</summary>
         public static float CardAlignedAvailX()
         {
             var scale = SpheneUI.Scale;
@@ -57,11 +48,8 @@ public static partial class SpheneUI
             return MathF.Max(60f * scale, rightEdge - cursorX);
         }
 
-        // The scroll area's right content edge (child edge minus the content
-        // inset). Nested child windows · expanders, embedded panels · have a
-        // smaller right edge of their own that wins the Min(), so their cards
-        // are never double-inset; windows outside the scroll area (popups)
-        // are excluded explicitly.
+        // The scroll area's right edge wins Min() against nested children's own edges so their cards are never
+        // double-inset. Popup windows are excluded.
         private static float ScrollAreaRightBound
         {
             get
@@ -79,25 +67,16 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Suppresses the active content bound until disposed · use while
-        /// drawing modal/popup windows so right-docked helpers measure against
-        /// the popup window rather than the card rendered underneath it.
-        /// </summary>
+        /// <summary>Suppresses the active content bound until disposed - use while drawing modals so right-docked helpers measure against the popup.</summary>
         public static IDisposable SuppressBound() => ContentBounds.PushNone();
 
         /// <summary>
-        /// Runs <paramref name="content"/> inside a borderless, fixed-width
-        /// single-column table so every widget respects the given content
-        /// width: wrapped text, right-aligned SameLine rows, stretched tables
-        /// and full-width items all stop at the right bound. Reusable anywhere
-        /// a bounded content region is needed.
+        /// Runs content inside a fixed-width single-column table so every widget respects the bound (wrapped text,
+        /// right-aligned rows, stretched tables).
         /// </summary>
         public static void ContentRegion(float width, string? id, Action content)
         {
-            // Window-space Y stays constant while scrolling · screen Y would
-            // mint a new table instance per scroll position and thrash its
-            // measurement.
+            // Window-space Y stays constant while scrolling - screen Y would mint a new table instance per scroll position.
             var tableId = $"##card-content-{(id ?? "region")}-{(int)ImGui.GetCursorPos().Y}";
             var cursorX = ImGui.GetCursorScreenPos().X;
             ContentBounds.Push(new Vector2(cursorX, cursorX + width));
@@ -111,9 +90,7 @@ public static partial class SpheneUI
                     }
                 }
                 ImGui.TableNextColumn();
-                // Wrap at the cell's right edge · PushTextWrapPos takes a
-                // window-local X, not a width, so starting mid-row (side-by-
-                // side regions) must add the column's own offset.
+                // Wrap at the cell's right edge - PushTextWrapPos takes a window-local X, so mid-row starts must add the column offset.
                 ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X);
                 content();
                 ImGui.PopTextWrapPos();
@@ -126,19 +103,10 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Full-width card with padded content, a tinted background, a subtle
-        /// animated shimmer and a gently pulsing accent border · the prominent
-        /// promo/status card of the design system. Optional
-        /// <paramref name="fxHover"/>/<paramref name="fxIdle"/> stack the
-        /// owner's combinable <see cref="ProfileRowFx"/> layers on the card
-        /// chrome (under the content, above the card background).
+        /// Full-width card with padded content, tinted background, animated shimmer and pulsing accent border -
+        /// the prominent promo/status card. fxHover/fxIdle stack ProfileRowFx layers on the chrome.
         /// </summary>
-        /// <param name="topBleed">Optional chrome-layer draw callback invoked
-        /// with the card's exact outer rect (drawList, cardMin, cardMax,
-        /// rounding). It renders above the card background and below the
-        /// border/effect layers · full-bleed media like hero banners belong
-        /// here since content coordinates are not reliable for edge-aligned
-        /// drawing.</param>
+        /// <param name="topBleed">Chrome-layer draw callback with the card's outer rect - renders above the background, below border/effects; for full-bleed media.</param>
         public static void AccentCard(Action content, Vector4? accentColor = null,
             bool animatedBackdrop = true, string? id = null,
             ProfileRowFx fxHover = ProfileRowFx.None, ProfileRowFx fxIdle = ProfileRowFx.None,
@@ -163,8 +131,7 @@ public static partial class SpheneUI
                 MathF.Min(cardMin.X + availWidth,
                     ImGui.GetWindowPos().X + ImGui.GetWindowSize().X - 1f * scale),
                 ScrollAreaRightBound);
-            // an explicitly pushed bound (e.g. side-by-side columns) clamps
-            // the card to it · narrower than the plain window edge
+            // An explicitly pushed bound clamps the card to it.
             var bound = ContentRightBound;
             if (bound > 0f)
             {
@@ -193,17 +160,12 @@ public static partial class SpheneUI
                 Chrome.AccentCardBackdrop(drawList, cardMin, cardMax, rounding, accent);
             }
 
-            // Gradient-ramp edge: the deep stop rings the card, the bright
-            // stop kisses the top edge - the mockup's lit promo rim without
-            // a pulsing border.
             var (eDeep, eHi) = Colors.AccentRamp(accent);
             drawList.AddRect(cardMin, cardMax, ColorUtils.ToU32(
                 ColorUtils.WithAlpha(eDeep, 0.55f)),
                 rounding, ImDrawFlags.RoundCornersAll, Chrome.CardBorderThickness);
             var kissW = (cardMax.X - cardMin.X) * 0.55f;
             var kissHi = ColorUtils.ToU32(ColorUtils.WithAlpha(eHi, 0.55f));
-            // Fade in from the corner tangent so the lit edge never cuts
-            // hard against the dimmer ring, then fade out toward the middle.
             var kissIn = MathF.Min(16f * scale, kissW * 0.5f);
             drawList.AddRectFilledMultiColor(
                 new Vector2(cardMin.X + rounding, cardMin.Y + 0.5f),
@@ -226,13 +188,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Calm full-width section panel: a borderless tonal surface in the
-        /// rail-band color family. With a <paramref name="title"/> it renders
-        /// the integrated header band shared with <see cref="HeadedSurface"/> -
-        /// icon slot + heading + optional count/description + right-docked
-        /// actions on a lifted tonal strip closed by a divider. Untitled
-        /// cards stay plain surfaces; an explicit accent still draws the
-        /// hairline top seam. Use <see cref="AccentCard"/> for prominent cards.
+        /// Calm full-width section panel - borderless tonal surface;
+        /// with a title it renders the integrated header band (icon slot + heading + count/description + right-docked actions).
+        /// Use AccentCard for prominent cards.
         /// </summary>
         public static void SectionCard(Action content, string? title = null,
             Vector4? accentColor = null, string? description = null, bool animatedBackdrop = true,
@@ -293,8 +251,6 @@ public static partial class SpheneUI
             var cardMax = new Vector2(cardRightX, ImGui.GetItemRectMax().Y + padY);
             drawList.ChannelsSetCurrent(0);
 
-            // Borderless tonal panel in the rail-band color family; the group
-            // identity lives on a hairline accent seam along the top edge.
             Fx.SoftShadow(drawList, cardMin, cardMax, rounding);
             var background = NavRailBandColor();
             drawList.AddRectFilled(cardMin, cardMax, ColorUtils.ToU32(background), rounding);
@@ -310,10 +266,6 @@ public static partial class SpheneUI
                 Chrome.SectionCardBackdrop(drawList, cardMin, cardMax, rounding, accent);
             }
 
-            // Titled cards carry the same header band as HeadedSurface: a
-            // lifted tonal strip spanning the card edge-to-edge, top-rounded
-            // and closed by a divider. The band is the card identity, so the
-            // accent seam is only drawn for untitled explicitly-accented cards.
             if (bandBottom > 0f)
             {
                 drawList.AddRectFilled(cardMin, new Vector2(cardRightX, bandBottom),
@@ -348,23 +300,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Integrated card header row · optional semantic accent icon in a
-        /// uniform invisible slot (fixed width - <see cref="CardHeaderIconSlot"/>,
-        /// no plate), heading title, optional count and right-aligned icon
-        /// actions - icon, title and actions all vertically centered against
-        /// each other from real font metrics. The header is always a single
-        /// title line so stacked cards share one uniform band height;
-        /// descriptions live in the card body instead
-        /// (<see cref="CardDescriptionWell"/>). The title always begins at
-        /// left + slot + gap regardless of the glyph's rendered width, so
-        /// stacked card headers share one title column. A null icon leaves
-        /// the slot empty so the title column still aligns.
-        /// Returns the screen-space Y at the bottom of the header block and
-        /// leaves the flow cursor there; callers add their own spacing so
-        /// chrome variants can size the header band exactly. Inside a
-        /// <see cref="RowGroup"/> the header never calls
-        /// <see cref="GroupState.RowStart"/>, so it draws no row hairline and
-        /// the first real row still skips its separator.
+        /// Integrated card header row - icon slot, heading, optional count, right-docked actions,
+        /// one title line shared across stacked cards. Returns the header's bottom Y; draws no hairline inside a RowGroup.
         /// </summary>
         public static float CardHeader(string title, FontAwesomeIcon? icon = null,
             Vector4? accent = null, int? count = null,
@@ -378,8 +315,7 @@ public static partial class SpheneUI
 
             var lineH = ImGui.GetTextLineHeight();
             var iconSize = icon.HasValue ? Icons.Size(icon.Value) : Vector2.Zero;
-            // Heading metrics · measured inside the pushed scope, used to
-            // center the title/desc block against the leading icon glyph.
+            // Heading metrics measured inside the pushed scope.
             var titleH = lineH;
             var titleW = ImGui.CalcTextSize(title).X;
             if (HeadingFont is { } hf)
@@ -391,18 +327,13 @@ public static partial class SpheneUI
                 }
             }
             var rowH = MathF.Max(iconSize.Y, titleH);
-            // Uniform invisible icon slot · every integrated card header
-            // reserves the same horizontal area, so the title's X offset
-            // never depends on the glyph's rendered width:
-            // TitleX = left + IconSlot + gap. The slot itself is plain
-            // space - no plate, background or border; only the glyph shows.
+            // Uniform invisible icon slot - the title's X offset never depends on glyph width (TitleX = left + IconSlot + gap).
             var iconSlotW = CardHeaderIconSlot * scale;
             var textX = headerMin.X + iconSlotW + Spacing.X8.Scaled;
             var boundRight = rightEdge > 0f ? rightEdge
                 : headerMin.X + Controls.BoundedAvailX();
 
-            // Right-edge icon actions · measured first, docked at the bound
-            // and vertically centered on the header row.
+            // Right-edge icon actions - measured first, docked at the bound.
             var actionCount = 0;
             foreach (var a in actions)
             {
@@ -446,10 +377,6 @@ public static partial class SpheneUI
             }
             var textRight = actionsLeft - Spacing.X8.Scaled;
 
-            // Leading glyph · bare accent icon centered inside the fixed
-            // slot both axes (horizontally against the slot, vertically on
-            // the title line) - no plate, no tile, it reads as part of the
-            // heading itself.
             var glyphX = headerMin.X + MathF.Max(0f, (iconSlotW - iconSize.X) * 0.5f);
                 var glyphY = headerMin.Y + (rowH - titleH) * 0.5f
                     + (titleH - iconSize.Y) * 0.5f;
@@ -462,8 +389,7 @@ public static partial class SpheneUI
                     }
                 }
 
-            // Title/description block · clipped left of the action dock so a
-            // long title never runs under the buttons.
+            // Title/desc clipped left of the action dock so a long title never runs under the buttons.
             var titleY = headerMin.Y + (rowH - titleH) * 0.5f;
             drawList.PushClipRect(new Vector2(textX, headerMin.Y - 1f),
                 new Vector2(MathF.Max(textX + 4f, textRight),
@@ -493,22 +419,12 @@ public static partial class SpheneUI
             return headerMin.Y + rowH;
         }
 
-        /// <summary>Unscaled width of the invisible icon slot every
-        /// integrated card header reserves (≈ glyph + breathing room);
-        /// titles always begin at left + slot + <see cref="Spacing.X8"/>.</summary>
+        /// <summary>Unscaled width of the invisible icon slot each card header reserves; titles begin at left + slot + Spacing.X8.</summary>
         private const float CardHeaderIconSlot = 20f;
 
         /// <summary>
-        /// Card description well · the dedicated zone for a headed card's
-        /// description, rendered as the first body element below the header
-        /// divider. Wrapped secondary-bright text inside a tonal rounded
-        /// well whose fill steps between the card surface and the header
-        /// band, marked by a constant-width accent seam that hugs the
-        /// rounded left contour and tapers to a rightward point inside both
-        /// corner arcs, so the card reads as a tonal cascade: band
-        /// (strongest accent tint) → well → body (plain surface). Text
-        /// wraps at the well width and is never ellipsized. Advances the
-        /// flow cursor below the well plus a small trailing gap.
+        /// Card description well - wrapped secondary text in a tonal well with a left accent seam,
+        /// the first body element below the header divider.
         /// </summary>
         internal static void CardDescriptionWell(string description, Vector4 tone, float width)
         {
@@ -526,9 +442,6 @@ public static partial class SpheneUI
 
             var wellFill = ColorUtils.LerpColor(fill, tone, 0.08f);
             drawList.AddRectFilled(pos, boxMax, ColorUtils.ToU32(wellFill), radius);
-            // Tapered accent seam hugging the well's rounded left contour ·
-            // echoes the card seam language and marks the zone as a
-            // deliberate caption area rather than a tonal smudge.
             DrawWellSeam(drawList, pos, boxMax, radius, tone, wellFill);
 
             var innerMin = pos + new Vector2(padX, padY);
@@ -546,17 +459,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// The description well's left accent seam as a constant-width
-        /// brushstroke following the well's rounded left contour: full width
-        /// along the straight edge, tapering to a point only inside the
-        /// corner arcs - the sweep reaches most of the way around each
-        /// corner, so both tips run out pointing rightward along the arc
-        /// tangent. The inset contour is stroked sample-to-sample with
-        /// per-segment thickness - high-level lines only, so the taper
-        /// rasterizes through the same antialiased mesh generation as every
-        /// other shape. The seam color is precomposed opaque against the
-        /// well fill, so overlapping joint caps overwrite identical color
-        /// instead of double-blending.
+        /// The description well's left accent seam - constant width along the straight edge,
+        /// tapering to a point inside the corner arcs; stroked sample-to-sample, precomposed opaque against the well fill.
         /// </summary>
         private static void DrawWellSeam(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float radius, Vector4 tone, Vector4 wellFill)
@@ -594,8 +498,6 @@ public static partial class SpheneUI
                 Vector2 inward;
                 if (clamped < arcLen)
                 {
-                    // Top tip -> corner arc down into the straight edge:
-                    // angle sweeps from PI + arcSweep back to PI.
                     var angle = MathF.PI + arcSweep - clamped / r;
                     var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
                     outer = topCenter + dir * r;
@@ -608,17 +510,12 @@ public static partial class SpheneUI
                 }
                 else
                 {
-                    // Straight edge end -> corner arc curving toward the
-                    // bottom edge: angle sweeps from PI down to PI - arcSweep.
                     var angle = MathF.PI - (clamped - arcLen - straightLen) / r;
                     var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
                     outer = bottomCenter + dir * r;
                     inward = -dir;
                 }
 
-                // Constant width along the strip - the taper lives entirely
-                // inside the two corner arcs: zero at each tip, reaching full
-                // width where the arc meets the straight edge.
                 var taper = MathF.Min(Math.Clamp(clamped / arcLen, 0f, 1f),
                     Math.Clamp((totalLen - clamped) / arcLen, 0f, 1f));
                 var width = maxWidth * MathF.Pow(taper, 0.75f);
@@ -630,9 +527,6 @@ public static partial class SpheneUI
                     var segLen = seg.Length();
                     if (thickness > 0.01f && segLen > 0.001f)
                     {
-                        // Overlap each joint by half a step on both ends:
-                        // butt caps then cover the wedge gaps the rotating
-                        // corner arc would otherwise open between segments.
                         var dir = seg / segLen;
                         var ext = step * 0.5f;
                         drawList.AddLine(prevCenter - dir * ext, center + dir * ext, color,
@@ -646,28 +540,14 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// The authoritative header-to-body gap for integrated cards: the
-        /// small breathing gap plus the row-band pad a grouped control would
-        /// add itself - so free-flow content and row controls start at the
-        /// same visual offset below the header divider. Headed containers
-        /// own this spacing contract: card helpers draw header, divider and
-        /// this gap, while callers only own spacing BETWEEN body elements
-        /// and must not add leading Space/Dummy/cursor offsets before their
-        /// first body element.
-        /// </summary>
+        /// <summary>The authoritative header-to-body gap for integrated cards - callers must not add leading space before their first body element.</summary>
         internal static float HeaderBodyGap
             => Spacing.X4.Scaled + MathF.Max(0f,
                 (Metrics.RowHeight - ImGui.GetFrameHeight()) * 0.5f);
 
         /// <summary>
-        /// A <see cref="RowGroup"/> whose first row is an integrated
-        /// <see cref="CardHeader"/>: the title row sits on a subtly lifted
-        /// tonal band that spans the card edge-to-edge, top-rounded with the
-        /// card and closed by a full-width divider - then the regular
-        /// hairline-separated rows. The body starts <see cref="HeaderBodyGap"/>
-        /// below the divider and the first row's own centering pad is
-        /// suppressed, so every card's first element lands at the same offset.
+        /// A RowGroup whose first row is a CardHeader - lifted tonal band edge-to-edge, top-rounded, closed by a divider;
+        /// the first body row lands at HeaderBodyGap.
         /// </summary>
         public static void HeadedRowGroup(string title, Action content,
             FontAwesomeIcon icon, string? description = null,
@@ -700,8 +580,7 @@ public static partial class SpheneUI
             var headerBottom = CardHeader(title, icon, accent,
                 count, innerRight, actions);
             var bandBottom = headerBottom + padY;
-            // Divider sits at the band edge · the shared gap below it is
-            // owned by this helper (see HeaderBodyGap).
+            // The shared gap below the divider is owned by this helper (HeaderBodyGap).
             ImGui.SetCursorScreenPos(new Vector2(cardMin.X + padX,
                 bandBottom + HeaderBodyGap));
 
@@ -730,9 +609,6 @@ public static partial class SpheneUI
             Fx.SoftShadow(drawList, cardMin, cardMax, radius);
             var fill = NavRailBandColor();
             drawList.AddRectFilled(cardMin, cardMax, ColorUtils.ToU32(fill), radius);
-            // Header band · a touch of accent over the card fill so the
-            // header reads as its own zone, top-rounded with the card and
-            // closed by a full-width divider line.
             drawList.AddRectFilled(cardMin, new Vector2(cardRightX, bandBottom),
                 ColorUtils.ToU32(ColorUtils.LerpColor(fill, tone, 0.07f)),
                 radius, ImDrawFlags.RoundCornersTop);
@@ -744,11 +620,7 @@ public static partial class SpheneUI
             ImGui.Dummy(new Vector2(cardMax.X - cardMin.X, cardMax.Y - cardMin.Y));
         }
 
-        /// <summary>
-        /// A <see cref="Surface"/> with the same integrated header band as
-        /// <see cref="HeadedRowGroup"/> - the free-content counterpart for
-        /// cards that are not row groups.
-        /// </summary>
+        /// <summary>A Surface with the HeadedRowGroup header band - the free-content counterpart.</summary>
         public static void HeadedSurface(string title, Action content,
             FontAwesomeIcon icon, string? description = null,
             Vector4? accent = null, int? count = null, string? id = null,
@@ -848,44 +720,19 @@ public static partial class SpheneUI
 
         private static readonly Stack<ScrollAreaState> ScrollAreaStack = new();
 
-        // Last measured scrollMax per scroll-area id · the bottom spacer is
-        // gated on it so near-fit pages never gain a phantom scroll range.
-        // Stores the range EXCLUDING the emitted spacer - the spacer's own
-        // height would otherwise keep its gate latched forever.
+        // Last measured scrollMax per scroll-area id,
+        // stored EXCLUDING the emitted spacer (its own height would latch the gate forever).
         private static readonly Dictionary<string, float> ScrollAreaLastMax = new(StringComparer.Ordinal);
-        // Whether the spacer was emitted in the last EndScrollArea pass per id -
-        // GetScrollMaxY lags one Begin pass, so the measured range contains the
-        // PREVIOUS pass's spacer; this tells us how much to subtract.
+        // Whether the spacer was emitted last pass - GetScrollMaxY lags one Begin pass,
+        // so the measured range contains the PREVIOUS spacer.
         private static readonly Dictionary<string, bool> ScrollAreaLastSpacer = new(StringComparer.Ordinal);
         private static readonly Dictionary<string, bool> ScrollFadeLatched = new(StringComparer.Ordinal);
-        // Eased fade visibility per scroll-area id · the latch above only picks
-        // the on/off target; this eases the rendered strength toward it so the
-        // band fades in/out instead of popping when the gate flips.
+        // Eased fade strength per scroll-area id - the latch only picks the on/off target.
         private static readonly Dictionary<string, float> ScrollFadeVis = new(StringComparer.Ordinal);
 
         /// <summary>
-        /// Begins a child region without a visible scrollbar. Wheel scrolling
-        /// still works. Must be closed with <see cref="EndScrollArea"/>, which
-        /// draws fade hints at the top/bottom edges whenever more content
-        /// exists in that direction.
-        /// <paramref name="noPadding"/> removes the child window padding so
-        /// content can reach the edges; inner spacing must then be managed
-        /// manually. <paramref name="contentInset"/> indents content inside a
-        /// noPadding child; negative values use the default
-        /// <see cref="ScrollAreaContentInset"/>. <paramref name="contentPadding"/>
-        /// overrides the child's WindowPadding (unscaled) without the
-        /// noPadding behavior. <paramref name="edgeToEdge"/> widens the
-        /// horizontal clip to the full parent window rect · for surfaces that
-        /// must cover the window's side borders like the title bar does.
-        /// <paramref name="chainWheel"/> controls whether wheel input past
-        /// the child's scroll edges is forwarded to the parent window -
-        /// disable it for self-managed scroll views (like the chat history)
-        /// whose own snap logic would fight the resulting page slide.
-        /// Returns false when the child is fully clipped (e.g. scrolled out
-        /// of the host's viewport); the clipped child is already closed
-        /// internally, so skipping the content - or even EndScrollArea - on
-        /// !begun is always safe. Callers that do call EndScrollArea get a
-        /// balanced no-op.
+        /// Begins a scrollbar-less child region; close with EndScrollArea (edge fades).
+        /// noPadding/contentInset/edgeToEdge/chainWheel shape the clip. Returns false when fully clipped - child already closed.
         /// </summary>
         public static bool BeginScrollArea(string id, Vector2 size, bool border = false,
             ImGuiWindowFlags windowFlags = ImGuiWindowFlags.None, bool noPadding = false,
@@ -908,22 +755,13 @@ public static partial class SpheneUI
                 ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding,
                     noPadding ? Vector2.Zero : contentPadding!.Value * SpheneUI.Scale);
             }
-            // Borderless children ignore WindowPadding unless the flag opts
-            // in · without it the padded variant would sit flush at the child
-            // edge despite the pushed style var.
+            // Borderless children ignore WindowPadding unless the flag opts in.
             if (contentPadding.HasValue)
             {
                 windowFlags |= ImGuiWindowFlags.AlwaysUseWindowPadding;
             }
             if (edgeToEdge && size.X > 0f && size.Y > 0f)
             {
-                // A child's own background fill is clipped to the parent's
-                // inner clip rect · the border ring would keep showing the
-                // translucent window surface (and the blur behind it) even
-                // though the child spans the full width. Paint the surface
-                // color opaque over the whole window on the parent draw list  · 
-                // the same backing BeginNavContent gives its content region.
-                // RedrawWindowBorder re-strokes the frame on top later.
                 var bg = ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg];
                 ImGui.PushClipRect(state.ParentMin, state.ParentMax, false);
                 ImGui.GetWindowDrawList().AddRectFilled(state.ParentMin, state.ParentMax,
@@ -934,11 +772,9 @@ public static partial class SpheneUI
             var begun = ImGui.BeginChild(id, size, false, windowFlags | ImGuiWindowFlags.NoScrollbar);
             if (!begun)
             {
-                // A clipped child still owns an ImGui window - close it right
-                // away so callers may skip BOTH the content and EndScrollArea
-                // on !begun without leaving an unbalanced child behind (a
-                // leaked child + stale ScrollAreaState was the sporadic
-                // "page slides then snaps back" desync).
+                // A clipped child still owns a window -
+                // close it so callers may skip content AND EndScrollArea on !begun (a leaked child was the "page slides then snaps back"
+                // desync).
                 ImGui.EndChild();
             }
             if (noPadding || contentPadding.HasValue)
@@ -979,19 +815,9 @@ public static partial class SpheneUI
                 }
                 else
                 {
-                    // Horizontally content may reach the window's inner edge so
-                    // separators/fades can span wider than a padded child. A
-                    // non-intersecting rect is required: the child's own clip
-                    // is limited to its bounds and would cut anything wider off.
-                    // edgeToEdge surfaces paint over the border ring · the same
-                    // full-bleed treatment the chrome title bar gets.
-                    // Vertically the theoretical child bounds are NOT safe: a
-                    // child extending past the parent viewport (short host
-                    // window, area placed low) would let rows paint below the
-                    // window entirely. Clamp the pushed rect to the clip that
-                    // is active now - ImGui already intersects every child
-                    // with its parent chain, so this keeps the wider-than-child
-                    // horizontal reach while restoring the viewport's bound.
+                    // Content may reach the window's inner edge so separators/fades span wider than a padded child.
+                    // Vertically the child bounds are NOT safe (a child past the parent viewport paints below the window) -
+                    // clamp to the active clip.
                     var borderSize = MathF.Max(ImGui.GetStyle().WindowBorderSize, 0f);
                     var clipInsetX = edgeToEdge ? 0f : borderSize;
                     var clipMin = ImGui.GetWindowDrawList().GetClipRectMin();
@@ -1006,12 +832,6 @@ public static partial class SpheneUI
                         state.ClipPushed = true;
                     }
                 }
-                // The child's own content edge is a bound too: labeled controls
-                // and toggle rows inside a scroll area dock to its padded inner
-                // edge, not to a wider enclosing card/region bound. noPadding
-                // children have no right padding of their own · there the
-                // content inset must close the right edge just like Indent
-                // does on the left, or full-width rows glue to the window edge.
                 var contentX = ImGui.GetCursorScreenPos().X;
                 var rightEdge = MathF.Min(
                     contentX + ImGui.GetContentRegionAvail().X - state.ContentInset,
@@ -1024,15 +844,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Remaining height for a scroll child that must reach the bottom edge
-        /// of the visible region without overflowing into page scroll.
-        /// Measures the remaining content height and subtracts the trailing
-        /// chrome that still lands below the child: the enclosing card's
-        /// bottom padding, a margin for the bottom inset EndScrollArea may
-        /// append (only emitted once the child actually scrolls) and the
-        /// inter-item spacing around it. <paramref name="bottomReserve"/>
-        /// overrides the computed reserve for callers outside cards or with
-        /// additional trailing elements.
+        /// Remaining height for a scroll child reaching the bottom edge without page scroll - subtracts card bottom padding,
+        /// the bottom-inset reserve and item spacing. bottomReserve overrides the computed reserve.
         /// </summary>
         public static float FillToViewBottomHeight(float bottomReserve = -1f)
         {
@@ -1045,15 +858,8 @@ public static partial class SpheneUI
                     + 1f * scale;
             }
             var minHeight = ImGui.GetTextLineHeightWithSpacing() * 2f;
-            // Screen-space fill to the window's unscrolled content bottom:
-            // the window's own bottom edge (minus its padding) is scroll-free,
-            // and the cursor's content position is its screen position plus
-            // the scroll offset - both terms stay in the same space and the
-            // scroll cancels exactly. An avail-based fill leaks scrollY into
-            // the height whenever the region isn't scroll-inflated: the
-            // element then shrinks with the page's scroll, the parent's
-            // scrollMax collapses and ImGui clamps - the sporadic
-            // slide-then-snap-back on feed pages.
+            // Screen-space fill to the window's unscrolled content bottom - an avail-based fill leaks scrollY into the height,
+            // collapses scrollMax and clamps (the slide-then-snap-back on feed pages).
             var innerBottomScreen = ImGui.GetWindowPos().Y + ImGui.GetWindowSize().Y
                 - ImGui.GetStyle().WindowPadding.Y;
             return MathF.Max(minHeight,
@@ -1061,11 +867,7 @@ public static partial class SpheneUI
                 - ImGui.GetScrollY() - bottomReserve);
         }
 
-        /// <summary>
-        /// <see cref="BeginScrollArea"/> variant whose height fills the rest of
-        /// the view: the enclosing card closes flush at the page bottom
-        /// instead of poking past it and forcing a few pixels of outer scroll.
-        /// </summary>
+        /// <summary>BeginScrollArea variant whose height fills the rest of the view - the card closes flush at the page bottom.</summary>
         public static bool BeginFillToBottomScrollArea(string id, float bottomReserve = -1f,
             bool border = false, Vector2? contentPadding = null,
             ImGuiWindowFlags windowFlags = ImGuiWindowFlags.None)
@@ -1073,15 +875,9 @@ public static partial class SpheneUI
                 border, windowFlags, contentPadding: contentPadding);
 
         /// <summary>
-        /// Invisible multi-column layout for side-by-side card surfaces: the
-        /// table's <see cref="ImGuiStyleVar.CellPadding"/> is halved so
-        /// neighbouring cards sit exactly <see cref="Spacing.CardGap"/> apart
-        /// while <see cref="ImGuiTableFlags.NoPadOuterX"/> keeps the outer
-        /// column edges flush with the page. Columns size by
-        /// <see cref="ImGuiTableFlags.SizingStretchProp"/> unless
-        /// <paramref name="flags"/> carries another sizing policy. Set columns
-        /// up with <see cref="ImGui.TableSetupColumn"/> / weight, then emit one
-        /// row and draw a card per <see cref="ImGui.TableSetColumnIndex"/>.
+        /// Invisible multi-column layout for side-by-side cards -
+        /// halved CellPadding + NoPadOuterX so neighbours sit CardGap apart,
+        /// edges flush with the page. Emit one row and draw a card per column.
         /// </summary>
         public static CardColumnsScope BeginCardColumns(string id, int columns,
             ImGuiTableFlags flags = ImGuiTableFlags.SizingStretchProp)
@@ -1108,14 +904,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Titled bordered pane: muted header label above a bordered box in the
-        /// pick-list language. <paramref name="size"/> of (0,0) fills the
-        /// cell/region; <paramref name="scrollable"/> keeps the scroll-fade
-        /// treatment for panes whose content can overflow (default: the pane
-        /// hosts a fixed layout and does not scroll). <paramref name="padding"/>
-        /// is the inner inset around the content · the pane never draws flush.
-        /// <paramref name="border"/> toggles the framed box look off for panes
-        /// that sit next to their own separator or chrome.
+        /// Titled bordered pane - muted header label above a bordered box. size (0,0) fills the cell;
+        /// scrollable keeps scroll fades; padding insets content; border toggles the framed look.
         /// </summary>
         public static PaneScope BeginPane(string id, string? title = null,
             Vector2 size = default, bool scrollable = false, Vector2? padding = null,
@@ -1178,14 +968,8 @@ public static partial class SpheneUI
         public static void ResetExpanders() => _expanders.Clear();
 
         /// <summary>
-        /// In-flow expanding panel: renders its content inside the current
-        /// window (not an overlay), grows/collapses with a height + alpha
-        /// animation and clips content while animating. Once fully open the
-        /// region is exactly content-sized · no inner scrolling, the host
-        /// page scrolls instead. Being part of the host window it also
-        /// disappears with it · no focus or z-order handling needed at all.
-        /// Returns true while visible; render content after it and always
-        /// pair with <see cref="EndExpander"/>.
+        /// In-flow expanding panel - content inside the current window, grows/collapses with height + alpha animation;
+        /// fully open = exactly content-sized. Returns true while visible; pair with EndExpander.
         /// </summary>
         public static bool BeginExpander(string id)
         {
@@ -1207,11 +991,8 @@ public static partial class SpheneUI
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10f, 10f) * scale);
             ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 10f * scale);
             ImGui.PushStyleVar(ImGuiStyleVar.ChildBorderSize, 1f * scale);
-            // The panel paints itself on the PARENT draw list before the
-            // child exists · ChildBg stays transparent because child windows
-            // paint it as their own background, and nested children (e.g.
-            // the hero's text block) would overlay an opaque rect that hides
-            // accent-tinted card surfaces beneath them.
+            // The panel paints on the PARENT draw list before the child exists -
+            // ChildBg stays transparent or nested children would hide the card surfaces beneath.
             var wbg = ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg];
             var panelBg = Vector4.Lerp(wbg, Vector4.One, 0.04f);
             panelBg.W = MathF.Max(wbg.W, 0.96f) * eased;
@@ -1229,9 +1010,7 @@ public static partial class SpheneUI
                 10f * scale);
             ImGui.PushStyleColor(ImGuiCol.ChildBg, 0u);
             ImGui.PushStyleColor(ImGuiCol.Border, ColorUtils.ToU32(Colors.Border));
-            // NoScrollWithMouse · the child is exactly content-sized at rest,
-            // so an inner scroll offset would only exist mid-animation and
-            // would fight the height measurement
+            // NoScrollWithMouse - an inner scroll offset would only exist mid-animation and fight the height measurement.
             ImGui.BeginChild($"##expander_{id}", new Vector2(0f, height), true,
                 ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
                 | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoSavedSettings);
@@ -1251,11 +1030,6 @@ public static partial class SpheneUI
             _activeExpander = null;
             var bottom = ImGui.GetCursorScreenPos().Y;
             var pad = ImGui.GetStyle().WindowPadding.Y;
-            // Measure only while animating (or until first content arrives):
-            // re-measuring a fully-open, possibly clipped child each frame can
-            // feed a jittering content height back into BeginExpander's size  · 
-            // the enclosing scroll area then oscillates and clamps ScrollY,
-            // which is the "scroll snaps back to top" symptom.
             if (st.T < 1f || st.ContentH <= 0f)
             {
                 st.ContentH = bottom - st.TopY + pad;
@@ -1266,19 +1040,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Ends a child opened by <see cref="BeginScrollArea"/> and overlays
-        /// the scroll fades. <paramref name="fadeBaseColor"/> should match the
-        /// background behind the child; defaults to the window background.
-        /// <paramref name="edgePaddingX"/>, when non-negative, spans the fades
-        /// from the parent window's inner edge inset by that amount instead of
-        /// the child bounds. <paramref name="fadeSpanX"/> sets an explicit
-        /// horizontal fade span (min.X, max.X); takes precedence over
-        /// <paramref name="edgePaddingX"/>. <paramref name="fadeMinY"/> lets the
-        /// top fade start above the child bounds.
-        /// <paramref name="bottomInset"/> adds extra spacing below the last item.
-        /// <paramref name="fadeStrength"/> scales the edge-fade visibility ·
-        /// 0 hides the hints entirely while still-unrevealed content is
-        /// loading, 1 is the default behavior.
+        /// Ends a BeginScrollArea child and overlays the scroll fades. fadeBaseColor should match the background;
+        /// edgePaddingX/fadeSpanX control the fade span; bottomInset adds spacing; fadeStrength scales visibility.
         /// </summary>
         public static void EndScrollArea(Vector4? fadeBaseColor = null, float edgePaddingX = -1f,
             Vector2? fadeSpanX = null, float? fadeMinY = null, float bottomInset = 0f,
@@ -1296,11 +1059,8 @@ public static partial class SpheneUI
                 {
                     ImGui.Unindent(state.ContentInset);
                 }
-                // The bottom spacer only exists so genuinely scrolling
-                // content clears the bottom fade. Inside a child whose
-                // content (nearly) fits it IS the overflow · a ~inset-sized
-                // phantom scroll range users can wheel into. Emit it only
-                // when the real range (spacer excluded) exceeds the inset.
+                // The bottom spacer clears genuinely scrolling content past the fade -
+                // inside a near-fit child it IS the overflow (phantom scroll range), so emit only when the real range exceeds the inset.
                 var spacerThreshold = ScrollAreaContentInset * SpheneUI.Scale;
                 var prevSpacerOn = ScrollAreaLastSpacer.TryGetValue(state.Id, out var ps) && ps;
                 var spacerOn = ScrollAreaLastMax.TryGetValue(state.Id,
@@ -1315,18 +1075,9 @@ public static partial class SpheneUI
                 }
                 var scrollY = ImGui.GetScrollY();
                 var scrollMaxY = ImGui.GetScrollMaxY();
-                // Store the range WITHOUT our own spacer: gating on the
-                // measured scrollMax (spacer included) makes the spacer a
-                // one-way ratchet - once content overflows (window shrink)
-                // the emitted inset keeps prevScrollMax above the threshold
-                // forever, leaving a permanent phantom scroll range after the
-                // content fits again. GetScrollMaxY lags one Begin pass, so
-                // the measured value still contains LAST frame's spacer -
-                // subtract that one (prevSpacerOn), never this frame's
-                // decision. Subtracting the current decision made the stored
-                // range jump by the spacer height every other frame near the
-                // threshold, which pulsed the rendered fade on/off (the
-                // 50-100 ms blinking at one specific window size).
+                // Store the range WITHOUT our own spacer -
+                // gating on the measured scrollMax makes the spacer a one-way ratchet (permanent phantom scroll).
+                // GetScrollMaxY lags a pass, so subtract LAST frame's spacer (prevSpacerOn), never this frame's decision.
                 ScrollAreaLastMax[state.Id] = MathF.Max(0f,
                     prevSpacerOn ? scrollMaxY - spacerThreshold : scrollMaxY);
                 ScrollAreaLastSpacer[state.Id] = spacerOn;
@@ -1339,18 +1090,9 @@ public static partial class SpheneUI
                 }
                 ImGui.EndChild();
 
-                // Nested scroll chaining: once this child cannot scroll further
-                // in the wheel direction ImGui still consumes the input. Forward
-                // the delta to the parent window so scrolling continues. The
-                // forward must clamp to the parent's own range · an uncapped
-                // SetScrollY overscrolls non-scrollable hosts and slides their
-                // nested children past the window edges. It must also never
-                // reach a nav-rail host: its rail+content children are
-                // edge-to-edge by design, so any scroll range it reports is
-                // incidental overflow, and programmatic SetScrollY would slide
-                // the whole embedded layout out of the window even though the
-                // host is NoScrollWithMouse. chainWheel=false opts the child
-                // out entirely (self-managed scroll like the chat history).
+                // Nested scroll chaining: ImGui still consumes wheel input at the child's edges -
+                // forward the delta clamped to the parent's range, never to a nav-rail host (its range is incidental overflow).
+                // chainWheel=false opts out.
                 if (childHovered && state.ChainWheel)
                 {
                     var wheel = ImGui.GetIO().MouseWheel;
@@ -1359,10 +1101,7 @@ public static partial class SpheneUI
                     if (MathF.Abs(wheel) > 0.001f && ((wheel < 0f && atBottom) || (wheel > 0f && atTop))
                         && !IsNavRailHost(ImGui.GetWindowPos(), ImGui.GetWindowSize()))
                     {
-                        // Only chain into a parent with a meaningful scroll
-                        // range · a fit or near-fit host (fixed clip regions,
-                        // cards at the fill bound) would otherwise receive
-                        // micro SetScrollY writes that jitter it by a few px.
+                        // Only chain into a parent with a meaningful scroll range - a near-fit host would get jittering micro SetScrollY writes.
                         var parentMaxY = ImGui.GetScrollMaxY();
                         if (parentMaxY > ImGui.GetTextLineHeightWithSpacing())
                         {
@@ -1375,13 +1114,6 @@ public static partial class SpheneUI
                     }
                 }
 
-                // Every ImGui window (including child windows) owns a draw list,
-                // and lists composite parent-first, then children in creation
-                // order. Overlays drawn inside the scroll child would render
-                // under any nested child content, so a sibling overlay child
-                // created afterwards carries all chrome drawing: it composites
-                // above the whole subtree while staying inside the window
-                // z-order.
                 var resumeCursor = ImGui.GetCursorScreenPos();
                 ImGui.SetCursorScreenPos(min);
                 ImGui.BeginChild(state.Id + "##scroll-overlay", max - min, false,
@@ -1394,21 +1126,12 @@ public static partial class SpheneUI
                     Chrome.RoundedFrame(min, max, ImGui.GetStyle().ChildRounding,
                         MathF.Max(ImGui.GetStyle().ChildBorderSize, 1f), openTop: state.HideTopBorder);
                 }
-                // Hysteresis on the fade's visibility gate: content sitting
-                // exactly at the overflow boundary jitters scrollMax by a
-                // pixel or two frame-to-frame (loading rows, the critical
-                // window size). Latch per id: enter once the range clearly
-                // scrolls, release only when it drops a dead band back under
-                // the line. The latch only picks the target - the rendered
-                // strength eases toward it below, and ScrollFades itself now
-                // dissolves the band over the whole fade range instead of a
-                // hard line-height cut, so boundary jitter can no longer
-                // blink the lip on/off (only a resize used to cure that).
+                // Hysteresis on the fade gate -
+                // content at the overflow boundary jitters scrollMax. Latch enter above the line, release a dead band under it.
+                // ScrollFades dissolves the band over the whole range now.
                 var scale = SpheneUI.Scale;
                 var fadeLine = ImGui.GetTextLineHeightWithSpacing();
-                // Gate on the spacer-corrected real range (stored above), not
-                // the raw measured scrollMax - the spacer would otherwise
-                // shift the enter threshold by its own height.
+                // Gate on the spacer-corrected real range, not the raw measured scrollMax.
                 var realRange = ScrollAreaLastMax.TryGetValue(state.Id, out var rr) ? rr : scrollMaxY;
                 var fadeOn = ScrollFadeLatched.TryGetValue(state.Id, out var latched) && latched;
                 if (!fadeOn && realRange > fadeLine + 2f * scale)
@@ -1436,16 +1159,11 @@ public static partial class SpheneUI
                 var cornerReach = MathF.Max(styleVars.WindowBorderSize,
                         MathF.Max(styleVars.WindowPadding.X, styleVars.WindowPadding.Y))
                     + 4f * SpheneUI.Scale;
-                // Only the outermost scroll area (a direct window child) may own
-                // the frame corner: nested areas reach their parent child's
-                // edge, whose "corner" sits mid-window and is not a resize
-                // affordance.
+                // Only the outermost scroll area may own the frame corner - nested areas' "corner" sits mid-window.
                 var ownsCorner = state.Depth == 0
                     && state.ParentMax.X - max.X <= cornerReach
                     && state.ParentMax.Y - max.Y <= cornerReach;
                 Chrome.RedrawWindowBorder(min, max, state.ParentMin, state.ParentMax, cornerReach);
-                // The grip stamp goes last so its corner triangle covers the
-                // re-stroked border instead of the border cutting through it.
                 if (!state.Border && ownsCorner)
                 {
                     Chrome.GripCorner(state.ParentMax, state.GripHeld, state.GripAnim,
@@ -1456,8 +1174,6 @@ public static partial class SpheneUI
                 ImGui.EndChild();
                 ImGui.SetCursorScreenPos(resumeCursor);
             }
-            // !Begun: the clipped child was already closed inside
-            // BeginScrollArea - no ImGui work left to balance.
         }
 
         private static void GetScrollInsets(bool border, out float insetX, out float insetY)
@@ -1476,11 +1192,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Draws a separator across the current scroll area spanning from the
-        /// parent window's inner edge, inset by <paramref name="edgePadding"/>
-        /// per side. Falls back to a regular separator outside of a scroll area.
-        /// </summary>
+        /// <summary>Draws a separator spanning the scroll area from the parent window's inner edge, inset by edgePadding.</summary>
         public static void ScrollAreaSeparator(float edgePadding)
         {
             if (ScrollAreaStack.Count == 0)
@@ -1503,18 +1215,7 @@ public static partial class SpheneUI
             ImGui.Dummy(new Vector2(0f, spacing));
         }
 
-        /// <summary>
-        /// Segmented tab strip: a row of rounded pill buttons in the accent
-        /// language of the cards. The selection persists in the window's state
-        /// storage keyed by <paramref name="id"/> · pass
-        /// <paramref name="preferredIndex"/> ≥ 0 to force-select a tab once.
-        /// Unlike a real ImGui tab bar the strip never reacts to the mouse
-        /// wheel and never emits overflow scroll buttons; buttons that do not
-        /// fit wrap to the next line. Returns the active tab index · the
-        /// caller renders that tab's content. With
-        /// <paramref name="scrollIntoViewOnChange"/> a tab switch scrolls the
-        /// strip to the top of the view.
-        /// </summary>
+        /// <summary>Segmented tab strip - rounded pills, selection persisted per id; preferredIndex force-selects once; wraps instead of overflowing.</summary>
         public static int TabStrip(string id, IReadOnlyList<string> labels,
             int preferredIndex = -1, bool scrollIntoViewOnChange = false)
         {
@@ -1554,12 +1255,7 @@ public static partial class SpheneUI
             return selected;
         }
 
-        /// <summary>
-        /// <see cref="TabStrip"/> variant for many or long labels: the buttons
-        /// stack as a fixed-width left column (sized to the longest label).
-        /// Call <see cref="ImGui.SameLine"/> after it and render the tab
-        /// content to the right of the column.
-        /// </summary>
+        /// <summary>TabStrip variant for many/long labels - fixed-width left column; call SameLine and render content right of it.</summary>
         public static int VerticalTabStrip(string id, IReadOnlyList<string> labels,
             int preferredIndex = -1)
         {
@@ -1580,12 +1276,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Controlled <see cref="VerticalTabStrip"/> variant for scrollspy-style
-        /// navigation: <paramref name="activeIndex"/> selects the highlighted
-        /// entry (driven externally, e.g. the scroll position over a stacked
-        /// section list) and the return value is the clicked index or -1.
-        /// Nothing is persisted · the caller owns the active state and applies
-        /// the scroll.
+        /// Controlled VerticalTabStrip for scrollspy navigation - activeIndex selects, return value is the clicked index or -1;
+        /// nothing persisted.
         /// </summary>
         public static int VerticalTabNav(string id, IReadOnlyList<string> labels, int activeIndex)
         {
@@ -1661,13 +1353,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Draws a sticky section header pinned inside the frame's top edge.
-        /// The first label is pinned from the start; when the next section's
-        /// own label scrolls up it pushes the pinned band out of the way and
-        /// takes over. <paramref name="labels"/> must contain each label's
-        /// current screen-space center Y plus its accent color, recorded while
-        /// drawing the scrolled content. <paramref name="pinCenterY"/>
-        /// optionally sets the band's resting center on screen.
+        /// Sticky section header pinned inside the frame's top edge -
+        /// the next section's label pushes the pinned band away and takes over.
+        /// labels carry center-Y + accent recorded while drawing.
         /// </summary>
         public static void PinnedSectionLabel(Vector2 frameMin, Vector2 frameMax,
             IReadOnlyList<(string Label, float CenterY, Vector4 Accent)> labels,
@@ -1723,7 +1411,6 @@ public static partial class SpheneUI
                 : Vector4.Lerp(stripBase, Theme.Current.HeaderBg, 0.35f);
             stripColor.W = MathF.Max(stripColor.W, 0.9f);
 
-            // Clip to the frame so the band slides out cleanly when pushed away
             drawList.PushClipRect(new Vector2(frameMin.X, frameMin.Y), frameMax, true);
             drawList.AddRectFilled(stripMin, stripMax, ColorUtils.ToU32(stripColor),
                 MathF.Min(rounding * 0.5f, bandHeight * 0.5f));
@@ -1734,11 +1421,7 @@ public static partial class SpheneUI
             drawList.PopClipRect();
         }
 
-        /// <summary>
-        /// Thin horizontal divider spanning the bounded content width, drawn
-        /// in the design border color · replaces raw ImGui.Separator() inside
-        /// settings content so dividers follow the same token everywhere.
-        /// </summary>
+        /// <summary>Thin horizontal divider in the design border color - replaces raw ImGui.Separator().</summary>
         public static void Separator()
         {
             var scale = SpheneUI.Scale;
@@ -1753,15 +1436,7 @@ public static partial class SpheneUI
             ImGui.Dummy(new Vector2(width, gap * 2f + thickness));
         }
 
-        /// <summary>
-        /// Hairline between stacked free-form entries (feed rows, list items
-        /// living outside a <see cref="RowGroup"/>) - the same white-α0.08
-        /// line <see cref="GroupState.RowStart"/> draws between settings rows,
-        /// spanning the full bounded width so the siblings read as one list.
-        /// Replaces a bare <see cref="VerticalSpace(Space)"/> between entries;
-        /// emits <see cref="Spacing.X2"/> of air around the line, about the
-        /// total height <see cref="Spacing.X4"/> reserved before.
-        /// </summary>
+        /// <summary>Hairline between stacked free-form entries outside a RowGroup - same line GroupState.RowStart draws, full bounded width.</summary>
         public static void ItemSeparator()
         {
             var scale = SpheneUI.Scale;
@@ -1808,18 +1483,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Secondary group label inside a card body · a medium-weight label
-        /// with an optional bare accent icon, separated from the previous
-        /// group by plain vertical whitespace (<paramref name="firstGroup"/>:
-        /// true for the first group - the card divider already separates it,
-        /// so no pre-heading gap is emitted). No horizontal line is drawn
-        /// above a heading: inside a <see cref="RowGroup"/> the helper
-        /// completes the pending row and suppresses the next row hairline,
-        /// while row separators between individual settings stay intact.
-        /// The helper owns heading typography and all group-transition
-        /// spacing; the card helper still owns <see cref="HeaderBodyGap"/>
-        /// and body padding - do not add leading space before the first
-        /// group.
+        /// Secondary group label inside a card body - separated by whitespace, no line above;
+        /// inside a RowGroup it suppresses the next row hairline. Owns all group-transition spacing -
+        /// no leading space before the first group.
         /// </summary>
         public static void SettingsGroup(string label,
             FontAwesomeIcon? icon = null, bool firstGroup = false, string? hint = null,
@@ -1847,10 +1513,7 @@ public static partial class SpheneUI
                 }
                 textX += iconSize.X + Spacing.X4.Scaled;
             }
-            // Medium-weight emphasis at body size: double-drawn with a 1px
-            // offset (the same faux-bold the markdown engine uses - no
-            // semibold face is loaded). Secondary emphasis that stays
-            // clearly subordinate to the card header's HeadingFont title.
+            // Faux-bold via double-draw 1px offset (no semibold face loaded) - stays subordinate to the card header's HeadingFont.
             var labelU32 = ColorUtils.ToU32(Colors.TextSecondary);
             drawList.AddText(new Vector2(textX, labelPos.Y), labelU32, label);
             drawList.AddText(
@@ -1879,19 +1542,13 @@ public static partial class SpheneUI
         /// <summary>Separator padded with <see cref="Spacing.X8"/>-level breathing room on both sides.</summary>
         public static void DistanceSeparator()
         {
-            // Inside a row group this is a deliberate sub-section break  · 
-            // complete the pending row and suppress the next hairline so
-            // the divider never stacks on top of it.
             GroupState.BreakRow();
             ImGuiHelpers.ScaledDummy(0, 5);
             ImGui.Separator();
             ImGuiHelpers.ScaledDummy(0, 5);
         }
 
-        /// <summary>
-        /// Section header (crystal accent underline) wrapping indented content
-        /// · the general-purpose "subsection with title" primitive.
-        /// </summary>
+        /// <summary>Section header (crystal accent underline) wrapping indented content.</summary>
         public static void Section(string title, Action content, bool spacing = true)
         {
             if (spacing)
@@ -1921,13 +1578,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Info callout · accent icon + wrapped text inside a tonal rounded
-        /// box, spanning the content width. Pass <paramref name="title"/> for
-        /// a colored title line above neutral body text
-        /// (info/warning/error boxes). The universal "hint/note" element of
-        /// the design system · borderless like the cards.
-        /// </summary>
+        /// <summary>Info callout - accent icon + wrapped text in a tonal box; title adds a colored line (info/warning/error).</summary>
         public static void Callout(string text, FontAwesomeIcon icon = FontAwesomeIcon.InfoCircle,
             Vector4? color = null, string? title = null)
         {
@@ -1937,8 +1588,6 @@ public static partial class SpheneUI
 
             var drawList = ImGui.GetWindowDrawList();
             var startPos = ImGui.GetCursorScreenPos();
-            // align with the card edge (scroll-area bound), not the raw
-            // content region · raw avail reaches further right than cards do
             var boxWidth = CardAlignedAvailX();
             var padX = 12.0f * scale;
             var padY = 8.0f * scale;
@@ -1990,14 +1639,7 @@ public static partial class SpheneUI
             _ => 4f,
         } * SpheneUI.Scale;
 
-        /// <summary>
-        /// Inline tag pill: tinted rounded chip drawn at the cursor (soft
-        /// accent underlay + hairline border) · e.g. "NEW"/"BETA" markers on
-        /// list rows. <paramref name="solid"/> renders the loud variant - an
-        /// accent-gradient fill with contrast text - for state markers that
-        /// should read at a glance ("Latest", "SUPPORTER", live kind chips).
-        /// Advances the cursor by the chip width and returns it.
-        /// </summary>
+        /// <summary>Inline tag pill - tinted chip; solid renders the accent-gradient variant. Advances the cursor by the chip width.</summary>
         public static float Badge(string text, Vector4 color, bool solid = false)
         {
             var scale = SpheneUI.Scale;
@@ -2035,12 +1677,7 @@ public static partial class SpheneUI
         }
 
         /// <summary>Draws <paramref name="imguiDrawAction"/> inside a group with a rounded frame.</summary>
-        /// <summary>
-        /// Channel-free tonal item container · the same quiet surface treatment
-        /// as <see cref="SurfaceFlat"/> but without a channel split, so it stays
-        /// legal inside any surface or card. Use for item rows and inline bands
-        /// that need their own edge inside a larger block.
-        /// </summary>
+        /// <summary>Channel-free tonal item container - SurfaceFlat's treatment without a channel split, legal inside any surface.</summary>
         public static void Group(Action imguiDrawAction, float rounding = 5f, float? expectedWidth = null)
         {
             var cursorPos = ImGui.GetCursorPos();
@@ -2066,20 +1703,13 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Re-anchors the layout's line origin - the x every line break snaps
-        /// back to (<c>Pos.x + DC.Indent.x</c>) - to <paramref name="x"/> in
-        /// screen space. <c>SetCursorScreenPos</c> alone moves only the
-        /// cursor: the first item lands right, then every wrapped line snaps
-        /// back to the window's original origin - inside the hub's fixed
-        /// chrome zone that origin sits under the nav rail. Returns the
-        /// applied delta; pass it to <see cref="FlowUnindent"/> to restore.
-        /// The cursor position is preserved.
+        /// Re-anchors the layout's line origin (Pos.x + DC.Indent.x) to x in screen space -
+        /// SetCursorScreenPos alone lets wrapped lines snap back to the old origin. Returns the delta for FlowUnindent.
         /// </summary>
         public static float FlowIndentTo(float x)
         {
             var resume = ImGui.GetCursorScreenPos();
-            // Indent() snaps CursorPos.x onto the line origin - an epsilon
-            // probe reads the current origin without disturbing the layout.
+            // An epsilon Indent() probe reads the current origin without disturbing the layout.
             ImGui.Indent(0.0001f);
             var lineOriginX = ImGui.GetCursorScreenPos().X;
             ImGui.Unindent(0.0001f);
@@ -2122,12 +1752,7 @@ public static partial class SpheneUI
         /// <summary>Indented content scope with a grid spacing width.</summary>
         public static IDisposable IndentScope(Space space) => ImRaii.PushIndent(space.Scaled);
 
-        /// <summary>
-        /// Page-level help affordance · a muted "?" button that opens an
-        /// anchored flyout with the page's explanation. This replaces
-        /// per-page prose: pages should self-explain through their layout,
-        /// and the longer detail lives behind this icon.
-        /// </summary>
+        /// <summary>Page-level help affordance - a muted "?" button opening an anchored flyout; replaces per-page prose.</summary>
         public static void PageHelp(string id, Action drawHelp)
         {
             var flyoutId = "pagehelp:" + id;
@@ -2143,13 +1768,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Page header row: the section title on the left and · when
-        /// <paramref name="helpId"/> is set · the page's "?" help button
-        /// docked at the far right edge. This is THE consistent spot for
-        /// page help across the app; every page that has help content
-        /// starts with this row.
-        /// </summary>
+        /// <summary>Page header row - section title left, "?" help button docked right when helpId is set.</summary>
         public static void PageHeader(string title, string helpId, Action drawHelp)
         {
             var rowH = ImGui.GetFrameHeight();
@@ -2165,13 +1784,7 @@ public static partial class SpheneUI
                 MathF.Max(ImGui.GetCursorScreenPos().Y, lineMin.Y + rowH)));
         }
 
-        /// <summary>
-        /// Registers the active page's "?" flyout content without drawing
-        /// anything · the page-level sibling of <see cref="PageHeader"/>
-        /// when the help affordance lives in the nav rail's "?" dock. Call
-        /// once per frame while the page draws so every nav entry that
-        /// points at this id can resolve its flyout.
-        /// </summary>
+        /// <summary>Registers the active page's "?" flyout content without drawing - call once per frame while the page draws.</summary>
         public static void RegisterPageHelp(string helpId, Action drawHelp)
         {
             _currentHelpId = helpId;
@@ -2183,12 +1796,7 @@ public static partial class SpheneUI
             _helpDrawers[helpId] = ComposeHelp(helpId, drawHelp);
         }
 
-        /// <summary>
-        /// Registers a "?" flyout's content without claiming the current
-        /// page context - nav rail items call it so their entry's help
-        /// exists before the page itself is ever opened. A null drawer only
-        /// leaves whatever the active page registered on its own.
-        /// </summary>
+        /// <summary>Registers a "?" flyout's content without claiming page context - nav rail items call it so help exists before the page opens.</summary>
         public static void EnsurePageHelp(string helpId, Action? drawer)
         {
             if (drawer != null)
@@ -2197,8 +1805,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>The composed flyout body · the page's own help text plus
-        /// any <see cref="HelpExtra"/> blocks the active page merged in.</summary>
+        /// <summary>The composed flyout body - the page's help text plus merged HelpExtra blocks.</summary>
         private static Action ComposeHelp(string helpId, Action drawHelp) => () =>
         {
             drawHelp();
@@ -2210,16 +1817,8 @@ public static partial class SpheneUI
         };
 
         /// <summary>
-        /// The subtle "?" affordance docked at a nav row's right edge ·
-        /// returns true while the corner click is being consumed so the
-        /// caller can suppress the row's own navigation result. Hit-testing
-        /// is manual: the row's invisible button already claimed
-        /// <c>HoveredId</c> for the whole pill this frame, so a second
-        /// button submitted after it could never see the corner. The
-        /// invisible button stays purely as a keyboard-focus stop; the
-        /// glyph itself appears only while the row (or the dock) is
-        /// hovered/focused or while its flyout is open, so rows never
-        /// resize and the icon stays out of idle view.
+        /// The "?" affordance docked at a nav row's right edge - manual hit-testing (the row's button claimed HoveredId);
+        /// glyph only while hovered or open.
         /// </summary>
         private static bool NavHelpDock(Vector2 min, Vector2 max, bool rowHovered,
             string helpId, ImDrawListPtr drawList, Action? drawer = null)
@@ -2233,9 +1832,7 @@ public static partial class SpheneUI
             var side = NavRailItemHeight * scale;
             var iconMin = new Vector2(max.X - side, min.Y);
             var flyoutId = "pagehelp:" + helpId;
-            // The row's own button already advanced the cursor past the row
-            // (+ ItemSpacing) · capturing that resume point and restoring it
-            // after the focus stop keeps the next rail item's gap intact.
+            // The row's button advanced the cursor - restore the resume point so the next item's gap stays intact.
             var resume = ImGui.GetCursorScreenPos();
             ImGui.SetCursorScreenPos(iconMin);
             ImGui.InvisibleButton("##navhelp:" + helpId, new Vector2(side, side));
@@ -2283,11 +1880,7 @@ public static partial class SpheneUI
         private static string? _currentHelpId;
         private static string? _lastHelpId;
 
-        /// <summary>
-        /// Registers extra explanation content for the current page's "?"
-        /// flyout - the replacement for on-page "What is this?" foldouts.
-        /// Call anywhere below the page's <see cref="PageHeader"/>.
-        /// </summary>
+        /// <summary>Registers extra explanation content for the current page's "?" flyout.</summary>
         public static void HelpExtra(Action draw)
         {
             if (_currentHelpId != null)
@@ -2308,15 +1901,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// The page-anatomy action bar: one row, pinned below the scroll
-        /// region. <paramref name="drawRight"/> renders the cluster docked
-        /// flush at the card edge (primary action last/rightmost) inside
-        /// <paramref name="rightWidth"/> pixels; the optional
-        /// <paramref name="drawLeft"/> slot flows from the left edge in the
-        /// space that remains · status text, hints or secondary actions.
-        /// Left-slot items manage their own vertical alignment (call
-        /// <see cref="ImGui.AlignTextToFramePadding"/> for text). Reserve
-        /// the bar's height from the scroll region so it never scrolls.
+        /// Page-anatomy action bar pinned below the scroll region -
+        /// drawRight renders the right-docked cluster inside rightWidth px,
+        /// drawLeft fills the remaining space. Reserve the bar's height so it never scrolls.
         /// </summary>
         public static void ActionBar(float rightWidth, Action drawRight,
             Action<float>? drawLeft = null)
@@ -2336,10 +1923,6 @@ public static partial class SpheneUI
                 if (leftAvail > 0f)
                 {
                     ImGui.SetCursorScreenPos(lineMin);
-                    // Left content owns only leftAvail · right-docking
-                    // controls (Toggle, HelpText) must see that bound or a
-                    // switch lands on top of the docked button and its late
-                    // hit box swallows the button's clicks.
                     ContentBounds.Push(new Vector2(lineMin.X,
                         dockMin.X - Spacing.Inline.Scaled));
                     try
@@ -2357,14 +1940,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Collapsible section in the segmented-pill language: a tonal header
-        /// row (square chevron zone + seam + label, optional icon and a muted
-        /// right-aligned hint) that toggles a bordered body sharing the
-        /// header's bottom hairline. State persists per window via
-        /// <see cref="ImGui.GetStateStorage"/> keyed on <paramref name="label"/>.
-        /// <paramref name="setOpen"/> force-opens the section for the frame  · 
-        /// the deep-link equivalent of SetNextItemOpen; the user can still
-        /// close it afterwards. An "##id" suffix on the label is hidden.
+        /// Collapsible section - tonal header row toggling a bordered body; state persists per window keyed on label.
+        /// setOpen force-opens for the frame; "##id" suffixes hide.
         /// </summary>
         public static bool Collapsible(string label, Action drawContent,
             FontAwesomeIcon? icon = null, string? hint = null,
@@ -2414,7 +1991,6 @@ public static partial class SpheneUI
             drawList.AddRect(min, max, ColorUtils.ToU32(
                 ColorUtils.WithAlpha(Colors.Border, hovered ? 0.5f : 0.3f)), radius, corners);
 
-            // Chevron zone + seam · the same left-zone language as SegCore.
             var zoneW = h;
             using (SpheneUI.IconFont.Push())
             {
@@ -2461,9 +2037,6 @@ public static partial class SpheneUI
                 return false;
             }
 
-            // Body: bordered region sharing the header's bottom hairline. The
-            // stroke is deferred until after the content so the group reports
-            // its real height · fills stay header-only so nothing overpaints.
             var bodyTop = max.Y;
             var padY = ImGui.GetStyle().ItemInnerSpacing.Y;
             ImGui.SetCursorScreenPos(new Vector2(min.X + padX, bodyTop + padY));
@@ -2547,20 +2120,13 @@ public static partial class SpheneUI
             public float WindowRight;
             public float WindowBottom;
             public bool Pattern;
-            // 0..1 while the host swaps rail contents · the sliding
-            // indicator holds its position instead of gliding under cover.
             public float Transition;
         }
 
         private static readonly Stack<NavRailState> NavRailStack = new();
 
-        // Windows hosting a rail+content layout are fixed surfaces: their
-        // children already reach the frame edges, so any scroll range they
-        // report is incidental padding overflow · never real scrollable
-        // content. BeginNavRail registers the host's rect every frame  · 
-        // entries expire after a frame so rails that stop being drawn do
-        // not linger · and EndScrollArea refuses to chain wheel input into
-        // a registered host.
+        // Rail+content hosts are fixed surfaces - their scroll range is incidental overflow.
+        // BeginNavRail registers the host's rect each frame.EndScrollArea refuses to chain wheel into it.
         private static readonly List<(Vector4 Rect, int Frame)> _navRailHostRects = new();
 
         private static bool IsNavRailHost(Vector2 pos, Vector2 size)
@@ -2586,13 +2152,7 @@ public static partial class SpheneUI
         private static void RegisterNavRailHost(Vector2 pos, Vector2 size)
             => _navRailHostRects.Add((new Vector4(pos.X, pos.Y, size.X, size.Y), ImGui.GetFrameCount()));
 
-        /// <summary>
-        /// Rail width that fits every <paramref name="labels"/> entry at the
-        /// current font: widest label plus item padding, the child's window
-        /// padding and a small breathing margin. Pass all item labels so the
-        /// rail never clips one.
-        /// </summary>
-        /// <summary>Label padding inside <see cref="NavRailItem"/> pills.</summary>
+        /// <summary>Rail width fitting every label at the current font - widest label plus padding and margin.</summary>
         private const float NavRailItemPadX = 10f;
 
         /// <summary>Nav item pill height · matches the header nav buttons. Density-aware.</summary>
@@ -2603,8 +2163,7 @@ public static partial class SpheneUI
             _ => 30f,
         };
 
-        /// <summary>Inner horizontal margin of a nav rail band (unscaled)  · 
-        /// pills float inside the band instead of touching its edges.</summary>
+        /// <summary>Inner horizontal margin of a nav rail band (unscaled).</summary>
         public const float NavRailPadX = 10f;
 
         public static float NavRailWidth(IReadOnlyList<string> labels)
@@ -2623,11 +2182,7 @@ public static partial class SpheneUI
             return maxText + padX * 2f + NavRailPadX * 2f * SpheneUI.Scale + 2f * SpheneUI.Scale;
         }
 
-        /// <summary>
-        /// <see cref="NavRailWidth(IReadOnlyList{string})"/> for icon items:
-        /// widest icon glyph plus item padding · icon rails show a tooltip
-        /// instead of a label, so the rail stays narrow.
-        /// </summary>
+        /// <summary>NavRailWidth for icon items - widest glyph plus padding; icon rails show labels as tooltips.</summary>
         public static float NavRailWidth(IReadOnlyList<(FontAwesomeIcon Icon, string Label)> items)
         {
             var style = ImGui.GetStyle();
@@ -2647,11 +2202,7 @@ public static partial class SpheneUI
             return iconW + padX * 2f + NavRailPadX * 2f * SpheneUI.Scale + 2f * SpheneUI.Scale;
         }
 
-        /// <summary>
-        /// Rail width for <see cref="NavRailSegmentItem"/> rows: square icon
-        /// zone plus the widest label with its padding, so the segmented pills
-        /// never clip text.
-        /// </summary>
+        /// <summary>Rail width for NavRailSegmentItem rows - square icon zone plus widest label.</summary>
         public static float NavRailSegmentedWidth(IReadOnlyList<(FontAwesomeIcon Icon, string Label)> items)
         {
             var scale = SpheneUI.Scale;
@@ -2682,11 +2233,7 @@ public static partial class SpheneUI
             _ => 11.5f,
         } * SpheneUI.Scale;
 
-        /// <summary>
-        /// The solid color painted behind the nav rail. Hosts that draw a
-        /// full-width header band across the window should paint it in this
-        /// color so the rail and the header merge seamlessly.
-        /// </summary>
+        /// <summary>The solid color behind the nav rail - header bands should paint it so rail and header merge.</summary>
         public static Vector4 NavRailBandColor()
         {
             var theme = SpheneTheme.Current;
@@ -2695,24 +2242,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Opens a navigation rail: a slightly lighter band from below the
-        /// title bar to the window's bottom edge, holding nav items drawn with
-        /// <see cref="NavRailItem"/>. Returns the rail width for
-        /// <see cref="BeginNavContent"/>. Close with <see cref="EndNavRail"/>
-        /// before opening the content area. When <paramref name="embedded"/>
-        /// is set, the rail anchors to the current child window's top edge
-        /// instead of the parent window's title bar · used when a rail layout
-        /// is rendered inside another window's content (e.g. Sphene Hub).
-        /// <paramref name="topInset"/> reserves a pinned strip at the rail top  · 
-        /// scrolled content is clipped below it (see <see cref="BeginScrollArea"/>).
-        /// <paramref name="backdropPattern"/> draws the star-chart backdrop
-        /// over the content region's backing gradient · that solid fill
-        /// would otherwise hide the window-level pattern entirely.
+        /// Opens a navigation rail holding NavRailItem entries; returns the rail width for BeginNavContent.
+        /// embedded anchors to the current child window.
         /// </summary>
-        /// <param name="transition">0..1 progress of an ongoing rail content
-        /// swap · while mid-transition the active indicator parks so its
-        /// glide to the new item happens visibly after the swap settles.
-        /// </param>
         public static float BeginNavRail(string id, float width, bool embedded = false,
             float topInset = 0f, bool backdropPattern = false, float transition = 0f,
             float bottomInset = 0f)
@@ -2720,16 +2252,14 @@ public static partial class SpheneUI
             var windowPos = ImGui.GetWindowPos();
             var windowSize = ImGui.GetWindowSize();
             RegisterNavRailHost(windowPos, windowSize);
-            // Fresh frame, fresh claim · items report themselves active
-            // below; a rail with no active item draws no stale indicator.
+            // Fresh frame, fresh claim - a rail with no active item draws no stale indicator.
             if (!string.IsNullOrEmpty(id)
                 && RailIndicators.TryGetValue(id, out var claimed))
             {
                 claimed.Reported = false;
                 claimed.ReportKey = null;
             }
-            // Hard-reset residual scroll: a host that still carries an offset
-            // from before it held a rail would draw its children shifted.
+            // Hard-reset residual scroll - a host carrying an offset would draw children shifted.
             ImGui.SetScrollY(0f);
             var contentTop = ImGui.GetCursorScreenPos();
             var available = ImGui.GetContentRegionAvail();
@@ -2739,8 +2269,6 @@ public static partial class SpheneUI
             var style = ImGui.GetStyle();
             var railRadius = embedded ? 0f : MathF.Max(0f, style.WindowRounding - MathF.Max(style.WindowBorderSize, 0f));
             var drawList = ImGui.GetWindowDrawList();
-            // Escape the content clip so the rail hugs the window edges like
-            // the title bar does; the bottom-left corner follows the window arc.
             ImGui.PushClipRect(windowPos, windowPos + windowSize, false);
             drawList.AddRectFilled(railMin, railMax, ColorUtils.ToU32(railBg),
                 railRadius, embedded ? ImDrawFlags.None : ImDrawFlags.RoundCornersBottomLeft);
@@ -2765,9 +2293,6 @@ public static partial class SpheneUI
                 Pattern = backdropPattern,
                 Transition = transition,
             });
-            // The nav child is inset by NavRailPadX on both sides so pills
-            // keep a visible margin to the rail edges · enforced by the
-            // child rect itself, not by padding semantics.
             var railPad = NavRailPadX * SpheneUI.Scale;
             ImGui.SetCursorScreenPos(new Vector2(railMin.X + railPad, contentTop.Y));
             BeginScrollArea(id + "##nav", new Vector2(
@@ -2777,17 +2302,10 @@ public static partial class SpheneUI
             return width;
         }
 
+        /// <summary>Closes the rail opened by BeginNavRail - ends the nav scroll area with rail-tinted fades.</summary>
         /// <summary>
-        /// Closes the rail opened by <see cref="BeginNavRail"/>: ends the nav
-        /// scroll area with fades tinted to the rail color. The rail state
-        /// stays on the stack so <see cref="BeginNavContent"/> can read it.
-        /// <paramref name="fadeMinY"/> keeps scroll fades below a pinned strip.
-        /// </summary>
-        /// <summary>Per-rail sliding active indicator · the eased Y position
-        /// glides toward whichever <see cref="NavRailSegmentItem"/> reported
-        /// itself active, Discord-server-rail style. The tracked item key
-        /// separates a navigation (new item → glide) from the same item
-        /// physically moving under the bar (scroll/drag/pan → stay glued).
+        /// Per-rail sliding active indicator gliding toward the reported item;
+        /// the tracked key separates navigation (glide) from the item physically moving (stay glued).
         /// </summary>
         private sealed class RailIndicator
         {
@@ -2806,10 +2324,7 @@ public static partial class SpheneUI
         public static void EndNavRail(float? fadeMinY = null)
         {
             var state = NavRailStack.Count > 0 ? NavRailStack.Peek() : new NavRailState();
-            // Child scroll while still inside it · the indicator below fades
-            // with the same ramp the scroll fades apply to the items, so the
-            // bar never rides past the dissolve zone when the active row is
-            // scrolled under the rail's edge.
+            // The indicator fades with the scroll-fade ramp so it never rides past the dissolve zone.
             var railScrollY = ImGui.GetScrollY();
             var railScrollMaxY = ImGui.GetScrollMaxY();
             EndScrollArea(fadeBaseColor: state.RailBg,
@@ -2820,21 +2335,11 @@ public static partial class SpheneUI
                 && ind.Reported)
             {
                 var dt = ImGui.GetIO().DeltaTime;
-                // A target that is itself travelling (section pan sliding the
-                // items in) must not be chased · the bar holds its position
-                // and only glides once the destination is stable, so the
-                // travel happens after the veil clears and stays visible.
                 var targetMoving = MathF.Abs(ind.Target - ind.PrevTarget) > 0.1f;
                 ind.PrevTarget = ind.Target;
                 var railSwapping = state.Transition is > 0.01f and < 0.99f;
                 if (!string.Equals(ind.TrackKey, ind.ReportKey, StringComparison.Ordinal))
                 {
-                    // A different item claimed active · glide toward it and
-                    // adopt its key on arrival. While the rail swaps contents
-                    // the bar parks: gliding under the dissolve veils would
-                    // hide the travel entirely. The first report on a rail
-                    // has nothing to glide from; the grow-in ramp below
-                    // covers the materialization instead of a pop.
                     if (ind.Y <= 0f)
                     {
                         ind.Y = ind.Target;
@@ -2851,16 +2356,13 @@ public static partial class SpheneUI
                 }
                 else
                 {
-                    // Same item, physically moved (rail scroll, window drag,
-                    // section pan) · glued to it, never a delayed chase.
+                    // Same item, physically moved - glued to it, never a delayed chase.
                     ind.Y = ind.Target;
                 }
 
                 var scale = SpheneUI.Scale;
                 var grow = Math.Clamp((float)((ImGui.GetTime() - ind.Born) / 0.18f), 0f, 1f);
                 var y = ind.Y;
-                // Match the scroll fades: the bar dissolves over the same
-                // band instead of jutting past them when the row scrolls out.
                 var fadeH = Chrome.ScrollFadeHeight * scale;
                 var fadeEdge = 1f;
                 if (railScrollY > Chrome.ScrollFadeDeadZone && fadeH > 0f)
@@ -2877,11 +2379,8 @@ public static partial class SpheneUI
                 var barH = NavRailItemHeight * scale * 0.55f * (0.65f + 0.35f * grow);
                 var x = state.RailMin.X + NavRailPadX * scale * 0.45f;
                 var dl = ImGui.GetWindowDrawList();
-                // The bar intentionally sits in the rail's horizontal padding.
-                // Nav items themselves are clipped to the scroll child, but this
-                // marker is drawn after EndChild on the host draw list where the
-                // normal content clip starts at WindowPadding and would cut the
-                // bar away. Clip explicitly to the whole host window instead.
+                // The bar sits in the rail's horizontal padding -
+                // drawn after EndChild on the host list where the content clip would cut it. Clip to the host window explicitly.
                 ImGui.PushClipRect(state.WindowMin, new Vector2(state.WindowRight, state.WindowBottom), false);
                 dl.AddRectFilled(new Vector2(x - 2f * scale, y - barH * 0.5f - 2f * scale),
                     new Vector2(x + 4.5f * scale, y + barH * 0.5f + 2f * scale),
@@ -2893,12 +2392,7 @@ public static partial class SpheneUI
             }
         }
 
-        // Remembers per nested nav-content how it was opened so
-        // EndNavContent can pair BeginChild/EndScrollArea correctly, tint
-        // the fades toward the same surface and · for the non-scrollable
-        // variant · re-stamp the window frame chrome the solid backing
-        // covered. A plain BeginChild otherwise buries the resize grip at
-        // the host corner: only scroll areas restore it via GripCorner.
+        // Remembers per nested nav-content how it was opened so EndNavContent pairs correctly and re-stamps frame chrome.
         private sealed class NavContentState
         {
             public bool Scrollable;
@@ -2914,27 +2408,8 @@ public static partial class SpheneUI
         private static readonly Stack<NavContentState> NavContentStack = new();
 
         /// <summary>
-        /// Moves the cursor right of the last opened rail and begins the
-        /// content scroll area (no padding, no own background so the window
-        /// surface shows through). Pops the rail state · call after
-        /// <see cref="EndNavRail"/> and close with <see cref="EndNavContent"/>.
-        /// Pass <paramref name="scrollable"/> = false for a plain child when
-        /// the page hosts content that manages its own scrolling (e.g. an
-        /// embedded nav-rail layout). <paramref name="padded"/> insets the
-        /// content uniformly (<see cref="Spacing.PagePadding"/> on
-        /// all sides) · pages then start flush at the content origin without
-        /// their own page margins. The scroll fades still render across the
-        /// full child bounds, so the padding never clips them. Set
-        /// <paramref name="padded"/> = false only for content that draws its
-        /// own edge-to-edge chrome.
-        /// <paramref name="fixedContent"/> draws fixed page chrome (banner,
-        /// top tabs) in the PARENT window at the content origin - above the
-        /// scroll child, so it never scrolls - and returns the consumed
-        /// height. The child then opens below it, reduced by that amount
-        /// (clamped so a usable body always remains).
-        /// <paramref name="scrollHints"/> toggles the centered scroll pill
-        /// the page viewport draws at its edges; the edge fades always stay.
-        /// </summary>
+        /// Moves the cursor right of the rail and begins the content scroll area. scrollable=false for self-scrolling content;
+        /// fixedContent draws fixed chrome above the child and returns its height.
         /// </summary>
         public static bool BeginNavContent(string id, bool scrollable = true, bool padded = true,
             float contentInset = -1f, Func<Vector2, float>? fixedContent = null,
@@ -2943,19 +2418,9 @@ public static partial class SpheneUI
             var hadRail = NavRailStack.Count > 0;
             var state = hadRail ? NavRailStack.Pop() : new NavRailState();
             var contentMin = state.ContentTop + new Vector2(state.Width, 0f);
-            // The content child reaches the parent window's right and bottom
-            // edges, not the content region's end (which stops windowPadding
-            // short of both). Otherwise the right card margin ends up padding
-            // + inset wider than the left one and embedded rails leave a bare
-            // window-background strip under their band.
             var size = new Vector2(
                 MathF.Max(0f, state.WindowRight - contentMin.X),
                 MathF.Max(0f, state.WindowBottom - contentMin.Y));
-            // The page padding inside the scroll child would expose the
-            // translucent window surface · and the blur behind it · along the
-            // right and bottom edges. Paint a solid continuation of the
-            // surface gradient under the whole content region so those margins
-            // read as window chrome; the fades blend into the same tone.
             var parentMax = new Vector2(state.WindowRight, state.WindowBottom);
             var bgTop = Chrome.WindowSurfaceColorAt(state.WindowMin, parentMax, contentMin.Y);
             var bgBottom = Chrome.WindowSurfaceColorAt(state.WindowMin, parentMax,
@@ -2964,8 +2429,7 @@ public static partial class SpheneUI
             baseColor.W = 1f;
             bgTop.W = 1f;
             bgBottom.W = 1f;
-            // Corners the backing shares with the window silhouette keep the
-            // frame arc · a square fill would blunt the frame's rounding.
+            // Corners shared with the window silhouette keep the frame arc.
             var style = ImGui.GetStyle();
             var cornerR = MathF.Max(0f, style.WindowRounding);
             var topRightR = contentMin.Y <= state.WindowMin.Y + 0.5f ? cornerR : 0f;
@@ -2973,17 +2437,13 @@ public static partial class SpheneUI
             ImGui.PushClipRect(state.WindowMin, parentMax, false);
             Chrome.VerticalFade(ImGui.GetWindowDrawList(), contentMin, contentMin + size,
                 bgTop, bgBottom, 0f, topRightR, 0f, bottomRightR);
-            // The solid backing above hides the window-level backdrop · the
-            // rail host asks for the pattern to be repeated on top of it.
             if (state.Pattern)
             {
                 Fx.Constellation(ImGui.GetWindowDrawList(), contentMin, contentMin + size);
             }
             ImGui.PopClipRect();
-            // Fixed page chrome (banner / top tabs) · drawn as ordinary
-            // parent-window widgets at contentMin so they never scroll with
-            // the body. The same bound the scroll child would push is
-            // mirrored so bound-aware helpers dock identically in the zone.
+            // Fixed page chrome drawn as parent-window widgets at contentMin -
+            // never scrolls. The scroll child's bound is mirrored here.
             var fixedH = 0f;
             if (fixedContent != null)
             {
@@ -3003,8 +2463,7 @@ public static partial class SpheneUI
                 {
                     ContentBounds.Pop();
                 }
-                // Never let the fixed zone consume the body: the scroll
-                // child keeps a usable minimum height.
+                // The fixed zone never consumes the body - the child keeps a usable minimum height.
                 fixedH = MathF.Min(fixedH,
                     MathF.Max(0f, size.Y - 48f * SpheneUI.Scale));
             }
@@ -3033,15 +2492,9 @@ public static partial class SpheneUI
                     windowFlags: ImGuiWindowFlags.NoBackground, noPadding: true,
                     contentInset: contentInset);
             }
-            // Non-scrollable nav content must offer the same geometry as the
-            // scroll path. With padded, the fixed child carries the same
-            // PagePadding inset the scrollable variant applies via
-            // contentPadding · AlwaysUseWindowPadding so the borderless
-            // child actually honors it. Unpadded stays edge-to-edge for
-            // embedded layouts that manage their own rails. NoScrollbar:
-            // inner scroll areas push the cursor a hair past the child
-            // bottom (trailing item spacing), which would surface a
-            // permanent bar that eats into the embedded layout's width.
+            // Non-scrollable nav content offers the same geometry:
+            // padded applies the PagePadding inset, unpadded stays edge-to-edge.NoScrollbar avoids a permanent bar from trailing
+            // item spacing.
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding,
                 padded ? new Vector2(Spacing.PagePadding.Value * SpheneUI.Scale) : Vector2.Zero);
             var contentBegun = ImGui.BeginChild(id + "##content", bodySize, false,
@@ -3066,20 +2519,13 @@ public static partial class SpheneUI
             var childMin = ImGui.GetWindowPos();
             var childMax = childMin + ImGui.GetWindowSize();
             ImGui.EndChild();
-            // Only a top-level nav content may own frame chrome: nested ones
-            // live inside a child, whose "corner" sits mid-window and is
-            // neither a resize affordance nor a real window border.
             var isTopLevel = NavContentStack.Count == 0 && state.Depth == 0;
             if (state is not { Begun: true, HasHost: true } || !isTopLevel)
             {
                 return;
             }
-            // The fixed content child never passes through EndScrollArea,
-            // which is where scrollable pages get their frame chrome back:
-            // the solid backing painted up to the window edges covers the
-            // border and the native resize grip. Re-stamp both through the
-            // same sibling-overlay child EndScrollArea uses, so it draws
-            // above the content subtree.
+            // The fixed child never passes EndScrollArea where pages get their frame chrome -
+            // re-stamp border + resize grip through the same sibling overlay.
             var styleVars = ImGui.GetStyle();
             var cornerReach = MathF.Max(styleVars.WindowBorderSize,
                     MathF.Max(styleVars.WindowPadding.X, styleVars.WindowPadding.Y))
@@ -3102,11 +2548,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Navigation item inside a rail: a full-width pill button. The active
-        /// item fills with <paramref name="accent"/>, gains a bright left edge
-        /// bar and a soft top sheen; inactive items tint on hover.
-        /// <paramref name="special"/> paints the label in the accent color for
-        /// highlighted entries. Returns true when clicked.
+        /// Navigation item inside a rail - full-width pill; active fills with accent + left bar + top sheen,
+        /// inactive tints on hover. special paints the label accent.
         /// </summary>
         public static bool NavRailItem(string label, bool active, Vector4 accent, bool special = false,
             FontAwesomeIcon? icon = null)
@@ -3144,8 +2587,6 @@ public static partial class SpheneUI
             var clicked = ImGui.Button(label, buttonSize);
             if (active)
             {
-                // Bright left accent bar + a soft top sheen give the active
-                // pill depth.
                 var itemMin = ImGui.GetItemRectMin();
                 var itemMax = ImGui.GetItemRectMax();
                 var drawList = ImGui.GetWindowDrawList();
@@ -3172,14 +2613,7 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>
-        /// Square icon button for <see cref="NavRailItem"/> in icon mode  · 
-        /// the standalone version of <see cref="NavRailSegmentItem"/>'s icon
-        /// zone: a gray rounded square idle with the glyph in accent color;
-        /// on hover it tints toward the accent and when active the whole
-        /// square lights up solid accent with a contrast glyph. The label is
-        /// shown as a tooltip so the rail can stay narrow.
-        /// </summary>
+        /// <summary>Square icon button for icon-mode rails - gray idle, accent on hover, solid accent when active; label as tooltip.</summary>
         private static bool NavRailIconItem(string label, FontAwesomeIcon icon, bool active, Vector4 accent)
         {
             var availW = ImGui.GetContentRegionAvail().X;
@@ -3214,17 +2648,10 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Segmented nav item: a square icon zone on the left separated from
-        /// the label by a thin seam. The zone carries the accent color · idle
-        /// as a faint tint, fully lit when the item is active · while the
-        /// label area only picks up a soft fill. Size the rail with
-        /// <see cref="NavRailSegmentedWidth"/>.
-        /// <paramref name="special"/> tints the idle label in the accent color
-        /// for highlighted entries (e.g. Supporter).
+        /// Segmented nav item - square icon zone left, seam, label right; zone carries the accent.
+        /// special tints the idle label (e.g. Supporter). Size the rail with NavRailSegmentedWidth.
         /// </summary>
-        /// <summary>Per-item engagement blend driving the nav item transition
-        /// (idle → hover → active) · keyed by label so each row animates
-        /// independently like a regulator gauge easing into its target.</summary>
+        /// <summary>Per-item engagement blend driving the nav item transition, keyed by label.</summary>
         private static readonly Dictionary<string, float> NavItemBlend = new(StringComparer.Ordinal);
 
         public static bool NavRailSegmentItem(string label, FontAwesomeIcon icon, bool active, Vector4 accent,
@@ -3242,21 +2669,12 @@ public static partial class SpheneUI
             ImGui.PopID();
             Lint.CheckBounds(label);
 
-            // Ease toward the engagement target · active snaps the gauge fully
-            // lit, hover settles mid-way, held punches slightly past hover.
             var target = active ? 1f : held ? 0.62f : hovered ? 0.45f : 0f;
             var blend = NavItemBlend.GetValueOrDefault(label);
             blend += (target - blend) * MathF.Min(1f, ImGui.GetIO().DeltaTime * 12f);
             if (MathF.Abs(blend - target) < 0.005f) blend = target;
             NavItemBlend[label] = blend;
 
-            // Feed the rail's sliding indicator · the active row's center is
-            // this frame's target; the label is the item identity EndNavRail
-            // compares against the eased position's tracked key. While the
-            // tracked item is still being drawn it keeps the claim · during a
-            // section pan the bar rides out with the old item and only glides
-            // to the new one once the pan settles, so the travel stays
-            // visible instead of happening under the midpoint veil.
             if (active && NavRailStack.Count > 0)
             {
                 NavRailReportActive(NavRailStack.Peek().Id, label, (min.Y + max.Y) * 0.5f, accent);
@@ -3266,9 +2684,6 @@ public static partial class SpheneUI
             var zoneW = NavRailItemHeight * scale;
             var zoneMax = new Vector2(min.X + zoneW, max.Y);
 
-            // Vivid active state · once the ease crosses ~85% the whole pill
-            // lights up in the accent gradient (the mockup's lit sidebar
-            // pill) instead of staying a faint tint under a lit zone.
             var activeT = Math.Clamp((blend - 0.85f) / 0.15f, 0f, 1f);
             if (activeT > 0f)
             {
@@ -3329,17 +2744,7 @@ public static partial class SpheneUI
             return clicked && !helpConsumed;
         }
 
-        /// <summary>
-        /// Fixed first row of a nav rail that morphs between two identities in
-        /// place · a "recompile" sweep: the outgoing glyph decays into ghost
-        /// fragments ahead of an accent scanline while the incoming glyph
-        /// materializes behind it over a soft bloom, and the labels crossfade
-        /// with a short drift. The row itself never pans or scrolls · only
-        /// its contents morph with <paramref name="morph"/> (0 = state A,
-        /// 1 = state B). It reports no indicator claim itself; the caller
-        /// feeds <see cref="NavRailReportActive"/> since the slot lives in an
-        /// overlay child outside the scroll rail's stack.
-        /// </summary>
+        /// <summary>Fixed first rail row morphing between two identities in place - glyph decay + materialize, label crossfade; never scrolls.</summary>
         public static bool NavRailTopSlotItem(string labelA, FontAwesomeIcon iconA, bool activeA,
             string labelB, FontAwesomeIcon iconB, bool activeB, float morph, Vector4 accent,
             string? helpId = null, Action? helpDrawer = null)
@@ -3413,7 +2818,7 @@ public static partial class SpheneUI
                 if (morph < 0.999f)
                 {
                     drawList.PushClipRect(new Vector2(sweepX, min.Y), zoneMax, true);
-                    // Ghost fragments · the memory shedding data as it decays.
+                    // Ghost fragments - the memory shedding data as it decays.
                     var ghost = ColorUtils.WithAlpha(accent, 0.5f * charge);
                     drawList.AddText(posA + new Vector2(morph * 2f * scale, -morph * 2f * scale),
                         ColorUtils.ToU32(ghost), glyphA);
@@ -3467,17 +2872,13 @@ public static partial class SpheneUI
                     ColorUtils.ToU32(ColorUtils.WithAlpha(textColor, textColor.W * morph)), labelB);
             }
             drawList.PopClipRect();
-            // The "?" dock belongs to the A identity · while the row reads
-            // "Back to Hub" the slot is a back button, not a page entry.
+            // The "?" dock belongs to the A identity - in "Back to Hub" state the slot is a back button.
             var helpConsumed = helpId != null && morph < 0.5f
                 && NavHelpDock(min, max, hovered, helpId, drawList, helpDrawer);
             return clicked && !helpConsumed;
         }
 
-        /// <summary>
-        /// Feeds the rail's sliding indicator from outside the scroll child  · 
-        /// used by fixed overlay items like <see cref="NavRailTopSlotItem"/>.
-        /// </summary>
+        /// <summary>Feeds the rail's sliding indicator from outside the scroll child - used by fixed overlay items like NavRailTopSlotItem.</summary>
         public static void NavRailReportActive(string railId, string key, float centerY, Vector4 accent)
         {
             if (!RailIndicators.TryGetValue(railId, out var ind))
@@ -3523,19 +2924,13 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Uppercase centered category label inside a nav rail that cooperates
-        /// with the pinned band: when <paramref name="pinnedCategories"/> is
-        /// supplied the label's center is recorded and the label either draws
-        /// in-flow or reserves its slot once the pinned band covers it. Pass
-        /// null to always draw in-flow.
+        /// Category label cooperating with the pinned band -
+        /// with pinnedCategories its center is recorded and it draws in-flow or reserves its slot once covered.
         /// </summary>
         public static void NavRailCategoryLabel(string label, Vector4 accent,
             List<(string Label, float CenterY, Vector4 Accent)>? pinnedCategories, float pinnedCenterY)
         {
-            // The banded first label carries no top spacer of its own · the
-            // pinned band's padding already covers that gap. Keeping one
-            // would drop the first button an extra ItemSpacing+space below
-            // the drawn label compared to every later category.
+            // The banded first label carries no top spacer - the pinned band's padding already covers that gap.
             if (pinnedCategories == null || pinnedCategories.Count > 0)
             {
                 VerticalSpace(Spacing.X4);
@@ -3547,10 +2942,8 @@ public static partial class SpheneUI
                 var labelTop = ImGui.GetCursorScreenPos().Y;
                 var labelCenter = labelTop + ImGui.GetTextLineHeight() * 0.5f;
                 pinnedCategories.Add((text, labelCenter, accent));
-                // The band owns the first label plus every label whose
-                // center has reached the pin; an approaching label is drawn
-                // in-flow so the band can ride on its top edge while it
-                // pushes in.
+                // The band owns the first label plus every label whose center reached the pin. An approaching label draws in-flow so the
+                // band rides on its top edge.
                 drawnInBand = pinnedCategories.Count == 1 || labelCenter <= pinnedCenterY;
             }
             if (drawnInBand)

@@ -13,10 +13,9 @@ using Sphene.WebAPI;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Save backends for the community page's inline composers. The view owns
-/// the open/seed state and renders the editor in place; these calls persist
-/// through the feed APIs and ask the host to refresh its cached DTO  · 
-/// content is created where it is displayed, no separate studio surface.
+/// Save backends for the community page's inline composers -
+/// the view owns open/seed state and renders the editor in place;
+/// these persist through the feed APIs and ask the host to refresh its cached DTO.
 /// </summary>
 internal sealed class CommunityComposers
 {
@@ -36,30 +35,25 @@ internal sealed class CommunityComposers
         MarkdownComposer.StudioPicker = PickImageBytesAsync;
     }
 
-    /// <summary>Host-supplied author-name deep-link - bound onto every
-    /// comment ops the composers build so author names can open profiles.</summary>
+    /// <summary>Host-supplied author-name deep-link - bound onto every comment ops the composers build.</summary>
     public Action<string>? OnAuthorClick { get; set; }
 
-    /// <summary>PhotoStudio-backed picker for the shared markdown composer -
-    /// resolves to the prepared image bytes or null when cancelled.</summary>
+    /// <summary>PhotoStudio-backed picker for the shared markdown composer - resolves to the prepared image bytes or null when cancelled.</summary>
     public Task<byte[]?> PickImageBytesAsync()
         => PickImageBytesAsync(PhotoStudioTarget.CommunityPhoto);
 
-    /// <summary>PhotoStudio-backed picker targeted at a specific image preset -
-    /// the studio enforces the target's aspect ratio and output dimensions.</summary>
+    /// <summary>PhotoStudio-backed picker targeted at an image preset - the studio enforces the target's aspect and output size.</summary>
     public Task<byte[]?> PickImageBytesAsync(PhotoStudioTarget target)
     {
         var tcs = new TaskCompletionSource<byte[]?>();
         _mediator.Publish(new OpenPhotoStudioMessage(null, target,
             prepared => tcs.TrySetResult(prepared.Bytes)));
-        // No cancel signal exists on the studio side - an unanswered pick just
-        // leaves the task pending; the composer treats that as "still choosing".
+        // No cancel signal exists on the studio side -
+        // an unanswered pick just leaves the task pending. The composer treats that as "still choosing".
         return tcs.Task;
     }
 
-    /// <summary>Uploads the rendered image bytes to the file server when the
-    /// media channel is configured - falls back to the base64 DTO payload so
-    /// every client keeps working.</summary>
+    /// <summary>Uploads the rendered image bytes to the file server when the media channel is configured - falls back to the base64 DTO payload.</summary>
     private async Task<(string? base64, string? hash)> ShipImageAsync(
         byte[] bytes, string? contentType, string? base64, CancellationToken ct = default)
     {
@@ -71,8 +65,7 @@ internal sealed class CommunityComposers
         return (base64 ?? Convert.ToBase64String(bytes), null);
     }
 
-    /// <summary>Persists the inline post composer · staff write via upsert,
-    /// member submission goes through the policy-gated submit endpoint.</summary>
+    /// <summary>Persists the inline post composer - staff write via upsert, member submission goes through the policy-gated submit endpoint.</summary>
     public void SaveNews(GroupData group, SyncshellCommunityView.CommunityPostComposer composer,
         bool draft, Func<Task> refresh, bool staff = true)
     {
@@ -100,10 +93,10 @@ internal sealed class CommunityComposers
         });
     }
 
-    /// <summary>Persists the inline event composer · staff write via upsert,
-    /// member submissions route through the policy-gated submit endpoint.
-    /// <paramref name="staff"/> decides which; the server re-resolves the
-    /// effective publish state either way.</summary>
+    /// <summary>
+    /// Persists the inline event composer - staff write via upsert, member submissions route through the submit endpoint;
+    /// the server re-resolves the effective publish state either way.
+    /// </summary>
     public void SaveEvent(GroupData group, SyncshellCommunityView.CommunityEventComposer composer,
         Func<Task> refresh, bool staff = true)
     {
@@ -171,9 +164,7 @@ internal sealed class CommunityComposers
 
     /// <summary>
     /// Wires the event-participation ops onto a community edit contract -
-    /// RSVP/withdraw/participants/calendar for every member, staff overrides
-    /// (seat/move/remove, cancel, exceptions) only when
-    /// <paramref name="canManageEvents"/> holds.
+    /// RSVP/withdraw/participants/calendar for every member, staff overrides only when canManageEvents holds.
     /// </summary>
     public void WireEventOps(SyncshellCommunityView.SyncshellCommunityEdit edit,
         GroupData group, bool canManageEvents, Func<Task> refresh)
@@ -260,7 +251,6 @@ internal sealed class CommunityComposers
                         ev.StartUtc, ev.EndUtc, ev.Location, ev.Url, null,
                         ev.ImageMediaHash,
                         EventStatus: (int)Sphene.API.Data.Enum.EventLifecycleStatus.Cancelled,
-                        // Cancelling must not wipe the stored destination.
                         Destination: ev.Destination))
                     .ConfigureAwait(false);
                 await refresh().ConfigureAwait(false);
@@ -285,10 +275,8 @@ internal sealed class CommunityComposers
     }
 
     /// <summary>
-    /// Builds the Lifestream travel/address hook set for one shell - used by
-    /// the destination editor (via <see cref="WireTravelOps"/>) and passed
-    /// to <c>DrawContent</c> directly so read-only viewers keep their travel
-    /// affordances without any editing rights.
+    /// Builds the Lifestream travel/address hook set for one shell -
+    /// used by the destination editor and passed to DrawContent directly so read-only viewers keep their travel affordances.
     /// </summary>
     public SyncshellCommunityView.CommunityTravelHooks BuildTravelHooks(
         GroupData group, Sphene.Services.LifestreamTravelService travel,
@@ -324,10 +312,8 @@ internal sealed class CommunityComposers
     }
 
     /// <summary>
-    /// Wires the Lifestream travel hooks onto a community edit contract plus
-    /// the permanent community-location save op (page settings surface).
-    /// Everything stays optional; a missing service only removes its
-    /// affordance.
+    /// Wires the Lifestream travel hooks onto a community edit contract plus the permanent community-location save op -
+    /// everything stays optional; a missing service only removes its affordance.
     /// </summary>
     public void WireTravelOps(SyncshellCommunityView.SyncshellCommunityEdit edit,
         GroupData group, Sphene.Services.LifestreamTravelService travel,
@@ -353,10 +339,8 @@ internal sealed class CommunityComposers
     }
 
     /// <summary>
-    /// Opens the in-game map at a destination - plot-entrance marker for house
-    /// plots via Lifestream's <c>GetPlotEntrance</c>, the plain district/area
-    /// map when no reliable position exists (apartments, public locations,
-    /// Lifestream absent).
+    /// Opens the in-game map at a destination - plot-entrance marker for house plots via Lifestream's GetPlotEntrance,
+    /// else the plain district/area map.
     /// </summary>
     private async Task<bool> ShowDestinationOnMapAsync(EventDestinationDto d,
         Sphene.Interop.Ipc.IpcCallerLifestream lifestream,
@@ -392,10 +376,8 @@ internal sealed class CommunityComposers
     }
 
     /// <summary>
-    /// Wires the comment-thread ops onto a community edit contract - the
-    /// shared <see cref="CommentThreadView"/> calls these for loads, writes,
-    /// moderation, reactions and reports. <paramref name="refresh"/> re-pulls
-    /// the community DTO so comment counts update.
+    /// Wires the comment-thread ops onto a community edit contract - the shared CommentThreadView calls these for loads,
+    /// writes, moderation, reactions and reports; refresh re-pulls the community DTO.
     /// </summary>
     public void WireCommentOps(SyncshellCommunityView.SyncshellCommunityEdit edit,
         GroupData group, Func<Task> refresh, Func<string, string?>? displayName = null,
@@ -409,12 +391,11 @@ internal sealed class CommunityComposers
         };
     }
 
-    /// <summary>Read-only comment ops for the inert event preview - the real
-    /// loads render the actual thread while every write, reaction,
-    /// moderation and report hook is stripped, so the shared
-    /// <see cref="CommentThreadView"/> suppresses those affordances on its
-    /// own. Drafts without a server id (target 0) return empty pages without
-    /// a round-trip.</summary>
+    /// <summary>
+    /// Read-only comment ops for the inert event preview -
+    /// real loads render the thread while every write/reaction/moderation hook is stripped;
+    /// drafts without a server id return empty pages without a round-trip.
+    /// </summary>
     public CommentThreadView.CommentOps BuildReadOnlyCommentOps(CommentTargetKind kind,
         long targetId, GroupData group, Func<string, string?>? displayName = null,
         Func<string, SpheneProfileData?>? getProfile = null)
@@ -435,8 +416,7 @@ internal sealed class CommunityComposers
         return ops;
     }
 
-    /// <summary>Builds per-target comment ops - the thread view binds these
-    /// when a post's comments expand.</summary>
+    /// <summary>Builds per-target comment ops - the thread view binds these when a post's comments expand.</summary>
     private CommentThreadView.CommentOps BuildCommentOps(CommentTargetKind kind,
         long targetId, GroupData group, Func<Task> refresh,
         Func<string, string?>? displayName = null,
@@ -478,8 +458,7 @@ internal sealed class CommunityComposers
                 try
                 {
                     var saved = await _apiController.UpsertComment(dto).ConfigureAwait(false);
-                    // edits patch the thread in place - only a new comment
-                    // changes the target's denormalized counter
+                    // Edits patch the thread in place - only a new comment changes the target's denormalized counter.
                     if (saved != null && dto.CommentId == null)
                     {
                         await refresh().ConfigureAwait(false);
@@ -553,15 +532,11 @@ internal sealed class CommunityComposers
         return ops;
     }
 
-    /// <summary>
-    /// Blog-target comment ops - the profile journal surface binds these per
-    /// post. <paramref name="ownerUid"/> is the profile owner's uid; no group.
-    /// </summary>
+    /// <summary>Blog-target comment ops - the profile journal surface binds these per post; ownerUid is the profile owner's uid, no group.</summary>
     public CommentThreadView.CommentOps BuildBlogCommentOps(string ownerUid, long postId,
         Func<Task> refresh, Func<string, string?>? displayName = null,
         Func<string, SpheneProfileData?>? getProfile = null)
     {
-        // Blog routing carries the owner uid on every request instead.
         var wrapped = new CommentThreadView.CommentOps
         {
             LoadRoots = cursor => Task.Run(async () =>
@@ -599,8 +574,7 @@ internal sealed class CommunityComposers
                 {
                     var saved = await _apiController.UpsertComment(dto with
                         { OwnerUid = ownerUid }).ConfigureAwait(false);
-                    // edits patch the thread in place - only a new comment
-                    // changes the target's denormalized counter
+                    // Edits patch the thread in place - only a new comment changes the target's denormalized counter.
                     if (saved != null && dto.CommentId == null)
                     {
                         await refresh().ConfigureAwait(false);
@@ -740,8 +714,8 @@ internal sealed class CommunityComposers
     }
 
     /// <summary>
-    /// Opens the photo studio's file browser at the gallery affordance · the
-    /// picked image goes through crop/adjust and only the rendered result uploads.
+    /// Opens the photo studio's file browser at the gallery affordance -
+    /// the picked image goes through crop/adjust and only the rendered result uploads.
     /// </summary>
     public void PickPhoto(GroupData group, int sortOrder, Func<Task> refresh, bool staff = true)
     {
@@ -773,10 +747,10 @@ internal sealed class CommunityComposers
             }));
     }
 
-    /// <summary>Opens the studio's file browser at the banner/avatar affordance  · 
-    /// the rendered result patches the profile image. When <paramref name="stage"/>
-    /// is set the patched DTO is handed to it instead of saving - the host keeps
-    /// it as a pending change until its apply flow commits.</summary>
+    /// <summary>
+    /// Opens the studio's file browser at the banner/avatar affordance - the rendered result patches the profile image;
+    /// with stage set the patched DTO is handed over instead of saving.
+    /// </summary>
     public void PickProfileImage(SyncshellCommunityDto community, GroupData group,
         string texturePrefix, bool banner, Func<Task> refresh,
         Action<SyncshellCommunityDto>? stage = null)
@@ -832,9 +806,10 @@ internal sealed class CommunityComposers
             }));
     }
 
-    /// <summary>Image-picker path for staged edits · ships the rendered bytes
-    /// (media upload or base64 fallback) and hands the patched aggregate to the
-    /// host's draft instead of persisting it.</summary>
+    /// <summary>
+    /// Image-picker path for staged edits -
+    /// ships the rendered bytes (media upload or base64 fallback) and hands the patched aggregate to the host's draft.
+    /// </summary>
     private async Task StagePickedImageAsync(ImageUploadProcessor.Prepared prepared,
         SyncshellCommunityDto community, bool banner, Action<SyncshellCommunityDto> stage)
     {
@@ -872,9 +847,8 @@ internal sealed class CommunityComposers
     }
 
     /// <summary>
-    /// Builds the page's structural ops bundle · every affordance maps onto an
-    /// API call followed by the host's refresh. The community getter is invoked
-    /// at call time so patches always apply to the freshest aggregate.
+    /// Builds the page's structural ops bundle - every affordance maps onto an API call plus the host's refresh;
+    /// the community getter is invoked at call time.
     /// </summary>
     public SyncshellCommunityView.CommunityManageOps CreateOps(GroupData group,
         Func<SyncshellCommunityDto?> community, Func<Task> refresh,
@@ -928,7 +902,6 @@ internal sealed class CommunityComposers
                     var swap = idx + dir;
                     if (idx < 0 || swap < 0 || swap >= ordered.Count) return;
                     var other = ordered[swap];
-                    // Sequential · each upsert re-maps the role list.
                     await _apiController.GroupUpsertCommunityStaffRole(
                         new SyncshellStaffRoleUpdateDto(role.Id, group, role.Name, role.ColorArgb,
                             role.Icon, role.Permissions, swap)).ConfigureAwait(false);

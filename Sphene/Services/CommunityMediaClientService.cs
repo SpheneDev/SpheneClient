@@ -14,28 +14,19 @@ using Sphene.WebAPI.Files;
 namespace Sphene.Services;
 
 /// <summary>
-/// Client half of the community media pipeline - hash, upload and local
-/// cache for images that live on the static file server rather than inside
-/// base64 DTO columns. Reuses the existing file-transfer orchestrator (same
-/// CDN base URI + auth as mod transfers); the
-/// <c>/community/media/{hash}</c> GET route is anonymous-by-design, matching
-/// the server contract - see docs/COMMUNITY_PLATFORM_MEDIA.md.
+/// Client half of the community media pipeline - hash, upload, local cache for file-server images;
+/// the media GET is anonymous by design.
 /// </summary>
 public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBase
 {
     private const long MaxImageBytes = 2 * 1024 * 1024;
-    /// <summary>Per-request ceiling - a stalled CDN GET must not park for the
-    /// HttpClient default (~100s) while the image stays blank.</summary>
+    /// <summary>Per-request ceiling - a stalled CDN GET must not park for the HttpClient default (~100s) while the image stays blank.</summary>
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(20);
     /// <summary>Transient failure cooldown before the same hash retries.</summary>
     private static readonly TimeSpan TransientRetryAfter = TimeSpan.FromSeconds(15);
-    /// <summary>Missing/unauthorized media cooldown - content-addressed hashes
-    /// don't reappear server-side, so 404/403 stays negative a while.</summary>
+    /// <summary>Missing/unauthorized media cooldown - content-addressed hashes don't reappear server-side, so 404/403 stays negative a while.</summary>
     private static readonly TimeSpan PermanentRetryAfter = TimeSpan.FromMinutes(10);
-    /// <summary>404 retry window - shorter than <see cref="PermanentRetryAfter"/>
-    /// because media legitimately lands on durable storage moments after the
-    /// announcing push (upload fan-out, replication); a long negative latch
-    /// turned that propagation gap into minutes of missing images.</summary>
+    /// <summary>404 retry window - shorter than PermanentRetryAfter because media legitimately lands moments after the announcing push.</summary>
     private static readonly TimeSpan MissingRetryAfter = TimeSpan.FromSeconds(90);
     /// <summary>Fallback when a 429 carries no Retry-After header.</summary>
     private static readonly TimeSpan RateLimitRetryAfter = TimeSpan.FromSeconds(60);
@@ -44,9 +35,11 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
     private readonly SpheneConfigService _configService;
     private readonly ConcurrentDictionary<string, Task<string?>> _pendingDownloads
         = new(StringComparer.Ordinal);
-    /// <summary>Negative cache - hash → retry-not-before. Keeps failed media
-    /// from restarting a request on every frame while still allowing
-    /// recovery once the cooldown elapses.</summary>
+    /// <summary>
+    /// Negative cache -
+    /// hash -> retry-not-before; keeps failed media from restarting a request on every frame while still allowing recovery
+    /// once the cooldown elapses.
+    /// </summary>
     private readonly ConcurrentDictionary<string, DateTimeOffset> _negativeCache
         = new(StringComparer.Ordinal);
 
@@ -61,8 +54,7 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
         Mediator.Subscribe<ConnectedMessage>(this, (_) => ResetFailures());
     }
 
-    /// <summary>SHA-256 → first-20-bytes hex - byte-identical to the server
-    /// <c>CommunityMediaService.ComputeMediaHash</c> and the <c>FileCache.Hash</c> scheme.</summary>
+    /// <summary>SHA-256 -> first-20-bytes hex - byte-identical to the server CommunityMediaService.ComputeMediaHash and the FileCache.Hash scheme.</summary>
     public static string ComputeMediaHash(byte[] bytes)
         => Convert.ToHexString(SHA256.HashData(bytes), 0, 20);
 
@@ -71,11 +63,8 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
         "community-media");
 
     /// <summary>
-    /// Uploads raw image bytes to <c>community/media/{hash}</c> - the dedicated
-    /// media route on the static file server (raw payload + SHA-256 media
-    /// digest; the mod pipeline's LZ4/SHA-1 contract does not apply). Returns
-    /// the media hash for the caller's write DTO; null on failure or when the
-    /// transfer channel is down.
+    /// Uploads raw image bytes to community/media/{hash} (raw + SHA-256, not the mod pipeline's LZ4/SHA-1). Returns the hash;
+    /// null on failure or channel down.
     /// </summary>
     public async Task<string?> UploadImageAsync(byte[] bytes, string? contentType,
         CancellationToken ct = default)
@@ -98,9 +87,6 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
                 target.Uri, content, ct).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
-                // Seed the local cache with the just-shipped bytes - the
-                // uploader renders its own media without a self-GET and is
-                // immune to the durable-copy propagation window server-side.
                 try
                 {
                     Directory.CreateDirectory(CacheDir);
@@ -123,11 +109,7 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
         }
     }
 
-    /// <summary>
-    /// Returns the locally cached file for a hash - kicks the background
-    /// download on first miss so the next frame can serve it. Null while
-    /// absent; callers fall back to base64 or a placeholder.
-    /// </summary>
+    /// <summary>Locally cached file for a hash - kicks the background download on first miss; null while absent, callers fall back to base64.</summary>
     public string? TryGetLocalFile(string? hash)
     {
         if (string.IsNullOrEmpty(hash) || hash.Length != 40) return null;
@@ -145,8 +127,7 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
         return null;
     }
 
-    /// <summary>Drops negative-cache entries - called on reconnect so media
-    /// that failed while offline can retry immediately.</summary>
+    /// <summary>Drops negative-cache entries - called on reconnect so media that failed while offline can retry immediately.</summary>
     internal IReadOnlyList<(string Hash, string Path, long SizeBytes, DateTimeOffset LastWriteUtc)> GetCachedFilesSnapshot()
     {
         try

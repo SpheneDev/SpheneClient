@@ -16,10 +16,8 @@ using System.Threading.Tasks;
 namespace Sphene.Services;
 
 /// <summary>
-/// Seeds the profile avatar from the character's Lodestone portrait on first
-/// connect - only while the user has no avatar of their own. Manual uploads
-/// via the photo studio win immediately; the once-only flag prevents reseeding
-/// after the user deliberately removed or replaced the picture.
+/// Seeds the profile avatar from the Lodestone portrait on first connect while the user has none; manual uploads win,
+/// the once-only flag prevents reseeding.
 /// </summary>
 public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, IHostedService
 {
@@ -34,8 +32,7 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
     private Task<string?>? _prefetchTask;
     private bool _applyAttempted;
 
-    /// <summary>Raw portrait bytes once prefetched - lets UI preview the
-    /// fetched avatar before it is applied to the profile.</summary>
+    /// <summary>Raw portrait bytes once prefetched - lets UI preview the fetched avatar before it is applied to the profile.</summary>
     public byte[]? PrefetchedPortrait { get; private set; }
 
     [GeneratedRegex(@"/lodestone/character/(?<id>\d+)/", RegexOptions.ExplicitCapture, 500)]
@@ -69,9 +66,10 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
     /// <summary>True once a prefetch attempt settled - success or failure.</summary>
     public bool PrefetchSettled => _prefetchTask?.IsCompleted == true;
 
-    /// <summary>Kicks the portrait prefetch for preview purposes - unlike
-    /// <see cref="StartPrefetch"/> it ignores the applied-seed flag, since a
-    /// preview fetch never applies anything.</summary>
+    /// <summary>
+    /// Kicks the portrait prefetch for preview purposes - unlike StartPrefetch it ignores the applied-seed flag,
+    /// since a preview fetch never applies anything.
+    /// </summary>
     public void EnsurePrefetch()
     {
         _prefetchTask ??= FetchPreparedAvatarAsync();
@@ -88,8 +86,7 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
         _prefetchTask = FetchPreparedAvatarAsync();
     }
 
-    /// <summary>Server connect - upload the prefetched portrait if the profile
-    /// still has no avatar.</summary>
+    /// <summary>Server connect - upload the prefetched portrait if the profile still has no avatar.</summary>
     private void TryApply()
     {
         if (_applyAttempted) return;
@@ -129,7 +126,6 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
                 return;
             }
 
-            // recheck - a manual upload during the fetch wins over the seed
             existing = await _apiController.UserGetProfile(new UserDto(userData)).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(existing.ProfilePictureBase64))
             {
@@ -149,7 +145,7 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
         }
     }
 
-    /// <summary>Name + world → Lodestone portrait → avatar-spec PNG base64.</summary>
+    /// <summary>Name + world -> Lodestone portrait -> avatar-spec PNG base64.</summary>
     private async Task<string?> FetchPreparedAvatarAsync()
     {
         try
@@ -205,7 +201,6 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
             Match? urlMatch = null;
             foreach (Match candidate in matches)
             {
-                // prefer the full-body portrait (..._fl0) but accept any image
                 if (urlMatch == null
                     || candidate.Value.Contains("_fl0", StringComparison.OrdinalIgnoreCase))
                 {
@@ -214,10 +209,7 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
             }
             if (urlMatch == null || !urlMatch.Success)
             {
-                // any img2 reference at all? 0 refs on a tiny page means a
-                // bot-challenge/block page rather than the real character page
                 var img2Refs = pageHtml.Split("img2.finalfantasyxiv.com", StringSplitOptions.None).Length - 1;
-                // sample the first raw img2 occurrences so we can see the real URL shape
                 var sampleStart = pageHtml.IndexOf("img2.finalfantasyxiv.com", StringComparison.Ordinal);
                 var sample = sampleStart >= 0
                     ? pageHtml.Substring(sampleStart, Math.Min(160, pageHtml.Length - sampleStart))
@@ -254,8 +246,8 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
 
     private async Task<string> GetStringAsync(string url)
     {
-        // the shared client has no tight timeout - a hanging lodestone
-        // request must fail visibly instead of stalling the seed forever
+        // The shared client has no tight timeout -
+        // a hanging lodestone request must fail visibly instead of stalling the seed forever.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);

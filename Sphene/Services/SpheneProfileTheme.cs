@@ -6,10 +6,8 @@ using System.Numerics;
 namespace Sphene.Services;
 
 /// <summary>
-/// Per-user profile customization, synced as a small JSON blob on the profile.
-/// Unknown keys are ignored on parse so newer clients can add fields
-/// (page tint, layout flags, housing links, ...) without a schema change.
-/// Colors serialize as "#RRGGBBAA" hex strings (human-readable order).
+/// Per-user profile customization, synced as a small JSON blob - unknown keys ignored so newer clients can add fields;
+/// colors serialize "#RRGGBBAA".
 /// </summary>
 public record SpheneProfileTheme(uint? Accent, uint? BannerTop, uint? BannerBottom,
     ProfileRowFx RowHover = ProfileRowFx.Glow, ProfileRowFx RowIdle = ProfileRowFx.None,
@@ -33,8 +31,7 @@ public record SpheneProfileTheme(uint? Accent, uint? BannerTop, uint? BannerBott
                 ParseColor(obj["accent"]?.Value<string>()),
                 ParseColor(obj["bannerTop"]?.Value<string>()),
                 ParseColor(obj["bannerBottom"]?.Value<string>()),
-                // prefer the full flag list; older clients only ever see the
-                // first flag's name in the legacy keys
+                // Prefer the full flag list. Older clients only ever see the first flag's name in the legacy keys.
                 ParseEffect(obj["rowHoverFx"]?.Value<string>()
                     ?? obj["rowHover"]?.Value<string>(), ProfileRowFx.Glow) | RequiredRowFx,
                 ParseEffect(obj["rowIdleFx"]?.Value<string>()
@@ -61,8 +58,8 @@ public record SpheneProfileTheme(uint? Accent, uint? BannerTop, uint? BannerBott
         if (BannerBottom.HasValue) obj["bannerBottom"] = $"#{BannerBottom.Value:X8}";
         var hover = (RowHover | RequiredRowFx) & ProfileRowFx.HoverMask;
         var idle = (RowIdle | RequiredRowFx) & ProfileRowFx.IdleMask;
-        // legacy keys carry only the first flag's name so older clients render
-        // a sensible single effect; the full combination rides in the new keys
+        // Legacy keys carry only the first flag's name so older clients render a sensible single effect. The full combination
+        // rides in the new keys.
         if (hover != ProfileRowFx.Glow) obj["rowHover"] = FirstFlagName(hover);
         if (hover != ProfileRowFx.Glow && !IsSingleFlag(hover)) obj["rowHoverFx"] = hover.ToString();
         if (idle != ProfileRowFx.None) obj["rowIdle"] = FirstFlagName(idle);

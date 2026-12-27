@@ -5,15 +5,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Sphene.Services;
 
-/// <summary>
-/// Hides the game's own HUD (hotbars, chat, nameplates) so a screen capture
-/// comes out clean. SetUiVisibility is game state and must run on the
-/// framework thread - callers on any other thread are marshalled over. While
-/// hidden the user's own UI-hide keybind is suppressed via
-/// <see cref="IUiBuilder.DisableUserUiHide"/> so it cannot fight the
-/// capture overlay. Always restored through <see cref="Restore"/>; Dispose is
-/// the unload-time safety net.
-/// </summary>
+/// <summary>Hides the game HUD for clean captures - marshalled to the framework thread; the UI-hide keybind is suppressed while hidden.</summary>
 public sealed class GameUiVisibility : IDisposable
 {
     private readonly ILogger<GameUiVisibility> _logger;

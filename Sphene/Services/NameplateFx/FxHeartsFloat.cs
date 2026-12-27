@@ -3,10 +3,7 @@ using System.Numerics;
 
 namespace Sphene.Services;
 
-/// <summary>
-/// Tiny hearts floating up off the name band - the classic supporter tell.
-/// Front layer, depth- and front-plate occluded.
-/// </summary>
+/// <summary>Tiny hearts floating up off the name band - the classic supporter tell. Front layer, depth- and front-plate occluded.</summary>
 internal sealed class FxHeartsFloat : INameplateFx
 {
     public const string FxId = "hearts.float";

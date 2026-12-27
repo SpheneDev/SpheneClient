@@ -3,11 +3,8 @@ using System.Collections.Concurrent;
 namespace Sphene.Services;
 
 /// <summary>
-/// Per-key bookkeeping for lazy server fetches. Claims the in-flight slot
-/// and records failure timestamps so a transient error (e.g. a first read
-/// racing the connect handshake) never pins placeholder data for the rest
-/// of the session - reads retry once the cooldown lapses, and
-/// <see cref="ResetFailures"/> on a fresh connect re-arms them immediately.
+/// Per-key bookkeeping for lazy server fetches -
+/// in-flight slot plus failure timestamps so a transient error never pins placeholders; retries after cooldown.
 /// </summary>
 internal sealed class ProfileFetchTracker<TKey> where TKey : notnull
 {
@@ -26,10 +23,8 @@ internal sealed class ProfileFetchTracker<TKey> where TKey : notnull
     public bool IsInFlight(TKey key) => _inFlight.ContainsKey(key);
 
     /// <summary>
-    /// Claims the fetch slot for a key. False while another fetch is in
-    /// flight or the last recorded failure is still inside its retry
-    /// cooldown. The claim itself is atomic, so per-frame callers cannot
-    /// stampede the service.
+    /// Claims the fetch slot for a key - false while a fetch is in flight or inside the retry cooldown;
+    /// atomic so per-frame callers cannot stampede.
     /// </summary>
     public bool TryBeginFetch(TKey key, DateTimeOffset utcNow)
     {
@@ -52,10 +47,7 @@ internal sealed class ProfileFetchTracker<TKey> where TKey : notnull
         _failures[key] = utcNow;
     }
 
-    /// <summary>
-    /// Drops every failure record - a fresh connect lets failed reads retry
-    /// on their next call instead of waiting out the cooldown.
-    /// </summary>
+    /// <summary>Drops every failure record - a fresh connect lets failed reads retry on their next call instead of waiting out the cooldown.</summary>
     public void ResetFailures() => _failures.Clear();
 
     /// <summary>Drops all bookkeeping for a single key - targeted cache clear.</summary>

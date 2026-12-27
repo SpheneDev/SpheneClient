@@ -11,13 +11,8 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Shared comment thread widget - mounted under news posts, event detail and
-/// blog pages. Owns per-target state (roots page, reply caches, composer and
-/// edit buffers); every network call goes through <see cref="CommentOps"/>
-/// supplied by the host so community and blog surfaces share one impl.
-/// Depth-2 threading mirrors the server: replies page flat under their
-/// depth-0 root, but each carries the comment it actually answered -
-/// replies to replies render a "Replying to" attribution line.
+/// Shared comment thread widget for news, events and blogs - per-target state here, network via host CommentOps.
+/// Depth-2 threading mirrors the server.
 /// </summary>
 public sealed class CommentThreadView
 {
@@ -33,24 +28,17 @@ public sealed class CommentThreadView
         public Func<ReactionTargetKind, long, ReactionSummaryDto?>? ReadReactions { get; set; }
         public Func<ReportCreateDto, Task<bool>>? Report { get; set; }
         public Func<string, string?>? DisplayName { get; set; }
-        /// <summary>Resolves the author's community profile for the inline
-        /// avatar - null keeps the text-only fallback.</summary>
+        /// <summary>Resolves the author's community profile for the inline avatar.</summary>
         public Func<string, SpheneProfileData?>? Profile { get; set; }
-        /// <summary>Author-name deep-link - when set, non-deleted author
-        /// names render as profile links instead of plain text.</summary>
+        /// <summary>Author-name deep-link - renders names as profile links when set.</summary>
         public Action<string>? OnAuthorClick { get; set; }
-        /// <summary>Member/friend identities for @-mention suggestions -
-        /// forwarded from the host edit ops; null hides the picker.</summary>
+        /// <summary>Member/friend identities for @-mention suggestions - null hides the picker.</summary>
         public Func<IReadOnlyList<MarkdownComposer.MentionCandidate>>? MentionCandidates { get; set; }
     }
 
     private sealed class ThreadState
     {
-        /// <summary>Serializes every read and write of the collections and
-        /// flags below - Draw iterates them on the UI thread while load,
-        /// patch and focus-walk completions apply off-thread. Every apply
-        /// takes this gate for a tiny section; Draw holds it across the
-        /// render so a completion can never modify a collection mid-foreach.</summary>
+        /// <summary>Serializes every read and write of the collections below - Draw iterates on the UI thread while completions apply off-thread.</summary>
         public readonly Lock Gate = new();
         public int Generation;
         public long RetryAt;
@@ -65,24 +53,18 @@ public sealed class CommentThreadView
         public string ReplyDraft = string.Empty;
         public long? EditingId;
         public string EditDraft = string.Empty;
-        /// <summary>Deep-link target - scrolls to this comment once loaded;
-        /// auto-paginates roots/replies while searching. Survives Reset so a
-        /// mid-flight invalidate cannot lose the destination.</summary>
+        /// <summary>Deep-link target - scrolls to this comment once loaded, auto-paginating while searching; survives Reset.</summary>
         public long? PendingFocusCommentId;
         /// <summary>One focus-driven page fetch at a time.</summary>
         public bool FocusBusy;
-        /// <summary>Roots whose reply pages came back empty during a focus
-        /// walk - a stale ReplyCount must not retrigger fetches forever.</summary>
+        /// <summary>Roots whose reply pages came back empty during a focus walk - a stale ReplyCount must not retrigger fetches.</summary>
         public readonly HashSet<long> FocusExhaustedRoots = [];
-        /// <summary>Set by a soft invalidation - the next Draw refetches in
-        /// the background and swaps the content atomically, so a push or an
-        /// own write never collapses the visible thread back to the loader.</summary>
+        /// <summary>Set by soft invalidation - the next Draw refetches in the background and swaps atomically.</summary>
         public bool RefreshPending;
         /// <summary>One background refresh at a time.</summary>
         public bool Refreshing;
 
-        /// <summary>Drops all loaded content so the next Draw refetches.
-        /// Expander state and in-progress drafts survive.</summary>
+        /// <summary>Drops all loaded content so the next Draw refetches; expander state and drafts survive.</summary>
         public void Reset()
         {
             lock (Gate)
@@ -101,10 +83,10 @@ public sealed class CommentThreadView
             }
         }
 
-        /// <summary>Marks the loaded content stale - the next Draw runs a
-        /// background refresh that swaps the new page in atomically instead
-        /// of dropping everything to the loading placeholder first. Threads
-        /// that never loaded fall back to <see cref="Reset"/>.</summary>
+        /// <summary>
+        /// Marks loaded content stale - the next Draw runs a background refresh swapping the new page in atomically;
+        /// never-loaded threads fall back to Reset.
+        /// </summary>
         public void Refresh()
         {
             lock (Gate)
@@ -115,18 +97,13 @@ public sealed class CommentThreadView
         }
     }
 
-    /// <summary>Replies rendered inline before the "Show N more"
-    /// affordance kicks in - matches the server's 3-per-root preview
-    /// slice, so typical threads never need an extra fetch.</summary>
+    /// <summary>Replies rendered inline before the "Show N more" affordance - matches the server's 3-per-root preview slice.</summary>
     private const int PreviewReplyLimit = 3;
 
-    /// <summary>Author avatar edge size - the thread rail and the reply
-    /// indent are derived from it, so the rail passes through the
-    /// avatar column's center like reddit's gutter line.</summary>
+    /// <summary>Author avatar edge size - thread rail and reply indent derive from it so the rail passes through the avatar column's center.</summary>
     private const float AuthorAvatarSize = 28f;
 
-    /// <summary>Guards <see cref="_threads"/> - entries are looked up on the
-    /// UI thread while invalidations can arrive on mediator threads.</summary>
+    /// <summary>Guards _threads - lookups on the UI thread, invalidations on mediator threads.</summary>
 #if SPHENE_DEV_BRIDGE
     private static long _nextDevRegistryInstanceId;
     private readonly long _devRegistryInstanceId = System.Threading.Interlocked.Increment(ref _nextDevRegistryInstanceId);
@@ -136,18 +113,13 @@ public sealed class CommentThreadView
     private readonly Dictionary<string, MarkdownComposer> _composers = new(StringComparer.Ordinal);
 
     private (CommentTargetKind Kind, long Id)? _pendingDiscussion;
-    /// <summary>Frame time the armed destination was first seen drawing -
-    /// stamped on the UI thread inside Draw (the setter also runs from
-    /// mediator-driven navigation, where ImGui.GetTime is not safe).</summary>
+    /// <summary>Frame time the armed destination was first seen drawing - stamped inside Draw (the setter runs off mediator threads too).</summary>
     private double _pendingDiscussionArmedAt = -1;
 
-    /// <summary>The host arms this destination on navigation. It is consumed
-    /// only once the matching thread has loaded and a short grace period has
-    /// passed, and the scroll is re-applied every frame meanwhile - a post
-    /// whose media is still loading must still land on its comments, not
-    /// above them. A manual wheel scroll cancels the auto-scroll early.
-    /// Also works before the roots load, including a discussion that has no
-    /// first comment.</summary>
+    /// <summary>
+    /// Armed by the host on navigation; consumed once the thread loads plus a grace,
+    /// re-applied meanwhile so loading media cannot shift it. Wheel scroll cancels.
+    /// </summary>
     public (CommentTargetKind Kind, long Id)? PendingDiscussion
     {
         get => _pendingDiscussion;
@@ -161,10 +133,7 @@ public sealed class CommentThreadView
     private static void ScrollToDiscussion()
         => ImGui.SetScrollFromPosY(ImGui.GetCursorScreenPos().Y - ImGui.GetWindowPos().Y, 0.12f);
 
-    /// <summary>Marks the cached thread for one target stale - the next Draw
-    /// refreshes it in the background and swaps content atomically, keeping
-    /// the last page visible instead of flashing a loader. Threads that never
-    /// loaded reset plainly.</summary>
+    /// <summary>Marks one target's cached thread stale - background refresh keeping the last page visible; never-loaded threads reset plainly.</summary>
     public void Invalidate(CommentTargetKind kind, long targetId)
     {
         lock (_threadsGate)
@@ -177,9 +146,7 @@ public sealed class CommentThreadView
         }
     }
 
-    /// <summary>Marks every cached thread stale - for pushes without a
-    /// precise target (reaction changes) and whole-profile refreshes. Loaded
-    /// threads refresh silently; empty ones reset to the loader.</summary>
+    /// <summary>Marks every cached thread stale - for pushes without a precise target and whole-profile refreshes.</summary>
     public void InvalidateAll()
     {
         lock (_threadsGate)
@@ -192,9 +159,7 @@ public sealed class CommentThreadView
     }
 
 #if SPHENE_UI_WORKBENCH
-    /// <summary>Seeds an already-loaded production cache snapshot in the
-    /// workbench. No network operation is emulated; this is the mirrored end
-    /// state of a thread the owner opened in production.</summary>
+    /// <summary>Seeds an already-loaded production cache snapshot in the workbench - no network emulated.</summary>
     internal void DevClearThreads()
     {
         lock (_threadsGate)
@@ -232,9 +197,7 @@ public sealed class CommentThreadView
     }
 #endif
 
-    /// <summary>Arms a comment deep-link - the next Draw walks the thread to
-    /// the comment (auto-expanding its root for replies) and scrolls to it.
-    /// Comments still on unloaded pages are fetched first.</summary>
+    /// <summary>Arms a comment deep-link - the next Draw walks the thread to the comment and scrolls to it, fetching pages first.</summary>
     public void FocusComment(CommentTargetKind kind, long targetId, long commentId)
     {
         var key = $"{(int)kind}:{targetId}";
@@ -252,11 +215,10 @@ public sealed class CommentThreadView
         }
     }
 
-    /// <summary>Invalidates the thread matching a pushed community change;
-    /// pushes without a mappable section/target (page-wide refreshes) drop
-    /// every thread for safety. Reaction-only pushes never drop content -
-    /// they move counts, so only the reaction summaries of the affected
-    /// thread invalidate and the lazy loader refetches them live.</summary>
+    /// <summary>
+    /// Invalidates the thread matching a pushed change; unmappable pushes drop every thread,
+    /// reaction-only pushes only invalidate reaction summaries.
+    /// </summary>
     public void InvalidateForChange(CommunityChangedDto change)
     {
         if (change.ReactionsOnly) return;
@@ -276,9 +238,7 @@ public sealed class CommentThreadView
         }
     }
 
-    /// <summary>Draws the thread for one target. <paramref name="commentCount"/>
-    /// is the host row's denormalized count (badge); <paramref name="locked"/>
-    /// the host's thread-lock flag.</summary>
+    /// <summary>Draws the thread for one target - commentCount is the denormalized badge count, locked the thread-lock flag.</summary>
     public void Draw(CommentTargetKind kind, long targetId, string? ownerUid,
         string? groupGid, CommentOps ops, bool locked, int commentCount,
         int? viewCount = null)
@@ -302,8 +262,7 @@ public sealed class CommentThreadView
                 _ = Task.Run(async () =>
                 {
                     var page = await ops.LoadRoots(null).ConfigureAwait(false);
-                    // Apply inside the gate - Draw iterates these same
-                    // collections on the UI thread every frame.
+                    // Apply inside the gate - Draw iterates the same collections every frame.
                     lock (captured.Gate)
                     {
                         if (captured.Generation != generation) return;
@@ -332,12 +291,9 @@ public sealed class CommentThreadView
                 st.PendingFocusCommentId = null;
                 if (_pendingDiscussionArmedAt < 0) _pendingDiscussionArmedAt = ImGui.GetTime();
                 var armedFor = ImGui.GetTime() - _pendingDiscussionArmedAt;
-                // Re-apply every frame while armed: content above the thread
-                // (post cover, markdown images) can still be loading and would
-                // shift a one-shot scroll off the discussion. Consume only once
-                // the thread itself has loaded (plus a short grace window for
-                // late media), on a manual wheel scroll, or after a timeout so
-                // a failed load can never pin the scroll forever.
+                // Re-apply every frame while armed -
+                // still-loading content above would shift a one-shot scroll off the discussion. Consume on load+grace, wheel scroll or
+                // timeout.
                 ScrollToDiscussion();
                 if (MathF.Abs(ImGui.GetIO().MouseWheel) > 0.001f
                     || armedFor > 8f
@@ -357,9 +313,7 @@ public sealed class CommentThreadView
         }
     }
 
-    /// <summary>The actual thread render - the caller holds
-    /// <paramref name="st"/>'s <see cref="ThreadState.Gate"/>, so every
-    /// collection this iterates is frozen against off-thread applies.</summary>
+    /// <summary>The actual thread render - the caller holds st's Gate so every collection iterated is frozen.</summary>
     private void DrawThread(CommentTargetKind kind, long targetId, string? ownerUid,
         string? groupGid, CommentOps ops, bool locked, int commentCount,
         int? viewCount, string key, ThreadState st)
@@ -369,8 +323,6 @@ public sealed class CommentThreadView
             ops, commentCount, viewCount, ScrollToDiscussion);
         if (!statsShown)
         {
-            // read-only surfaces get no stats capsule - the muted line is
-            // their only count display; with stats the pill carries it
             SpheneUI.Text.Muted(locked
                 ? $"{commentCount} comments · locked"
                 : $"{commentCount} comment{(commentCount == 1 ? string.Empty : "s")}");
@@ -379,8 +331,6 @@ public sealed class CommentThreadView
         {
             SpheneUI.Text.Muted("locked");
         }
-        // the comment opener docks at the right edge of the target's
-        // reaction row - one line, engagement left / composer entry right
         if (!locked && ops.Save != null && !st.ComposerOpen)
         {
             ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
@@ -405,8 +355,7 @@ public sealed class CommentThreadView
             var draft = st.Draft;
             composer.Draw("##new", ref draft, 4000, 70f * SpheneUI.Scale);
             st.Draft = draft;
-            // action row below the input: the emoji trigger sits with the
-            // submit/cancel buttons, not at the input's right edge
+            // The emoji trigger sits with the submit/cancel buttons, not at the input's edge.
             composer.DrawEmojiTrigger();
             ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
             using (ImRaii.Disabled(string.IsNullOrWhiteSpace(st.Draft)))
@@ -414,8 +363,7 @@ public sealed class CommentThreadView
                 if (SpheneUI.Icons.TextButton(FontAwesomeIcon.PaperPlane, "Comment"))
                 {
                     Submit(kind, targetId, ownerUid, groupGid, ops, st, null);
-                    // optimistic close - the draft survives a failed
-                    // save, so reopening restores the text
+                    // Optimistic close - the draft survives a failed save.
                     st.ComposerOpen = false;
                 }
             }
@@ -446,10 +394,7 @@ public sealed class CommentThreadView
             var shown = expanded ? replies.Count : Math.Min(replies.Count, PreviewReplyLimit);
             if (shown > 0 || root.ReplyCount > 0)
             {
-                // the thread rail runs avatar-to-avatar: from the root
-                // avatar's bottom edge down the gutter to the last
-                // reply's avatar center, with a short elbow into each
-                // reply avatar - the reddit thread line
+                // The thread rail runs avatar-to-avatar with a quarter-circle elbow into each reply avatar - the reddit thread line.
                 var railX = rootTop.X + AuthorAvatarSize * 0.5f;
                 var railTop = rootTop.Y + AuthorAvatarSize;
                 using var indent = ImRaii.PushIndent(AuthorAvatarSize);
@@ -481,21 +426,13 @@ public sealed class CommentThreadView
                     var railCol = SpheneUI.ColorUtils.ToU32(
                         SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.Border, 0.7f));
                     var railW = MathF.Max(1.5f, 1.25f * SpheneUI.Scale);
-                    // each elbow is a quarter-circle turning the
-                    // vertical rail right into the reply's avatar edge -
-                    // arc π/2→π sweeps the bottom-left quadrant, rounded
-                    // never a hard corner
+                    // Each elbow sweeps the bottom-left quadrant (arc pi/2 to pi) - rounded, never a hard corner.
                     var elbowR = 6f * SpheneUI.Scale;
-                    // the vertical rail ends on the last reply's elbow -
-                    // nothing below it exists to connect to
                     var railBot = stubMids[^1] - elbowR;
                     dl.AddLine(new Vector2(railX, railTop),
                         new Vector2(railX, railBot), railCol, railW);
                     foreach (var mid in stubMids)
                     {
-                        // +1px on the elbow's x so the arc's left vertex
-                        // lands on the rail's right edge, not its center -
-                        // owner-visible 1px-left seam otherwise
                         dl.PathArcTo(new Vector2(railX + elbowR + 1f, mid - elbowR),
                             elbowR, MathF.PI * 0.5f, MathF.PI, 8);
                         dl.PathStroke(railCol, ImDrawFlags.None, railW);
@@ -503,8 +440,6 @@ public sealed class CommentThreadView
                             new Vector2(railX + AuthorAvatarSize * 0.5f, mid),
                             railCol, railW);
                     }
-                    // clicking the rail collapses the thread back to the
-                    // preview slice - the same affordance reddit carries
                     var resume = ImGui.GetCursorScreenPos();
                     ImGui.SetCursorScreenPos(new Vector2(
                         railX - 5f * SpheneUI.Scale, railTop));
@@ -534,8 +469,7 @@ public sealed class CommentThreadView
         bool locked)
     {
         ImGui.PushID($"c{c.Id}");
-        // deep-link landing - one-shot scroll so the comment sits a third
-        // down the window, then the pending target clears
+        // Deep-link landing - one-shot scroll a third down the window.
         if (st.PendingFocusCommentId == c.Id)
         {
             ImGui.SetScrollHereY(0.35f);
@@ -546,9 +480,6 @@ public sealed class CommentThreadView
             ?? AuthorName(c.Author) ?? "Unknown user";
         var state = c.State;
 
-        // only the message text keeps a background card - the header and
-        // the footer ride bare on the host surface, the reddit way -
-        // deleted/hidden placeholders keep the same inset-card shape
         if (state is CommentState.ModeratorRemoved or CommentState.AuthorDeleted
             || (state == CommentState.ModeratorHidden && c.Body == null))
         {
@@ -567,10 +498,8 @@ public sealed class CommentThreadView
             return;
         }
 
-        // header line: avatar + vertically centered name/stamp - bare
-        // on the host surface; SameLine lands back on the avatar's top
-        // edge, so each following item re-applies the offset via nameTop.
-        // Avatar and name are the profile deep-link - no button chrome.
+        // Header line: avatar + centered name/stamp bare on the surface. Following items re-apply the offset via nameTop.
+        // Avatar and name are the profile deep-link.
         var authorClick = authorUid != null ? ops.OnAuthorClick : null;
         if (DrawAuthorAvatar(authorUid, ops, AuthorAvatarSize))
         {
@@ -589,10 +518,6 @@ public sealed class CommentThreadView
         }
         if (authorClick != null)
         {
-            // Author names wear the author's own profile accent - the feed
-            // idiom: full color at rest, underline + hand on hover, click
-            // opens the profile. Viewers without a resolved profile fall
-            // back to the theme accent, matching the shell rows' fallback.
             var authorAccent = authorUid != null && ops.Profile != null
                 ? ops.Profile(authorUid)?.ProfileTheme.Value.AccentColor(SpheneUI.Colors.Accent)
                     ?? SpheneUI.Colors.Accent
@@ -606,8 +531,7 @@ public sealed class CommentThreadView
         }
         var nameTop = ImGui.GetItemRectMin().Y;
         ImGui.SameLine();
-        // GetItemRectMin is screen-space - SetCursorPosY takes
-        // window-local coords and would drop the stamp off-view
+        // GetItemRectMin is screen-space - SetCursorPosY is window-local.
         ImGui.SetCursorScreenPos(new Vector2(
             ImGui.GetCursorScreenPos().X, nameTop));
         var stamp = c.EditedAt != null
@@ -623,13 +547,9 @@ public sealed class CommentThreadView
         }
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
 
-        // body, footer and the reply composer sit under the name column
-        // (avatar + gap) - the rail runs free through the avatar gutter
         using (ImRaii.PushIndent(AuthorAvatarSize + SpheneUI.Spacing.X4.Scaled))
         {
-            // replies to replies name their anchor - the thread renders flat
-            // under the root, so the answered comment's author carries the
-            // context the rail cannot
+            // Replies to replies name their anchor - the thread renders flat under the root.
             if (c.RootId is { } listRoot && c.ParentId is { } anchor
                 && anchor != listRoot)
             {
@@ -645,8 +565,7 @@ public sealed class CommentThreadView
             }
             if (st.EditingId == c.Id && ops.Save != null)
             {
-                // own id scope: the composer's Save/Cancel/emoji widgets must
-                // not collide with same-labelled widgets of the footer
+                // Own id scope - the composer widgets must not collide with same-labelled footer widgets.
                 ImGui.PushID("editbox");
                 var editComposer = ComposerFor($"edit{c.Id}", ops);
                 var draft = st.EditDraft;
@@ -659,8 +578,6 @@ public sealed class CommentThreadView
                     var dto = new CommentUpsertDto(kind, targetId, ownerUid, groupGid,
                         st.EditDraft, null, c.Id);
                     var captured = st;
-                    // the server returns the updated comment - patch it in
-                    // place instead of refetching the whole thread
                     _ = Task.Run(async () =>
                     {
                         var saved = await ops.Save(dto).ConfigureAwait(false);
@@ -682,8 +599,6 @@ public sealed class CommentThreadView
             }
             else
             {
-                // the only card left: the message text in a darker inset
-                // well - own comments carry the accent seam on it
                 SpheneUI.Layout.InnerCard(() =>
                     SpheneUI.Emoji.Plain(c.Body ?? string.Empty),
                     $"cbody{c.Id}",
@@ -699,28 +614,19 @@ public sealed class CommentThreadView
 
             if (st.ReplyTo == c.Id && ops.Save != null)
             {
-                // own id scope: the submit "Reply" button shares its label
-                // with the footer's reply opener under the comment's PushID -
-                // a duplicate ImGui id misdelivers the click (the opener
-                // toggles the composer shut and wipes the draft instead of
-                // sending), so the composer block gets its own scope
                 ImGui.PushID("replybox");
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
                 var replyComposer = ComposerFor($"r{c.Id}", ops);
                 var draft = st.ReplyDraft;
                 replyComposer.Draw("##rp", ref draft, 4000, 50f * SpheneUI.Scale);
                 st.ReplyDraft = draft;
-                // action row below the input: the emoji trigger sits with
-                // Reply/Cancel, so the submit button always lands on the
-                // row's own line instead of overhanging the input edge
+                // The emoji trigger sits with Reply/Cancel so the submit lands on the row's own line.
                 replyComposer.DrawEmojiTrigger();
                 ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
                 using (ImRaii.Disabled(string.IsNullOrWhiteSpace(st.ReplyDraft)))
                 {
                     if (SpheneUI.Icons.TextButton(FontAwesomeIcon.PaperPlane, "Reply"))
                     {
-                        // anchor on the comment actually answered - the
-                        // server derives the depth-0 root for paging itself
                         Submit(kind, targetId, ownerUid, groupGid, ops, st,
                             c.Id);
                     }
@@ -736,9 +642,7 @@ public sealed class CommentThreadView
         ImGui.PopID();
     }
 
-    /// <summary>The footer row's right-docked action cluster - own
-    /// edit/delete, staff moderation and the report flag, drawn just
-    /// left of the reply button.</summary>
+    /// <summary>The footer row's right-docked action cluster - own edit/delete, staff moderation and the report flag.</summary>
     private static List<(FontAwesomeIcon Icon, string Tip, Action Act)> BuildCommentActions(
         CommunityCommentDto c, CommentTargetKind kind, long targetId,
         string? ownerUid, string? groupGid, CommentOps ops, ThreadState st)
@@ -761,7 +665,6 @@ public sealed class CommentThreadView
                     {
                         if (await ops.Delete(captured).ConfigureAwait(false))
                         {
-                            // server keeps a tombstone - mirror it locally
                             lock (capturedSt.Gate)
                             {
                                 PatchComment(capturedSt, c with
@@ -800,8 +703,6 @@ public sealed class CommentThreadView
                 }));
             if (c.State == CommentState.Visible)
             {
-                // Owner-scope hides may be restored by the owner; other
-                // scopes require staff - the server enforces either way.
                 Mod(0, "Hide comment", FontAwesomeIcon.EyeSlash);
                 Mod(2, "Remove comment", FontAwesomeIcon.TimesCircle);
             }
@@ -824,16 +725,12 @@ public sealed class CommentThreadView
         return right;
     }
 
-    /// <summary>The comment's bottom row - reaction chips (or the
-    /// passive strip on own comments) flow left; the management icons
-    /// and the reply affordance dock at the row's right edge.</summary>
+    /// <summary>The comment's bottom row - reaction chips flow left, management icons and reply affordance dock right.</summary>
     private static void DrawCommentFooter(CommunityCommentDto c,
         CommentTargetKind kind, long targetId, string? ownerUid,
         string? groupGid, CommentOps ops, ThreadState st, bool locked)
     {
-        // own comments cannot be reacted to - they only display what
-        // others cast, and only once a reaction exists; replies carry
-        // Reply too - a reply-to-reply still attaches to the root
+        // Own comments cannot be reacted to - they only display what others cast. Replies carry Reply too.
         var showReactions = !locked && ops.SetReaction != null && !c.IsMine;
         var showReply = !locked && ops.Save != null;
         var actions = BuildCommentActions(c, kind, targetId, ownerUid,
@@ -851,7 +748,6 @@ public sealed class CommentThreadView
         var rightW = replyW;
         if (actions.Count > 0)
         {
-            // the icon cluster sits just left of the Reply button
             if (showReply) rightW += SpheneUI.Spacing.X8.Scaled;
             foreach (var a in actions)
             {
@@ -874,8 +770,7 @@ public sealed class CommentThreadView
                     }
                     SpheneUI.AttachTooltip(actions[i].Tip);
                 }
-                // nothing docks without the reply affordance - drawing
-                // the button anyway would overhang the bound and clip
+                // Nothing docks without the reply affordance - the button would overhang the bound and clip.
                 if (!showReply) return;
                 if (actions.Count > 0)
                 {
@@ -955,9 +850,6 @@ public sealed class CommentThreadView
                 {
                     st.ReplyDraft = string.Empty;
                     st.ReplyTo = null;
-                    // replies page under their depth-0 RootId - the saved
-                    // DTO carries it; ParentId can point at a nested reply
-                    // whose key owns no list.
                     var listKey = saved.RootId ?? parentId.Value;
                     if (!st.Replies.TryGetValue(listKey, out var replies))
                     {
@@ -973,11 +865,10 @@ public sealed class CommentThreadView
         });
     }
 
-    /// <summary>Walks a pending focus target to its comment: already-loaded
-    /// replies just expand their root; unloaded ones pull one page at a time
-    /// (roots first, then the root with unfetched replies). When nothing is
-    /// left to load the comment is gone - the focus clears instead of
-    /// spinning forever.</summary>
+    /// <summary>
+    /// Walks a pending focus target to its comment - expands loaded roots, pages unloaded ones;
+    /// clears the focus when the comment is gone.
+    /// </summary>
     private static void ResolveFocus(CommentOps ops, ThreadState st)
     {
         if (st.PendingFocusCommentId is not { } focusId || !st.Loaded || st.FocusBusy)
@@ -1006,8 +897,7 @@ public sealed class CommentThreadView
         st.PendingFocusCommentId = null;
     }
 
-    /// <summary>True when the comment sits in loaded state - a root clears
-    /// <paramref name="parentId"/>, a reply sets it to its root id.</summary>
+    /// <summary>True when the comment sits in loaded state - a root clears parentId, a reply sets it to its root id.</summary>
     private static bool TryLocateComment(ThreadState st, long id, out long? parentId)
     {
         parentId = null;
@@ -1040,10 +930,10 @@ public sealed class CommentThreadView
         return null;
     }
 
-    /// <summary>Fetches the next slice for the pending focus - a roots page,
-    /// or the next replies page of the first root that still has unfetched
-    /// replies. <see cref="ThreadState.FocusBusy"/> gates one fetch at a
-    /// time.</summary>
+    /// <summary>
+    /// Fetches the next slice for the pending focus - a roots page,
+    /// or the next replies page of the first root with unfetched replies; FocusBusy gates one at a time.
+    /// </summary>
     private static void AdvanceFocusLoad(CommentOps ops, ThreadState st, long? rootId)
     {
         st.FocusBusy = true;
@@ -1113,9 +1003,7 @@ public sealed class CommentThreadView
         });
     }
 
-    /// <summary>Adjusts a root comment's denormalized reply counter after a
-    /// local reply insert/remove so the "N replies" affordance stays truthful
-    /// without a refetch.</summary>
+    /// <summary>Adjusts a root's reply counter after a local insert/remove so the affordance stays truthful without a refetch.</summary>
     private static void BumpRootReplyCount(ThreadState st, long rootId, int delta)
     {
         for (var i = 0; i < st.Roots.Count; i++)
@@ -1131,9 +1019,7 @@ public sealed class CommentThreadView
         }
     }
 
-    /// <summary>Replaces a comment inside the loaded thread state in place -
-    /// the write ops return the authoritative DTO, so a save/edit/moderation
-    /// never needs a full thread refetch.</summary>
+    /// <summary>Replaces a comment inside the loaded state in place - write ops return the authoritative DTO.</summary>
     private static void PatchComment(ThreadState st, CommunityCommentDto updated)
     {
         for (var i = 0; i < st.Roots.Count; i++)
@@ -1157,16 +1043,15 @@ public sealed class CommentThreadView
         }
     }
 
-    /// <summary>Background revalidation after a soft invalidation: refetches
-    /// the first roots page plus one fresh replies page per thread that had
-    /// a loaded list, then swaps everything under the gate. The visible
-    /// content stays on screen until the swap - no loader flash on own
-    /// writes or profile pushes.</summary>
+    /// <summary>
+    /// Background revalidation after a soft invalidation -
+    /// refetches first roots page plus one replies page per loaded thread, then swaps under the gate; no loader flash.
+    /// </summary>
     private static void RefreshThread(CommentOps ops, ThreadState st)
     {
         st.Refreshing = true;
         st.RefreshPending = false;
-        // cancel in-flight pagination/focus applies - their pages predate the swap
+        // Cancel in-flight applies - their pages predate the swap.
         st.Generation++;
         st.FocusBusy = false;
         st.FocusExhaustedRoots.Clear();
@@ -1198,8 +1083,7 @@ public sealed class CommentThreadView
                     }
                     else if (rp == null)
                     {
-                        // a failed refetch keeps the previous list - better
-                        // slightly stale than an emptied expanded thread
+                        // A failed refetch keeps the previous list - better stale than emptied.
                         replies[rootId] = previous;
                     }
                 }
@@ -1272,11 +1156,10 @@ public sealed class CommentThreadView
         return c;
     }
 
-    /// <summary>The feed's author-name idiom as a widget: the name rides the
-    /// author's own profile accent at full strength, hover adds the underline
-    /// and the hand cursor. Returns true on click. The text rides the
-    /// drawlist while a Dummy reserves the layout rect, so the row flow and
-    /// the hit-test footprint match exactly.</summary>
+    /// <summary>
+    /// The author-name idiom as a widget: name rides the author's accent, underline + hand on hover;
+    /// text rides the drawlist while a Dummy reserves the rect.
+    /// </summary>
     private static bool DrawAccentAuthorLink(string name, Vector4 accent)
     {
         var pos = ImGui.GetCursorScreenPos();
@@ -1294,10 +1177,10 @@ public sealed class CommentThreadView
         return ImGui.IsItemClicked();
     }
 
-    /// <summary>Small author avatar via the host's profile hook - texture
-    /// key carries a content fingerprint so avatar changes version
-    /// themselves instead of needing manual eviction. Returns false when
-    /// no avatar was drawn.</summary>
+    /// <summary>
+    /// Small author avatar via the host's profile hook -
+    /// the texture key carries a content fingerprint so avatar changes version themselves.
+    /// </summary>
     private static bool DrawAuthorAvatar(string? uid, CommentOps ops, float size)
     {
         if (uid == null || ops.Profile == null) return false;

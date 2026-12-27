@@ -16,8 +16,8 @@ using System.Text.RegularExpressions;
 namespace Sphene.UI.Panels;
 
 /// <summary>
-/// Mandatory identity setup shown when the connected user has no alias yet.
-/// Non-closable until an alias is set · all other hub calls are blocked server-side.
+/// Mandatory identity setup shown when the connected user has no alias yet. Non-closable until an alias is set ·
+/// all other hub calls are blocked server-side.
 /// </summary>
 public class IdentitySetupUi : WindowMediatorSubscriberBase
 {
@@ -129,8 +129,6 @@ public class IdentitySetupUi : WindowMediatorSubscriberBase
             {
                 _ = CheckAvailabilityAsync();
             }
-            // status line always occupies one text row - the card must not
-            // jump when the check result pops in
             if (formatOk)
             {
                 var current = _aliasInput.Trim();
@@ -201,7 +199,6 @@ public class IdentitySetupUi : WindowMediatorSubscriberBase
                 size * 0.32f, 2f * SpheneUI.Scale);
         }
 
-        // click zone - same affordance as the profile hero avatar edit
         ImGui.SetCursorScreenPos(avatarPos);
         if (ImGui.InvisibleButton("##identity-avatar-edit", new Vector2(size)))
         {

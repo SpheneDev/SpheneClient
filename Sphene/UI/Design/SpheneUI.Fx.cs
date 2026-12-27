@@ -7,26 +7,17 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Reusable micro-animation primitives for interactive rows and cards.
-    /// Animations are eased per widget id and driven by DeltaTime, so they stay
-    /// smooth regardless of framerate and need no per-widget state on the
-    /// caller side. Profile surfaces pick effects through
-    /// <see cref="Profile.RowFx"/> using the owner's theme.
+    /// Reusable micro-animation primitives for interactive rows and cards - eased per widget id, driven by DeltaTime,
+    /// no caller-side state. Profile surfaces pick effects through Profile.RowFx.
     /// </summary>
     public static class Fx
     {
         private static readonly Dictionary<uint, float> HoverStates = new();
 
-        /// <summary>
-        /// Smoothed 0..1 hover progress for the widget with <paramref name="id"/>
-        /// (typically <see cref="ImGui.GetID"/> with the button's label).
-        /// Ramps in while <paramref name="hovered"/>, eases back out otherwise.
-        /// </summary>
+        /// <summary>Smoothed 0..1 hover progress for the widget with id - ramps in while hovered, eases back out otherwise.</summary>
         private static readonly Dictionary<uint, float> TweenStates = new();
 
-        /// <summary>Rotating arc spinner - inline loading indicator for spots
-        /// that cannot take a full skeleton (avatar slots, install buttons,
-        /// busy thumbnails).</summary>
+        /// <summary>Rotating arc spinner - inline loading indicator for spots that cannot take a full skeleton.</summary>
         public static void RotatingSpinner(Vector2 center, float radius, float thickness,
             Vector4? color = null)
         {
@@ -45,17 +36,13 @@ public static partial class SpheneUI
             drawList.PathStroke(u32, ImDrawFlags.None, thickness);
         }
 
-        /// <summary>String-keyed overload · call sites stay consistent even
-        /// when the ImGui id stack differs between window contexts.</summary>
+        /// <summary>String-keyed overload - call sites stay consistent across differing ImGui id stacks.</summary>
         public static float Tween(string key, float target, float speed = 14f)
             => Tween(unchecked((uint)key.GetHashCode(StringComparison.Ordinal)), target, speed);
 
         /// <summary>
-        /// Eased value that chases <paramref name="target"/> every call -
-        /// panel-width morphs, expanding inboxes, any animated scalar a
-        /// flyout wants to resize toward instead of snapping. Persists per
-        /// <paramref name="id"/> across view switches, so a back-and-forth
-        /// morph animates in both directions.
+        /// Eased value that chases target every call - animated scalars a flyout resizes toward instead of snapping;
+        /// persists per id across view switches.
         /// </summary>
         public static float Tween(uint id, float target, float speed = 14f)
         {
@@ -73,9 +60,7 @@ public static partial class SpheneUI
         public static void TweenSet(string key, float value)
             => TweenSet(unchecked((uint)key.GetHashCode(StringComparison.Ordinal)), value);
 
-        /// <summary>Snaps a tween to <paramref name="value"/> - used when a
-        /// flyout closes so the next open starts from the resting state
-        /// instead of continuing where the last view left it.</summary>
+        /// <summary>Snaps a tween to value - used when a flyout closes so the next open starts from the resting state.</summary>
         public static void TweenSet(uint id, float value) => TweenStates[id] = value;
 
         public static float HoverT(uint id, bool hovered, float speed = 9f)
@@ -84,16 +69,10 @@ public static partial class SpheneUI
             HoverStates.TryGetValue(id, out var t);
             t = Math.Clamp(t + (hovered ? dt : -dt) * speed, 0f, 1f);
             HoverStates[id] = t;
-            // smoothstep · fast in, soft out
             return t * t * (3f - 2f * t);
         }
 
-        /// <summary>
-        /// Standard row/card hover treatment driven by <see cref="HoverT"/>:
-        /// a light fill and accent border that fade in · personal accent
-        /// colors make this read as "their" color when used on
-        /// friend/character rows.
-        /// </summary>
+        /// <summary>Standard row/card hover treatment driven by HoverT: a light fill and accent border that fade in.</summary>
         public static void HoverRow(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             Vector4 accent, float t, float radius,
             ImDrawFlags corners = ImDrawFlags.RoundCornersAll)
@@ -105,12 +84,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Lifted-card hover treatment for clickable surfaces: a soft shadow
-        /// under the card plus a gentle fill brighten and accent edge, all
-        /// driven by an eased <see cref="HoverT"/> value so cards "rise"
-        /// toward the pointer instead of snapping. Draw before the card's
-        /// own fill (shadow) and after it (tint + edge), or once for a
-        /// surface that already painted its base - the layers are additive.
+        /// Lifted-card hover treatment: soft shadow, fill brighten, accent edge, eased via HoverT - draw shadow before the fill,
+        /// tint + edge after.
         /// </summary>
         public static void HoverLift(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float t, float radius, Vector4? accent = null)
@@ -120,7 +95,6 @@ public static partial class SpheneUI
                 return;
             }
             var lift = accent ?? Colors.Accent;
-            // grounded shadow that deepens with hover progress
             drawList.AddRectFilled(min + new Vector2(0f, (1.2f + 1.6f * t) * Scale),
                 max + new Vector2(0f, (2.5f + 3f * t) * Scale),
                 ColorUtils.ToU32(ColorUtils.WithAlpha(Vector4.Zero, 0.10f + 0.10f * t)),
@@ -131,24 +105,11 @@ public static partial class SpheneUI
                 ColorUtils.ToU32(ColorUtils.WithAlpha(lift, 0.08f + 0.30f * t)), radius);
         }
 
-        /// <summary>
-        /// Convenience for cards drawn by the caller: hit-test + eased hover
-        /// in one call. Pass <paramref name="id"/> from a stable widget id;
-        /// returns true while the pointer is inside (for cursor/click work
-        /// the caller still uses its own button/invisible button).
-        /// </summary>
+        /// <summary>Hit-test + eased hover in one call for caller-drawn cards; returns true while the pointer is inside.</summary>
         public static float HoverLiftT(uint id, Vector2 min, Vector2 max, float speed = 9f)
             => HoverT(id, ImGui.IsMouseHoveringRect(min, max), speed);
 
-        /// <summary>
-        /// Traveling light band clipped to <paramref name="min"/>..<paramref name="max"/>.
-        /// <paramref name="phase"/> is the sweep position 0..1; values outside
-        /// draw nothing, so callers can cycle `phase = (time * speed) % 1.5`
-        /// to get a sweep followed by a rest interval. With a <paramref name="radius"/>
-        /// and selective <paramref name="corners"/> the clip is split so the band
-        /// never bleeds into rounded corner zones (clip rects are axis-aligned  · 
-        /// corner squares are excluded instead of curved).
-        /// </summary>
+        /// <summary>Traveling light band clipped to min..max; phase is the sweep position 0..1 (outside draws nothing).</summary>
         public static void Sheen(ImDrawListPtr drawList, Vector2 min, Vector2 max,
             float phase, float bandWidth, Vector4 tint, float radius = 0f,
             ImDrawFlags corners = ImDrawFlags.RoundCornersAll)
@@ -183,7 +144,6 @@ public static partial class SpheneUI
             var insetR = corners.HasFlag(ImDrawFlags.RoundCornersTopRight)
                 || corners.HasFlag(ImDrawFlags.RoundCornersBottomRight) ? r : 0f;
 
-            // center strip covers the full height between the corner zones
             drawList.PushClipRect(new Vector2(min.X + insetL, min.Y),
                 new Vector2(max.X - insetR, max.Y), true);
             DrawBand();
@@ -217,15 +177,12 @@ public static partial class SpheneUI
             RiseStarts.Clear();
         }
 
-        // ---- Entrance, elevation & skeleton primitives -------------------
 
         private static readonly Dictionary<uint, double> RiseStarts = new();
 
         /// <summary>
-        /// Staggered entrance progress 0..1 for an item inside a container  · 
-        /// the first call starts a shared timer on <paramref name="groupId"/>,
-        /// each <paramref name="index"/> delays its own ease so grid items
-        /// rise in sequence instead of popping in together.
+        /// Staggered entrance progress 0..1 for an item inside a container - the first call starts a shared timer on groupId,
+        /// each index delays its own ease so grid items rise in sequence.
         /// </summary>
         public static float RiseT(uint groupId, int index, float duration = 0.20f)
         {
@@ -240,9 +197,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Two-pass soft drop shadow · a tight darker lift plus a wider faint
-        /// spread · giving flat surfaces a light elevation step. Draw before
-        /// the surface's own fill.
+        /// Two-pass soft drop shadow - a tight darker lift plus a wider faint spread giving flat surfaces a light elevation step;
+        /// draw before the surface's fill.
         /// </summary>
         public static void SoftShadow(ImDrawListPtr drawList, Vector2 min,
             Vector2 max, float radius, float strength = 1f)
@@ -259,11 +215,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Soft ambient glow around a rect · two expanding accent washes that
-        /// read as light spilling from the element's edge. Cheap (two draw
-        /// calls, no blur pass) · reserve for the few moments a page wants to
-        /// spotlight (primary actions, active nav pills, hero edges) rather
-        /// than wrapping every control.
+        /// Soft ambient glow around a rect -
+        /// two expanding accent washes reading as light spilling from the edge. Cheap (two draw calls);
+        /// reserve for spotlight moments (primary actions, active pills, hero edges).
         /// </summary>
         public static void AmbientGlow(ImDrawListPtr drawList, Vector2 min,
             Vector2 max, float radius, Vector4 color, float strength = 1f)
@@ -282,9 +236,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Skeleton placeholder · a tonal bar with a slow breathing pulse and
-        /// a periodic sheen sweep, used instead of spinners while content
-        /// streams in.
+        /// Skeleton placeholder - a tonal bar with a slow breathing pulse and periodic sheen sweep,
+        /// used instead of spinners while content streams in.
         /// </summary>
         public static void Skeleton(ImDrawListPtr drawList, Vector2 min,
             Vector2 max, float radius)
@@ -294,15 +247,12 @@ public static partial class SpheneUI
             drawList.AddRectFilled(min, max,
                 ColorUtils.ToU32(ColorUtils.WithAlpha(Vector4.One, 0.05f + 0.035f * pulse)),
                 radius);
-            // ~40% of the cycle carries a light sweep, the rest breathes.
             var phase = (t * 0.55f) % 2.5f;
             Sheen(drawList, min, max, phase, 70f * Scale,
                 ColorUtils.WithAlpha(Vector4.One, 0.06f), radius);
         }
 
-        /// <summary>One skeleton bar as a layout item · reserves a
-        /// text-height row (or <paramref name="height"/>) and draws the
-        /// placeholder into it.</summary>
+        /// <summary>One skeleton bar as a layout item - reserves a text-height row (or height) and draws the placeholder into it.</summary>
         public static void SkeletonLine(float widthFrac = 1f, float height = -1f)
         {
             var h = height > 0f ? height : ImGui.GetTextLineHeight() + 8f * Scale;
@@ -313,7 +263,6 @@ public static partial class SpheneUI
                 Metrics.ButtonRadius);
         }
 
-        // ---- Star-chart backdrop & rail motes -----------------------------
 
         private static readonly Vector4 StarColor = new(0.82f, 0.88f, 1f, 1f);
 
@@ -331,12 +280,8 @@ public static partial class SpheneUI
         private static Mote[]? _railMotes;
 
         /// <summary>
-        /// Static "star chart" window backdrop: a sparse field of twinkling
-        /// stars · a few tinted with the theme accent · plus faint chart
-        /// lines between close neighbours and a handful of brighter stars
-        /// carrying a small cross glint. Geometry is generated once from a
-        /// fixed seed in normalized space and scaled to the window rect.
-        /// Draw after the window surface, before any content.
+        /// Static "star chart" backdrop: twinkling star field + faint chart lines + cross glints,
+        /// generated once from a fixed seed, scaled to the window. Draw after the surface, before content.
         /// </summary>
         public static void Constellation(ImDrawListPtr drawList, Vector2 min, Vector2 max)
         {
@@ -375,10 +320,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Slow aether motes drifting upward inside a nav rail band: a dozen
-        /// tiny dots on individual cycles that fade in at the bottom edge and
-        /// out at the top, with a gentle horizontal sway. Drawn by
-        /// <see cref="Layout.BeginNavRail"/> so every sidebar shares it.
+        /// Slow aether motes drifting upward inside a nav rail band -
+        /// a dozen dots on individual cycles fading in at the bottom and out at the top; drawn by Layout.BeginNavRail.
         /// </summary>
         public static void RailMotes(ImDrawListPtr drawList, Vector2 min, Vector2 max)
         {
@@ -412,10 +355,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Builds the star field once: a uniform sparse layer plus extra
-        /// weight toward the edges (the window center is content-dense
-        /// anyway), a few bright chart stars, and short links between close
-        /// neighbours · capped so the sky never turns into a mesh.
+        /// Builds the star field once: a uniform sparse layer plus extra weight toward the edges, a few bright chart stars,
+        /// and short links between close neighbours - capped so the sky never turns into a mesh.
         /// </summary>
         private static (Star[] Stars, StarLink[] Links) BuildConstellation()
         {

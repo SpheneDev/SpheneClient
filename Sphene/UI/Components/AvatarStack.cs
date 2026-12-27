@@ -7,17 +7,14 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Overlapping avatar row (Discord-style member preview): up to
-/// <paramref name="maxShown"/> circle avatars fanned left to right with a
-/// "+N" overflow chip. Avatars are drawn on the window draw list so the
-/// helper works inside cards, hero stats and feed rows alike.
+/// Overlapping avatar row: up to maxShown circle avatars plus a "+N" overflow chip -
+/// drawlist-based so it works inside cards and feed rows.
 /// </summary>
 internal static class AvatarStack
 {
     /// <summary>
-    /// Draws the stack at the cursor position and reserves its footprint.
-    /// <paramref name="avatars"/> may contain nulls  ·  they render as tonal
-    /// placeholder circles while textures resolve.
+    /// Draws the stack at the cursor position and reserves its footprint - <paramref name="avatars"/> may contain nulls,
+    /// rendered as tonal placeholder circles while textures resolve.
     /// </summary>
     public static void Draw(string id, IReadOnlyList<IDalamudTextureWrap?> avatars,
         float size, int maxShown = 5, Vector4? accent = null)
@@ -39,7 +36,6 @@ internal static class AvatarStack
         {
             var c = new Vector2(min.X + size * 0.5f + stride * i, min.Y + size * 0.5f);
             var r = size * 0.5f;
-            // surface-colored cut-out ring separates overlapping circles
             dl.AddCircleFilled(c, r + 1.5f * scale,
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.Surface));
             var wrap = avatars[i];

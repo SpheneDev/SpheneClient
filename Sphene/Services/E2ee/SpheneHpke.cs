@@ -3,12 +3,8 @@ using System.Security.Cryptography;
 namespace Sphene.Services.E2ee;
 
 /// <summary>
-/// RFC 9180 HPKE, single-shot Auth mode:
-/// DHKEM(P-256, HKDF-SHA256) + HKDF-SHA256 + AES-256-GCM.
-/// Implemented on <see cref="System.Security.Cryptography"/> primitives only -
-/// no third-party/native crypto. Auth mode binds the sender's static DH key,
-/// giving sender authentication without a signature scheme. Verified against
-/// the official RFC 9180 test vectors (see Sphene.Tests HpkeVectorTests).
+/// RFC 9180 HPKE, single-shot Auth mode: DHKEM(P-256) + HKDF-SHA256 + AES-256-GCM on System.Security.Cryptography only.
+/// Verified against the official test vectors.
 /// </summary>
 internal static class SpheneHpke
 {
@@ -22,8 +18,7 @@ internal static class SpheneHpke
     private static readonly byte[] HpkeSuiteId = [.. "HPKE"u8, 0x00, 0x10, 0x00, 0x01, 0x00, 0x02];
     private static readonly byte[] VersionLabel = "HPKE-v1"u8.ToArray();
 
-    /// <summary>Generates a fresh P-256 device keypair. Returns the private
-    /// scalar; the caller persists it - this type is stateless.</summary>
+    /// <summary>Generates a fresh P-256 device keypair - returns the private scalar; the caller persists it, this type is stateless.</summary>
     public static byte[] GeneratePrivateKey(out byte[] publicKey)
     {
         using var ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
@@ -55,12 +50,7 @@ internal static class SpheneHpke
     public static byte[] Fingerprint(byte[] publicKey)
         => SHA256.HashData(publicKey);
 
-    /// <summary>
-    /// HPKE-Auth seal: encrypts <paramref name="plaintext"/> to the recipient's
-    /// public key, authenticated by the sender's static key. Returns the
-    /// DHKEM encapsulated key via <paramref name="enc"/> and the AEAD
-    /// ciphertext||tag as the return value.
-    /// </summary>
+    /// <summary>HPKE-Auth seal: encrypts to the recipient's public key, authenticated by the sender's static key; returns enc + ciphertext.</summary>
     public static byte[] SealAuth(ECDiffieHellman senderKey, byte[] recipientPublicKey,
         byte[] info, byte[] aad, byte[] plaintext, out byte[] enc,
         ECParameters? ephemeralOverride = null)
@@ -85,10 +75,7 @@ internal static class SpheneHpke
         return combined;
     }
 
-    /// <summary>
-    /// HPKE-Auth open. Throws <see cref="CryptographicException"/> when the
-    /// envelope, sender key or associated data does not authenticate.
-    /// </summary>
+    /// <summary>HPKE-Auth open - throws CryptographicException when the envelope, sender key or associated data does not authenticate.</summary>
     public static byte[] OpenAuth(ECDiffieHellman recipientKey, byte[] senderPublicKey,
         byte[] enc, byte[] ciphertextAndTag, byte[] info, byte[] aad)
     {
@@ -112,8 +99,7 @@ internal static class SpheneHpke
         return plaintext;
     }
 
-    /// <summary>DHKEM AuthEncap shared secret: DH(eph,pkR) || DH(sS,pkR) with
-    /// kem_context = enc || pkRm || pkSm.</summary>
+    /// <summary>DHKEM AuthEncap shared secret: DH(eph,pkR) || DH(sS,pkR) with kem_context = enc || pkRm || pkSm.</summary>
     private static byte[] KemAuth(ECDiffieHellman sender, ECDiffieHellman ephemeral,
         ECDiffieHellman recipient, byte[] enc)
     {
@@ -143,8 +129,7 @@ internal static class SpheneHpke
         return shared;
     }
 
-    /// <summary>KeySchedule for mode=auth, empty PSK. Single-shot: the seq=0
-    /// nonce equals base_nonce, so only (key, base_nonce) is returned.</summary>
+    /// <summary>KeySchedule for mode=auth, empty PSK - single-shot: the seq=0 nonce equals base_nonce, so only (key, base_nonce) is returned.</summary>
     private static (byte[] Key, byte[] Nonce) KeySchedule(byte[] sharedSecret, byte[] info)
     {
         var pskIdHash = LabeledExtract(HpkeSuiteId, salt: [], "psk_id_hash", []);
@@ -160,8 +145,7 @@ internal static class SpheneHpke
         return (key, nonce);
     }
 
-    /// <summary>RFC 9180 §4: LabeledExtract(salt, label, ikm) =
-    /// HKDF-Extract(salt, "HPKE-v1" || suite_id || label || ikm).</summary>
+    /// <summary>RFC 9180 section 4: LabeledExtract(salt, label, ikm) = HKDF-Extract(salt, "HPKE-v1" || suite_id || label || ikm).</summary>
     private static byte[] LabeledExtract(byte[] suiteId, byte[] salt, string label, byte[] ikm)
     {
         var labeled = new byte[VersionLabel.Length + suiteId.Length + label.Length + ikm.Length];
@@ -176,8 +160,7 @@ internal static class SpheneHpke
         return HKDF.Extract(HashAlgorithmName.SHA256, labeled, salt);
     }
 
-    /// <summary>LabeledExpand(prk, label, info, L) =
-    /// HKDF-Expand(prk, I2OSP(L,2) || "HPKE-v1" || suite_id || label || info, L).</summary>
+    /// <summary>LabeledExpand(prk, label, info, L) = HKDF-Expand(prk, I2OSP(L,2) || "HPKE-v1" || suite_id || label || info, L).</summary>
     private static byte[] LabeledExpand(byte[] suiteId, byte[] prk, string label,
         byte[] info, int length)
     {

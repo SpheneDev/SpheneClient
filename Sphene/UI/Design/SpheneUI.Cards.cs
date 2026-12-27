@@ -8,10 +8,11 @@ public static partial class SpheneUI
 {
     public static partial class Layout
     {
-        /// <summary>Glyph advance width measured in the icon font itself.
-        /// Measuring in the ambient text font instead yields the fallback-glyph
-        /// width (or zero) because text fonts do not carry FontAwesome glyphs,
-        /// which shifted every centered slot glyph off-center.</summary>
+        /// <summary>
+        /// Glyph advance width measured in the icon font itself -
+        /// measuring in the ambient text font yields the fallback-glyph width (or zero) because text fonts do not carry
+        /// FontAwesome glyphs.
+        /// </summary>
         private static float MeasureIconGlyphAspect(string glyph)
         {
             ImGui.PushFont(UiBuilder.IconFont);
@@ -27,12 +28,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Bare icon glyph centered in an invisible <paramref name="side"/>-sized
-        /// slot - the standard icon treatment: no fill, border or plate, the
-        /// slot only guarantees a shared title column. Draws into
-        /// <paramref name="drawList"/> at <paramref name="min"/>; no cursor
-        /// advancement. For missing-media/avatar fallback slots use
-        /// <see cref="IconPlaceholder"/> instead.
+        /// Bare icon glyph in an invisible side-sized slot - guarantees a shared title column;
+        /// draws into drawList without cursor advancement.
         /// </summary>
         public static void SlotIcon(ImDrawListPtr drawList, Vector2 min, float side,
             FontAwesomeIcon icon, Vector4 color)
@@ -47,11 +44,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Neutral media/avatar fallback placeholder: a tonal
-        /// <see cref="NavRailBandColor"/> rounded rect with a hairline border
-        /// and a faint centered glyph - marks "no image", never a decorative
-        /// tile. Draws into <paramref name="drawList"/> at
-        /// <paramref name="min"/>; no cursor advancement.
+        /// Neutral media/avatar fallback placeholder - tonal rounded rect, hairline, faint glyph;
+        /// draws into drawList without cursor advancement.
         /// </summary>
         public static void IconPlaceholder(ImDrawListPtr drawList, Vector2 min, float side,
             FontAwesomeIcon icon, Vector4 tint, float? radius = null)
@@ -74,15 +68,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Feature tile · a clickable card in the dashboard language: a bare
-        /// icon glyph on the left, title plus an optional muted subtitle
-        /// beside it and a trailing chevron on the right. The glyph idles in
-        /// <see cref="Colors.TextSecondary"/> and eases toward the tile tint
-        /// on hover; the card edge carries the affordance. The whole tile is
-        /// one hit area with an eased hover lift.
-        /// <paramref name="width"/> ≤ 0 stretches to the bounded content
-        /// width; pass an explicit width for side-by-side tiles.
-        /// Returns true when clicked.
+        /// Feature tile - clickable dashboard card: icon left, title + muted subtitle, chevron right; eased hover lift,
+        /// one hit area. width <= 0 stretches to the bound; true on click.
         /// </summary>
         public static bool FeatureTile(string id, FontAwesomeIcon icon, Vector4 tint,
             string title, string? sub = null, float width = -1f, bool showChevron = true)

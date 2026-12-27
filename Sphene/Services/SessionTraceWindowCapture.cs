@@ -1,11 +1,9 @@
 namespace Sphene.Services;
 
-/// <summary>Captures the manual support-report trace window: entries from the
-/// current session's trace log only, bounded to a fixed lookback ending at
-/// capture time. The current session is identified by the newest trace file
-/// creation time because every plugin start writes a new sphene-trace-*.log
-/// file; older files belong to previous sessions and are never read here.
-/// Crash reports intentionally use their own crash-relative window instead.</summary>
+/// <summary>
+/// Captures the manual support-report trace window - current session's trace log only, fixed lookback ending at capture;
+/// the session is identified by the newest sphene-trace-*.log.
+/// </summary>
 public static class SessionTraceWindowCapture
 {
     public static SessionTraceWindowFile? CaptureCurrentSession(

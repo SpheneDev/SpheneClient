@@ -6,9 +6,8 @@ using System.Text;
 namespace Sphene.Helpers.Emoji;
 
 /// <summary>
-/// Pure-codepoint emoji segmentation, grapheme-safe editing and inline
-/// text+emoji line layout. No ImGui, no rendering - everything here is
-/// unit-testable. The atlas/index side lives in SpheneUI.Emoji.
+/// Pure-codepoint emoji segmentation, grapheme-safe editing and inline text+emoji line layout - no ImGui, unit-testable;
+/// the atlas/index side lives in SpheneUI.Emoji.
 /// </summary>
 public static class EmojiCore
 {
@@ -41,11 +40,7 @@ public static class EmojiCore
     public const int RegionalEnd = 0x1F1FF;
     public const int CancelTag = 0xE007F;
 
-    /// <summary>
-    /// Codepoint ranges that carry Emoji=Yes / Emoji_Presentation. Kept
-    /// deliberately tight: real emoji blocks plus the scattered BMP
-    /// singletons (©, ®, ‼, ⁉, ™, ℹ, arrows, ⌚, ⏰, Ⓜ, ▶, 〰, ㊗...).
-    /// </summary>
+    /// <summary>Codepoint ranges carrying Emoji=Yes / Emoji_Presentation - real emoji blocks plus the scattered BMP singletons.</summary>
     private static readonly (uint Lo, uint Hi)[] EmojiRanges =
     {
         (0x00A9, 0x00A9), (0x00AE, 0x00AE), (0x203C, 0x203C), (0x2049, 0x2049),
@@ -87,7 +82,7 @@ public static class EmojiCore
         return false;
     }
 
-    /// <summary>Decodes UTF-16 text into codepoints plus a codepoint→char-index map.</summary>
+    /// <summary>Decodes UTF-16 text into codepoints plus a codepoint-to-char-index map.</summary>
     public static int ToCodePoints(ReadOnlySpan<char> text, Span<int> cps, Span<int> map)
     {
         var n = 0;
@@ -117,18 +112,13 @@ public static class EmojiCore
     /// <summary>UTF-16 length occupied by <paramref name="cp"/>.</summary>
     public static int Utf16Length(int cp) => cp > 0xFFFF ? 2 : 1;
 
-    /// <summary>
-    /// Scans the whole string and merges adjacent codepoints that form a
-    /// single emoji sequence into Emoji runs; everything else is Text.
-    /// </summary>
+    /// <summary>Scans the whole string and merges adjacent codepoints forming one emoji sequence into Emoji runs; everything else is Text.</summary>
     public static List<Run> Segment(string text, IReadOnlySet<int>? atlasBases = null)
         => Segment(text, null, atlasBases);
 
     /// <summary>
-    /// Like <see cref="Segment(string, IReadOnlySet{int})"/>, but codepoints
-    /// present in <paramref name="placeholders"/> also start a single-codepoint
-    /// Emoji run. Used for the private-use chars an <c>EmojiTextCodec</c>
-    /// substitutes into buffer views of native ImGui inputs.
+    /// Like Segment, but codepoints in placeholders also start a single-codepoint Emoji run -
+    /// for the private-use chars EmojiTextCodec substitutes into buffer views.
     /// </summary>
     public static List<Run> Segment(string text,
         IReadOnlyDictionary<int, string>? placeholders, IReadOnlySet<int>? atlasBases = null)
@@ -173,10 +163,8 @@ public static class EmojiCore
     }
 
     /// <summary>
-    /// Length in codepoints of the emoji sequence starting at
-    /// <paramref name="cps"/>[<paramref name="i"/>], or 0 when none starts
-    /// there. Implements: flag pair, keycap, base (+VS16? +tone?)
-    /// (+ZWJ base...)*, tag-suffixed sequences.
+    /// Length in codepoints of the emoji sequence starting at cps[i], or 0 - implements flag pair, keycap,
+    /// base(+VS16?+tone?)(+ZWJ base...)*, tag-suffixed sequences.
     /// </summary>
     public static int MatchSequenceLength(int[] cps, int count, int i, IReadOnlySet<int>? atlasBases = null)
     {
@@ -200,7 +188,6 @@ public static class EmojiCore
         }
         var len = 1;
         var j2 = i + 1;
-        // optional VS + tone on the base
         if (j2 < count && IsVariationSelector(cps[j2]))
         {
             j2++;
@@ -244,11 +231,7 @@ public static class EmojiCore
         return len;
     }
 
-    /// <summary>
-    /// Atlas-key for one emoji sequence: lowercase hex codepoints joined by
-    /// '_', variation selectors stripped (matches Noto's filename scheme and
-    /// the packed index format).
-    /// </summary>
+    /// <summary>Atlas-key for one emoji sequence: lowercase hex codepoints joined by '_', variation selectors stripped.</summary>
     public static string ToAtlasKey(string sequence)
     {
         var sb = new StringBuilder(sequence.Length);
@@ -281,9 +264,8 @@ public static class EmojiCore
     }
 
     /// <summary>
-    /// Demotes a sequence not present in the atlas toward a drawable one:
-    /// first drop skin tones, then reduce to the leading emoji codepoint.
-    /// Yields each candidate key (most-specific first), never the input.
+    /// Demotes a sequence not in the atlas toward a drawable one: drop skin tones, then reduce to the leading codepoint -
+    /// yields each candidate key, most-specific first.
     /// </summary>
     public static IEnumerable<string> DemotionKeys(string sequence)
     {
@@ -335,10 +317,8 @@ public static class EmojiCore
     }
 
     /// <summary>
-    /// Start index of the grapheme cluster that ends at
-    /// <paramref name="pos"/> - i.e. where a caret-safe backspace would cut.
-    /// Walks back over VS, skin tones, tag chars, the combining keycap mark,
-    /// ZWJ chains and regional-indicator pairs.
+    /// Start index of the grapheme cluster ending at pos - where a caret-safe backspace would cut; walks back over VS, tones,
+    /// tag chars, keycap marks, ZWJ chains and regional-indicator pairs.
     /// </summary>
     public static int PrevClusterStart(string text, int pos)
     {
@@ -359,14 +339,12 @@ public static class EmojiCore
             }
         }
         var start = ci;
-        // fold trailing modifiers/selectors/tags into the cluster
         while (start > 0
             && (IsVariationSelector(cps[start]) || IsSkinTone(cps[start])
                 || IsTagChar(cps[start]) || cps[start] == KeycapMark))
         {
             start--;
         }
-        // fold a ZWJ chain (...base ZWJ ext ZWJ ext) to its first base
         while (start > 0)
         {
             var t = start - 1;
@@ -389,7 +367,6 @@ public static class EmojiCore
             }
             start = t;
         }
-        // fold regional-indicator pairs (odd count before -> pair with prev)
         if (IsRegionalIndicator(cps[start]) || (start > 0 && IsRegionalIndicator(cps[start - 1])))
         {
             var ri = 0;
@@ -418,10 +395,7 @@ public static class EmojiCore
         return string.Concat(text.AsSpan(0, pos), insert, text.AsSpan(pos));
     }
 
-    /// <summary>
-    /// Truncates to at most <paramref name="maxUtf16Length"/> UTF-16 units
-    /// without splitting a grapheme cluster or an emoji sequence.
-    /// </summary>
+    /// <summary>Truncates to at most maxUtf16Length UTF-16 units without splitting a grapheme cluster or emoji sequence.</summary>
     public static string TruncateSafe(string text, int maxUtf16Length)
     {
         if (text.Length <= maxUtf16Length)
@@ -440,9 +414,7 @@ public static class EmojiCore
         return cut > 0 ? text[..cut] : string.Empty;
     }
 
-    /// <summary>Render width of one unwrapped mixed text/emoji line. Emoji
-    /// sequences reserve the square slot the draw path uses; text runs use
-    /// <paramref name="measure"/>.</summary>
+    /// <summary>Render width of one unwrapped mixed line - emoji reserve the square slot the draw path uses; text runs use measure.</summary>
     public static float MeasureLine(string text, float emojiWidth,
         Func<string, float> measure, IReadOnlySet<int>? atlasBases = null)
     {
@@ -461,10 +433,8 @@ public static class EmojiCore
     }
 
     /// <summary>
-    /// Ellipsizes one unwrapped mixed text/emoji line to
-    /// <paramref name="maxWidth"/> pixels. The cut never splits a surrogate
-    /// pair or emoji cluster; emoji width is the square slot the draw path
-    /// uses rather than the missing-glyph width ImGui would report.
+    /// Ellipsizes one unwrapped mixed line to maxWidth pixels - never splits a surrogate pair or cluster;
+    /// emoji width is the square slot, not the missing-glyph width.
     /// </summary>
     public static string EllipsizeLine(string text, float maxWidth,
         float emojiWidth, Func<string, float> measure,
@@ -500,11 +470,9 @@ public static class EmojiCore
     }
 
     /// <summary>
-    /// Greedy word-wrap layout for mixed text/emoji content. Atoms are words
-    /// (maximal non-whitespace text runs), single whitespace runs and emoji
-    /// sequences. Emoji take a square slot of <paramref name="emojiSize"/>.
-    /// <paramref name="measure"/> reports the width of a text atom.
-    /// Lines break at whitespace and inside oversized words (ImGui parity).
+    /// Greedy word-wrap layout for mixed text/emoji content - atoms are words,
+    /// whitespace runs and emoji sequences (square slot of emojiSize);
+    /// lines break at whitespace and inside oversized words (ImGui parity).
     /// </summary>
     public static List<Line> Layout(string text, float wrapWidth, float emojiSize,
         Func<string, float> measure, IReadOnlySet<int>? atlasBases = null)
@@ -561,8 +529,7 @@ public static class EmojiCore
                 var atom = sub[start..i];
                 if (ws)
                 {
-                    // whitespace is a break point: it joins the current line
-                    // if anything fits, otherwise it simply wraps away
+                    // Whitespace is a break point - joins the current line if anything fits, otherwise wraps away.
                     var w = atom.Contains('\n') ? 0f : spaceW * atom.Length;
                     if (atom.Contains('\n'))
                     {
@@ -604,7 +571,6 @@ public static class EmojiCore
                 EmitAtom(false, word, width);
                 return;
             }
-            // split an over-long word like ImGui does: char by char
             var start = 0;
             var i = 1;
             while (i <= word.Length)

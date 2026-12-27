@@ -7,17 +7,14 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Universal renderers for external links  ·  the same brand-chip language
-/// everywhere a URL appears (profiles, community pages, directory cards,
-/// settings). Click opens the link, hover previews the URL, the card
-/// variant carries a brand mark resolved through
-/// <see cref="LinkBrandPresets"/>.
+/// Universal renderers for external links - same brand-chip language everywhere a URL appears; click opens,
+/// hover previews; card variant carries a brand mark.
 /// </summary>
 internal static class LinkChips
 {
     /// <summary>
-    /// Full-width link row (banner-style card): brand mark, label/URL text,
-    /// trailing external-link glyph. The canonical look for link lists.
+    /// Full-width link row (banner-style card): brand mark, label/URL text, trailing external-link glyph -
+    /// the canonical look for link lists.
     /// </summary>
     public static void Card(string label, string url, string? icon, Vector4 accent, int index)
     {
@@ -73,9 +70,8 @@ internal static class LinkChips
     }
 
     /// <summary>
-    /// Compact inline chip: brand mark + label inside a small pill, for
-    /// hero action rows, card footers and anywhere a full card is too loud.
-    /// Returns the chip's width so callers can chain SameLine layouts.
+    /// Compact inline chip: brand mark + label inside a small pill for hero action rows and card footers -
+    /// returns the chip's width so callers can chain SameLine layouts.
     /// </summary>
     public static float Chip(string label, string url, string? icon, Vector4 accent, int index)
     {
@@ -120,11 +116,7 @@ internal static class LinkChips
         return w;
     }
 
-    /// <summary>
-    /// Card grid for a link collection (community Links tab, profile link
-    /// lists). Renders nothing when the list is empty  ·  callers gate on
-    /// count and show an <c>EmptyState</c> instead.
-    /// </summary>
+    /// <summary>Card grid for a link collection - renders nothing when empty; callers gate on count and show an EmptyState instead.</summary>
     public static void Grid(IReadOnlyList<(string Label, string Url, string? Icon)> links,
         Vector4 accent, string idPrefix)
     {

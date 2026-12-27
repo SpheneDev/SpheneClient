@@ -14,18 +14,13 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// iOS-style rows for <see cref="Layout.RowGroup"/>: label left,
-    /// control/value right on a shared <see cref="Metrics.RowHeight"/> frame,
-    /// hairline-separated by the ambient <see cref="GroupState"/>. Every
-    /// helper also renders standalone (outside a group) · the separator
-    /// logic is then a no-op.
+    /// iOS-style rows for Layout.RowGroup: label left, control right on Metrics.RowHeight, hairline-separated;
+    /// helpers also render standalone.
     /// </summary>
     public static class Rows
     {
-        /// <summary>Screen X where row content starts (cursor at row start).</summary>
         private static float RowMinX => ImGui.GetCursorScreenPos().X;
 
-        /// <summary>Right edge a row docks its control/value to.</summary>
         private static float RowRightBound(float trailing = 0f)
         {
             var bound = Layout.ContentRightBound;
@@ -59,10 +54,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Switch row: muted label left, animated slide switch right, optional
-        /// status pill between them. The whole row is the hit area.
-        /// </summary>
+        /// <summary>Switch row: muted label left, animated slide switch right, optional status pill between them - the whole row is the hit area.</summary>
         public static bool Toggle(string label, ref bool value, FontAwesomeIcon? icon = null,
             string? statusPill = null, Vector4? statusColor = null)
         {
@@ -125,9 +117,10 @@ public static partial class SpheneUI
         public static bool Switch(string label, ref bool value, FontAwesomeIcon? icon = null)
             => Toggle(label, ref value, icon);
 
-        /// <summary>Segmented row: muted label left, segment bar right.
-        /// <paramref name="probeName"/> emits a workbench probe on the bar's
-        /// real item rect - correct inside groups, cards and flyouts.</summary>
+        /// <summary>
+        /// Segmented row: muted label left, segment bar right. probeName emits a workbench probe on the bar's real item rect -
+        /// correct inside groups, cards and flyouts.
+        /// </summary>
         public static bool Segmented(string label, ref int index, string[] items,
             float? barWidth = null, string? probeName = null)
         {
@@ -235,10 +228,7 @@ public static partial class SpheneUI
             return changed;
         }
 
-        /// <summary>
-        /// Navigation row: full-row hit target, muted value and a chevron on
-        /// the right · the iOS "tap to open" affordance.
-        /// </summary>
+        /// <summary>Navigation row: full-row hit target, muted value and a chevron on the right - the iOS "tap to open" affordance.</summary>
         public static bool Nav(string label, string? value, Action onClick,
             FontAwesomeIcon? icon = null)
         {
@@ -325,10 +315,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Action row: full-row hit target with icon + label (danger variants
-        /// tint the label). No chevron · performs, does not navigate.
-        /// </summary>
+        /// <summary>Action row: full-row hit target with icon + label (danger variants tint the label) - no chevron, performs not navigates.</summary>
         public static bool Action(string label, FontAwesomeIcon icon, Action onClick,
             bool danger = false)
         {
@@ -372,16 +359,13 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>
-        /// Subtext under the row above · muted, wrapped, no separator. Use
-        /// for the one-line help a complex option still deserves.
-        /// </summary>
+        /// <summary>Subtext under the row above - muted, wrapped, no separator; for the one-line help a complex option still deserves.</summary>
         public static void Note(string text)
         {
             SpheneUI.Text.ColoredWrapped(text, ImGuiColors.DalamudGrey3);
         }
 
-        /// <summary>Inline status badge · pill in the accent or given tone.</summary>
+        /// <summary>Inline status badge - pill in the accent or given tone.</summary>
         public static void StatusPill(string text, Vector4? color = null)
             => Layout.Badge(text, color ?? Colors.Accent);
     }

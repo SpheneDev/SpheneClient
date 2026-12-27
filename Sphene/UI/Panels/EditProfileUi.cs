@@ -17,10 +17,8 @@ using Sphene.UI.Workbench.Scenes;
 namespace Sphene.UI.Panels;
 
 /// <summary>
-/// Profile options embedded in the hub's "My Profile" edit mode · identity
-/// (handle/display name), avatar, banner, status, description and tags are
-/// edited directly on the hero card; this component keeps the link editor,
-/// the privacy toggles and the profile rules callout.
+/// Profile options inside the hub's "My Profile" edit mode - hero card holds identity/avatar/banner/status/bio/tags;
+/// this component keeps link editor, privacy toggles and the rules callout.
 /// </summary>
 public class EditProfileUi
 {
@@ -28,8 +26,7 @@ public class EditProfileUi
     private readonly List<SyncshellCommunityView.CommunityLinkDraft> _linksBuffer = [];
     private bool _linksSeeded;
 
-    /// <summary>When set, profile patches route here instead of
-    /// <c>UserSetProfile</c> - the host stages them for a later apply.</summary>
+    /// <summary>When set, profile patches route here instead of UserSetProfile - the host stages them for a later apply.</summary>
     public Action<UserProfileDto>? CommitOverride { get; set; }
 
     public EditProfileUi(ApiController apiController)
@@ -37,9 +34,11 @@ public class EditProfileUi
         _apiController = apiController;
     }
 
-    /// <summary>Renders the profile options inside the hub. The host passes the
-    /// effective profile (committed server state overlaid with the staged draft)
-    /// so toggle positions always preview the pending state.</summary>
+    /// <summary>
+    /// Renders the profile options inside the hub -
+    /// the host passes the effective profile (committed server state overlaid with the staged draft) so toggle positions
+    /// always preview the pending state.
+    /// </summary>
     internal void DrawEmbedded(SpheneProfileData profile)
     {
         if (profile.IsFlagged)
@@ -58,8 +57,7 @@ public class EditProfileUi
         DrawPrivacyCard(profile);
     }
 
-    /// <summary>Drops editor-local copies after the host discards the staged
-    /// profile draft so the next frame reseeds from the committed profile.</summary>
+    /// <summary>Drops editor-local copies after the host discards the staged profile draft so the next frame reseeds from the committed profile.</summary>
     internal void ResetDraftState()
     {
         _linksSeeded = false;
@@ -172,8 +170,6 @@ public class EditProfileUi
     {
         SpheneUI.Layout.HeadedRowGroup("Privacy", () =>
         {
-            // Public sharing is a server capability - on an old server the
-            // toggle stays hidden rather than writing a flag nothing reads.
             if (_apiController.ServerInfo.PublicProfilesEnabled)
             {
                 PublicProfileToggle(profile.PublicProfile);
@@ -191,8 +187,10 @@ public class EditProfileUi
             id: "profile-privacy");
     }
 
-    /// <summary>Opt-in Community Hub visibility - a dedicated flag, separate
-    /// from the audience masks below. Stages through the same draft pipeline.</summary>
+    /// <summary>
+    /// Opt-in Community Hub visibility - a dedicated flag, separate from the audience masks below;
+    /// stages through the same draft pipeline.
+    /// </summary>
     private void PublicProfileToggle(bool currentPublicProfile)
     {
         var show = currentPublicProfile;
@@ -204,9 +202,11 @@ public class EditProfileUi
         }
     }
 
-    /// <summary>All eight per-section audience selectors - shared between the
-    /// edit-mode privacy card and the hub's quick-visibility flyout. Commits
-    /// through <see cref="Commit"/> so the caller's pipeline applies.</summary>
+    /// <summary>
+    /// All eight per-section audience selectors -
+    /// shared between the edit-mode privacy card and the hub's quick-visibility flyout;
+    /// commits through Commit so the caller's pipeline applies.
+    /// </summary>
     internal void DrawAudienceRows(SpheneProfileData profile)
     {
         AudienceRow(profile, ProfileVisibility.HideProfilePicture, "Profile picture", "picture");
@@ -219,9 +219,10 @@ public class EditProfileUi
         AudienceRow(profile, ProfileVisibility.HideLinks, "Links", "links");
     }
 
-    /// <summary>One 3-way audience selector per section - writes both masks
-    /// at once (hide bit for Only me, audience bit for Everyone) so a row
-    /// change always stages a consistent pair.</summary>
+    /// <summary>
+    /// One 3-way audience selector per section - writes both masks at once (hide bit for Only me,
+    /// audience bit for Everyone) so a row change always stages a consistent pair.
+    /// </summary>
     private void AudienceRow(SpheneProfileData profile, ProfileVisibility flag,
         string label, string probeKey)
     {

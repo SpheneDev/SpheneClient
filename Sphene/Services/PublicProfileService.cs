@@ -10,15 +10,8 @@ using Sphene.WebAPI;
 namespace Sphene.Services;
 
 /// <summary>
-/// Session state for the public Community-Hub surface - profile search, the
-/// per-uid public-profile cache and the "Following" feed. Kept separate from
-/// <see cref="SpheneProfileManager"/> pair caches on purpose: a public entry
-/// expires on a short TTL and on targeted invalidation (profile pushes,
-/// blocks, follow changes), never on a pair-cache wipe.
-///
-/// All fetches are generation-bound through <see cref="PublicProfileStore"/>,
-/// so a response landing after a query change, uid invalidation or reconnect
-/// is discarded instead of reviving revoked data.
+/// Session state for the public Community-Hub surface - search, per-uid profile cache, "Following" feed.
+/// Separate from pair caches on purpose; fetches generation-bound.
 /// </summary>
 public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedService
 {
@@ -26,8 +19,7 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
     private readonly SpheneConfigService _configService;
     private readonly PublicProfileStore _store = new();
 
-    /// <summary>Result-page size for the People search - the request asks for
-    /// one more row than delivered so a follow-up page is provable.</summary>
+    /// <summary>Result-page size for the People search - the request asks for one more row than delivered so a follow-up page is provable.</summary>
     public const int SearchPageSize = 20;
 
     public PublicProfileService(ILogger<PublicProfileService> logger,
@@ -59,17 +51,16 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
     public bool SearchFailed => _store.SearchFailed;
     public bool SearchHasMore => _store.SearchHasMore;
 
-    /// <summary>Whether this server speaks the public-profile contract -
-    /// additive capability, so an old server reports false and the surfaces
-    /// stay hidden instead of failing calls.</summary>
+    /// <summary>
+    /// Whether this server speaks the public-profile contract - additive capability;
+    /// old servers report false and the surfaces stay hidden.
+    /// </summary>
     public bool Enabled => _apiController.ServerInfo.PublicProfilesEnabled;
 
-    /// <summary>The viewer's NSFW-content gate - read per frame so a live
-    /// settings change redacts warm entries immediately.</summary>
+    /// <summary>The viewer's NSFW-content gate - read per frame so a live settings change redacts warm entries immediately.</summary>
     public bool NsfwAllowed => _configService.Current.ProfilesAllowNsfw;
 
-    /// <summary>Kicks a search for <paramref name="query"/>; concurrent calls
-    /// dedupe, a changed query supersedes the pending fetch.</summary>
+    /// <summary>Kicks a search for query - concurrent calls dedupe, a changed query supersedes the pending fetch.</summary>
     public void Search(string query)
     {
         if (!Enabled) return;
@@ -77,8 +68,7 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         _ = FetchSearchPage(request);
     }
 
-    /// <summary>Fetches the next result page for the current query -
-    /// refused without <see cref="PublicProfileStore.SearchHasMore"/>.</summary>
+    /// <summary>Fetches the next result page - refused without SearchHasMore.</summary>
     public void LoadMoreSearch()
     {
         if (!_store.TryBeginSearchPage(out var request)) return;
@@ -106,13 +96,10 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         finally { _store.EndSearch(request); }
     }
 
-    /// <summary>Silently revalidates a warm result set while the People tab
-    /// sits open - revocation/block pushes handle the common case, this is
-    /// the bounded fallback for a missed or unavailable push. EVERY held row
-    /// is covered: the window [0, position+1) is re-pulled in chunks of
-    /// ≤50 rows (the server's Take bound) and applied as one snapshot. A
-    /// successful empty result re-pulls the first page so a re-enabled or
-    /// unblocked profile can surface without a retype.</summary>
+    /// <summary>
+    /// Silently revalidates a warm result set while the People tab is open - bounded fallback for a missed push. Re-pulls [0,
+    /// position+1) in <=50-row chunks, applied as one snapshot.
+    /// </summary>
     public void EnsureSearchFresh()
     {
         if (!Enabled) return;
@@ -161,16 +148,13 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         });
     }
 
-    /// <summary>The same placeholder line <see cref="SpheneProfileManager"/>
-    /// substitutes for a redacted bio.</summary>
+    /// <summary>The same placeholder line SpheneProfileManager substitutes for a redacted bio.</summary>
     public const string NsfwPlaceholder = "Profile not displayed - NSFW";
 
-    /// <summary>NSFW gate applied at read time - a live settings change or a
-    /// warm cache entry redacts immediately, matching the substitution
-    /// <see cref="SpheneProfileManager"/> performs on pair profiles. Media
-    /// and authored text are hidden behind the same placeholder; identity
-    /// and the NSFW flag itself stay so the surface can badge and still
-    /// offer unfollow.</summary>
+    /// <summary>
+    /// NSFW gate applied at read time - media and authored text hide behind the placeholder;
+    /// identity and the NSFW flag itself stay so the surface can badge and still offer unfollow.
+    /// </summary>
     public PublicProfileDto? RedactIfNsfw(PublicProfileDto? dto)
     {
         if (dto == null || NsfwAllowed || !dto.IsNsfw) return dto;
@@ -184,16 +168,14 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         };
     }
 
-    /// <summary>Same gate for a search row - the avatar hash is the only
-    /// protected content on a summary.</summary>
+    /// <summary>Same gate for a search row - the avatar hash is the only protected content on a summary.</summary>
     public PublicProfileSummaryDto RedactIfNsfw(PublicProfileSummaryDto hit)
     {
         if (NsfwAllowed || !hit.IsNsfw) return hit;
         return hit with { AvatarMediaHash = null };
     }
 
-    /// <summary>Same gate for a Following-feed row - title, snippet and
-    /// thumbnail are authored content and redact on an NSFW author.</summary>
+    /// <summary>Same gate for a Following-feed row - title, snippet and thumbnail are authored content and redact on an NSFW author.</summary>
     public SyncshellCommunityFeedItemDto RedactIfNsfw(SyncshellCommunityFeedItemDto item)
     {
         if (NsfwAllowed || !item.OwnerIsNsfw) return item;
@@ -209,13 +191,10 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
     /// <summary>Clears the result list when the search surface closes.</summary>
     public void ClearSearch() => _store.ClearSearch();
 
-    /// <summary>The cached profile for <paramref name="uid"/>; starts the
-    /// fetch when missing or past the revalidation TTL.
-    /// Resolved+null means "not available" - private, blocked or removed.</summary>
+    /// <summary>The cached profile for uid - starts the fetch when missing or past the TTL; Resolved+null means "not available".</summary>
     public (bool Resolved, PublicProfileDto? Dto) EnsureProfile(string uid)
     {
-        // Capability gate: an old API-33 server has no public-profile
-        // methods - report "not available" without calling into the void.
+        // Capability gate: an old server has no public-profile methods - report "not available" without calling into the void.
         if (!Enabled) return (true, null);
         var snapshot = _store.Profile(uid);
         if (!_store.ShouldFetchProfile(uid, DateTime.UtcNow)) return snapshot;
@@ -223,25 +202,24 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         return snapshot;
     }
 
-    /// <summary>Bounded revalidation for an open Following tab - the feed
-    /// has no push of its own, so a warm list silently refetches after the
-    /// window instead of trusting silence. Profile/block pushes still
-    /// invalidate it instantly.</summary>
+    /// <summary>
+    /// Bounded revalidation for an open Following tab - the feed has no push of its own,
+    /// so a warm list silently refetches after the window.
+    /// </summary>
     private static readonly TimeSpan FollowingRevalidation = TimeSpan.FromSeconds(60);
     private DateTime _followingFetchedUtc = DateTime.MinValue;
 
-    /// <summary>Same window for warm People results - a revocation between
-    /// pushes or a missed push is caught the next time the tab draws.</summary>
+    /// <summary>Same window for warm People results - a missed push is caught the next time the tab draws.</summary>
     private static readonly TimeSpan SearchRevalidation = TimeSpan.FromSeconds(60);
 
-    /// <summary>Refresh chunk bound - 10 × 50-row requests cover 500 held
-    /// results per pass; anything beyond stays on push invalidation.</summary>
+    /// <summary>Refresh chunk bound - 10 x 50-row requests cover 500 held results per pass.</summary>
     private const int MaxRefreshHops = 10;
     private DateTime _searchAppliedUtc = DateTime.MinValue;
 
-    /// <summary>Follow/unfollow - optimistic flag flip, rollback on rejection
-    /// or error. A successful call invalidates the target entry and the
-    /// following feed so revoked content can't linger.</summary>
+    /// <summary>
+    /// Follow/unfollow - optimistic flag flip, rollback on rejection;
+    /// a successful call invalidates the target entry and the following feed.
+    /// </summary>
     public async Task<bool> SetFollowAsync(string uid, bool follow)
     {
         if (!Enabled) return false;
@@ -262,9 +240,6 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
             _store.SetFollowFlag(uid, !follow);
             return false;
         }
-        // Follow changes keep the People row - only the profile entry and
-        // the following feed refetch; the row already shows the confirmed
-        // flag via SetFollowFlag.
         _store.InvalidateProfileData(uid);
         Mediator.Publish(new PublicFollowChangedMessage(uid, follow));
         return true;
@@ -284,8 +259,6 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         if (_store.FollowingFeed.Items.Count > 0
             && now - _followingFetchedUtc >= FollowingRevalidation)
         {
-            // Silent coverage refresh - re-pull enough pages to cover every
-            // held row instead of invalidating back to page one.
             _followingFetchedUtc = now;
             _ = RefreshFollowingPreserving();
             return;
@@ -332,11 +305,11 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         finally { _store.FollowingFeed.EndRequest(request); }
     }
 
-    /// <summary>Silent revalidation that keeps every loaded page: cursor-walks
-    /// 30-row chunks until the fresh set covers the held row count (bounded at
-    /// <see cref="MaxFeedRefreshHops"/> hops), then replaces the snapshot in
-    /// one apply. Revoked tail rows legitimately disappear; the user never
-    /// bounces to page one while enough content still exists.</summary>
+    /// <summary>
+    /// Silent revalidation keeping every loaded page -
+    /// cursor-walks 30-row chunks until the fresh set covers the held count (bounded),
+    /// then replaces the snapshot in one apply.
+    /// </summary>
     private const int MaxFeedRefreshHops = 20; // 20 × 30 = 600 held rows
 
     private async Task RefreshFollowingPreserving()
@@ -362,15 +335,13 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         catch (Exception ex)
         {
             Logger.LogDebug(ex, "Following feed refresh failed");
-            // Silent retry on the next revalidation window - a failed
-            // background pass keeps the held pages and must not unlatch
-            // _requested into a page-one bounce.
+            // Silent retry on the next revalidation window -
+            // a failed background pass keeps the held pages and must not unlatch _requested into a page-one bounce.
         }
         finally { _store.FollowingFeed.EndRequest(request); }
     }
 
-    /// <summary>Force-refetches a profile ignoring the TTL - manual refresh
-    /// and the just-followed transition use this.</summary>
+    /// <summary>Force-refetches a profile ignoring the TTL - manual refresh and the just-followed transition use this.</summary>
     public void InvalidateProfile(string uid) => _store.InvalidateProfile(uid);
 
     private async Task FetchProfile(string uid)
@@ -385,8 +356,8 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         catch (Exception ex)
         {
             Logger.LogDebug(ex, "Public profile fetch failed for {Uid}", uid);
-            // A transport failure keeps the entry unresolved - retry on the
-            // next read; a null DTO is the only "not available" verdict.
+            // A transport failure keeps the entry unresolved -
+            // retry on the next read.A null DTO is the only "not available" verdict.
         }
         finally { _store.EndProfileFetch(uid, generation); }
     }

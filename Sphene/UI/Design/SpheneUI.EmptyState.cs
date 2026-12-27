@@ -10,11 +10,8 @@ public static partial class SpheneUI
     public static partial class Layout
     {
         /// <summary>
-        /// Standard empty state: a large muted glyph over a title and an
-        /// optional one-line hint, all centered in the available width, plus
-        /// an optional call to action. Replaces bare
-        /// <c>Text.Muted("No ...")</c> dead ends  ·  every list, tab and panel
-        /// that can be empty should explain itself and offer the next step.
+        /// Standard empty state: muted glyph over title + optional hint, centered, optional call to action -
+        /// every empty surface should explain itself.
         /// </summary>
         /// <param name="icon">Glyph shown above the title.</param>
         /// <param name="title">Short headline, e.g. "No events yet".</param>
@@ -43,7 +40,6 @@ public static partial class SpheneUI
             var blockMin = ImGui.GetCursorScreenPos();
             var cx = blockMin.X + availX * 0.5f;
 
-            // glyph · muted, faintly tinted so empty panels keep the owner's color
             using (Icons.PushFont())
             {
                 var glyph = icon.ToIconString();

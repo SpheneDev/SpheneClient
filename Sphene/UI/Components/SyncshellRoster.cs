@@ -10,14 +10,12 @@ using Sphene.UI.Design;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Syncshell member-list primitives shared by the hub roster and the admin
-/// management surface · presence gauge, staff chips and hover-action rows.
-/// Deliberately not built from SectionCards so the roster reads like a
-/// party/linkshell list instead of a settings form.
+/// Syncshell roster primitives shared by hub + admin surfaces - presence gauge, staff chips, hover actions;
+/// deliberately not SectionCards so it reads like a party list.
 /// </summary>
 internal static class SyncshellRoster
 {
-    /// <summary>Thin gauge showing online/total · the "souls present" bar.</summary>
+    /// <summary>Thin gauge showing online/total - the "souls present" bar.</summary>
     public static void PresenceGauge(int online, int total, Vector4 accent)
     {
         var scale = SpheneUI.Scale;
@@ -35,8 +33,6 @@ internal static class SyncshellRoster
         if (frac > 0f)
         {
             var fillMax = new Vector2(min.X + Math.Max(barH, barW * frac), max.Y);
-            // Faint glow underlay, then the gradient fill · reads like an
-            // aether gauge riding the accent ramp.
             dl.AddRectFilled(min - new Vector2(0f, 1f), fillMax + new Vector2(0f, 1f),
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.22f)), radius);
             var (gDeep, gHi) = SpheneUI.Colors.AccentRamp(accent);
@@ -45,14 +41,10 @@ internal static class SyncshellRoster
     }
 
     /// <summary>
-    /// Full-width roster row on the shared friends-row renderer: avatar ring,
-    /// display name, presence line, optional sub-label, role pill and the
-    /// caller-supplied admin actions - always visible at the right edge, never
-    /// hover-gated. The pill + action zone is reserved up front so text can
-    /// never slide underneath.
+    /// Full-width roster row on the friends-row renderer: avatar ring, name, presence, sub-label, role pill, caller actions -
+    /// always visible; the action zone is reserved up front.
     /// </summary>
-    /// <summary>One icon chip in the row's badge zone - role icon in role color,
-    /// the label only appears as the hover tooltip.</summary>
+    /// <summary>One icon chip in the row's badge zone - role icon in role color, label only as hover tooltip.</summary>
     internal readonly record struct RoleBadge(FontAwesomeIcon Icon, Vector4 Color, string Label);
 
     public static void MemberRow(string id, bool online, string label, string? subLabel,
@@ -69,8 +61,6 @@ internal static class SyncshellRoster
         var rowW = ImGui.GetContentRegionAvail().X;
         var min = ImGui.GetCursorScreenPos();
 
-        // Measure the actually drawn actions · Icons.Button sizes to
-        // glyph + frame padding, a slot estimate clips the last icon.
         var usedActionsW = 0f;
         var actionCount = drawActions != null && actionIcons != null ? actionIcons.Count : 0;
         if (actionCount > 0)
@@ -86,9 +76,6 @@ internal static class SyncshellRoster
                 + (actionCount - 1) * 4f * scale + 4f * scale;
         }
 
-        // The action zone keeps a fixed slot count so rows with fewer
-        // buttons still land their badges and the zone edge on the same
-        // anchors - the divider line makes the zone a distinct column.
         var actionZoneW = 0f;
         var zoneSlots = Math.Max(actionSlots, actionCount);
         if (zoneSlots > 0)
@@ -101,7 +88,6 @@ internal static class SyncshellRoster
             actionZoneW = zoneSlots * (slotGlyphW + ImGui.GetStyle().FramePadding.X * 2f)
                 + (zoneSlots - 1) * 4f * scale + 16f * scale;
         }
-        // Icon-badge cluster - bare glyphs only, names surface on hover.
         var badgesW = 0f;
         if (roleBadges is { Count: > 0 })
         {
@@ -130,16 +116,14 @@ internal static class SyncshellRoster
         var zoneW = badgesW > 0f ? badgesW : tagW;
         var rightReserve = actionZoneW + (zoneW > 0f ? zoneW + 8f * scale : 0f) + 6f * scale;
 
-        // The row button must stop short of the action reserve - an
-        // InvisibleButton submitted first claims the hover id and swallows
-        // every click meant for the action widgets.
+        // The row button must stop short of the action reserve -
+        // an InvisibleButton submitted first claims the hover id and swallows clicks meant for the action widgets.
         ImGui.InvisibleButton($"##rosterrow-{id}",
             new Vector2(MathF.Max(1f, rowW - rightReserve), rowH));
         var max = min + new Vector2(rowW, rowH);
         var hovered = ImGui.IsMouseHoveringRect(min, max);
         var t = SpheneUI.Fx.HoverT(ImGui.GetID($"##rosterrow-{id}"), hovered);
 
-        // The staff marker's label surfaces when its avatar pip is hovered.
         if (staffBadge is { } sb)
         {
             var avatarMin = min + new Vector2(7f * scale, (rowH - 32f * scale) * 0.5f);
@@ -159,8 +143,6 @@ internal static class SyncshellRoster
             roleColor, hovered, t, theme ?? SpheneProfileTheme.Parse(null), null, 8f * scale,
             rightInset: rightReserve, showChevron: false);
 
-        // Action zone · faint tinted column with a hairline divider so the
-        // button block reads as its own region, right-aligned contents.
         var zoneMinX = max.X - actionZoneW;
         if (actionZoneW > 0f)
         {
@@ -172,8 +154,6 @@ internal static class SyncshellRoster
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.Border, 0.8f)), 1f);
         }
 
-        // Badge glyphs · painted after the row so they sit above the
-        // backdrop, each carrying its own hover target for the name tooltip.
         if (badgesW > 0f && roleBadges != null)
         {
             var glyphH = ImGui.GetTextLineHeight();
@@ -201,7 +181,6 @@ internal static class SyncshellRoster
             }
         }
 
-        // Role pill · painted after the row so it sits above the backdrop.
         if (tagW > 0f)
         {
             var pillH = ImGui.GetTextLineHeight() + 6f * scale;
@@ -227,8 +206,7 @@ internal static class SyncshellRoster
                 SpheneUI.ColorUtils.ToU32(roleColor), roleTag);
         }
 
-        // Actions are part of the row chrome · always painted, never hidden
-        // behind a hover gate - right-aligned inside the fixed zone.
+        // Actions are part of the row chrome - always painted, never hover-gated.Right-aligned inside the fixed zone.
         if (drawActions != null)
         {
             ImGui.SetCursorScreenPos(new Vector2(max.X - usedActionsW - 8f * scale,
@@ -236,8 +214,8 @@ internal static class SyncshellRoster
             drawActions();
         }
 
-        // X4 gap between roster rows - the manual cursor advance bypasses
-        // ItemSpacing, so siblings would otherwise paint edge to edge.
+        // X4 gap between roster rows - the manual cursor advance bypasses ItemSpacing,
+        // so siblings would otherwise paint edge to edge.
         ImGui.SetCursorScreenPos(new Vector2(min.X, max.Y + SpheneUI.Spacing.X4.Scaled));
     }
 

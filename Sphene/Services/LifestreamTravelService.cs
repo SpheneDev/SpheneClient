@@ -7,11 +7,8 @@ using Sphene.Services.Mediator;
 namespace Sphene.Services;
 
 /// <summary>
-/// Evaluates destinations against the optional Lifestream IPC and executes
-/// deliberate, user-initiated travel requests. All IPC calls run on the
-/// framework thread; arrival is observed by polling
-/// <c>IsBusy</c>/<c>IsHere</c> - Lifestream never reports failure itself, so
-/// a clean <c>GoToHousingAddress</c> return only means "invoked".
+/// Evaluates destinations via the optional Lifestream IPC and executes user-initiated travel - framework-thread calls;
+/// a clean return only means "invoked".
 /// </summary>
 public sealed class LifestreamTravelService : DisposableMediatorSubscriberBase
 {
@@ -19,8 +16,6 @@ public sealed class LifestreamTravelService : DisposableMediatorSubscriberBase
     // Lifestream's task manager takes a moment to latch IsBusy after GoTo -
     // don't call "did not start" before this grace expires.
     private static readonly TimeSpan BusyLatchGrace = TimeSpan.FromSeconds(8);
-    // Generous bound for cross-DC journeys; intermediate idle moments are
-    // filtered by the seen-busy state machine, not by a wall clock.
     private static readonly TimeSpan MaxWatchDuration = TimeSpan.FromMinutes(10);
 
     private readonly IpcCallerLifestream _lifestream;
@@ -45,10 +40,7 @@ public sealed class LifestreamTravelService : DisposableMediatorSubscriberBase
     /// <summary>Whether a travel request is currently being observed.</summary>
     public bool HasActiveRequest => _currentStatus.State == LifestreamTravelState.TravelRequested;
 
-    /// <summary>
-    /// Evaluates what the UI may offer for a destination right now - never
-    /// starts travel. All IPC probes happen on the framework thread.
-    /// </summary>
+    /// <summary>Evaluates what the UI may offer for a destination right now - never starts travel; all IPC probes happen on the framework thread.</summary>
     public async Task<LifestreamTravelStatus> GetStateAsync(
         EventDestinationDto? destination, CancellationToken token = default)
     {
@@ -96,9 +88,8 @@ public sealed class LifestreamTravelService : DisposableMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Executes one explicit travel request. Re-checks the state first and
-    /// refuses while another request is in flight - at most one watched
-    /// journey at a time.
+    /// Executes one explicit travel request - re-checks the state first and refuses while another request is in flight;
+    /// at most one watched journey at a time.
     /// </summary>
     public async Task<LifestreamTravelStatus> RequestTravelAsync(
         EventDestinationDto destination, CancellationToken token = default)
@@ -205,8 +196,7 @@ public sealed class LifestreamTravelService : DisposableMediatorSubscriberBase
         }
     }
 
-    /// <summary>Probes busy/here state. A dead IPC throws to the watch
-    /// handler; a missing APIAvailable flag fails immediately.</summary>
+    /// <summary>Probes busy/here state - a dead IPC throws to the watch handler; a missing APIAvailable flag fails immediately.</summary>
     private async Task<(bool Busy, bool Here)> ProbeAsync(
         LifestreamAddressTuple tuple)
     {

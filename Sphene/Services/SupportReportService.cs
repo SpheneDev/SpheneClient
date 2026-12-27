@@ -15,9 +15,8 @@ using System.Text.RegularExpressions;
 namespace Sphene.Services;
 
 /// <summary>
-/// Builds and submits the user-initiated support diagnostics package. Capture
-/// is always explicit, bounded, gzip-compressed and privacy-redacted before it
-/// leaves the client; the server stores the resulting package opaque.
+/// Builds and submits the user-initiated support diagnostics package - capture is always explicit, bounded,
+/// gzip-compressed and privacy-redacted before it leaves the client; the server stores it opaque.
 /// </summary>
 public sealed partial class SupportReportService : ISupportReportSubmitter
 {
@@ -199,10 +198,10 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
         return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
     }
 
-    /// <summary>Curated diagnostics stream from the support ring: time-bounded, noise-filtered,
-    /// rate-limited and independent of the user log level. Entries are trimmed oldest-first
-    /// against a byte budget so crash reports keep room for their own artifacts; the trimming
-    /// is transparent in the metadata.</summary>
+    /// <summary>
+    /// Curated diagnostics stream from the support ring: time-bounded, noise-filtered, rate-limited, log-level-independent -
+    /// trimmed oldest-first against a byte budget.
+    /// </summary>
     private object BuildDiagnosticLogPayload(bool isCrashReport, Func<string, string> sanitizer)
     {
         try
@@ -398,10 +397,10 @@ public sealed partial class SupportReportService : ISupportReportSubmitter
         }
     }
 
-    /// <summary>Manual-report trace capture: current session only, at most
-    /// ManualTraceLookback back from report generation. Older sessions never
-    /// leak into manual reports; crash reports keep their own crash-relative
-    /// window because the crash terminates the session being investigated.</summary>
+    /// <summary>
+    /// Manual-report trace capture: current session only, at most ManualTraceLookback back -
+    /// crash reports keep their own crash-relative window because the crash terminates the session being investigated.
+    /// </summary>
     private List<object> ReadSessionTraceWindow(DateTimeOffset generatedAtUtc, Func<string, string> sanitizer, CancellationToken cancellationToken)
     {
         var result = new List<object>();

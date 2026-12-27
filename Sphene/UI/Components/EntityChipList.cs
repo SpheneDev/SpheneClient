@@ -10,23 +10,23 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Renders entity-reference tokens inside a markdown body as visual chips -
-/// visually distinct from text, clickable through the hub navigation system.
-/// Resolution always goes through <c>EntityResolveReferences</c> server-side;
-/// invisible targets stay generic placeholders and never leak content.
+/// Renders entity-reference tokens inside a markdown body as visual clickable chips -
+/// resolution goes through EntityResolveReferences server-side so invisible targets stay generic placeholders and never
+/// leak content.
 /// </summary>
 public static class EntityChipList
 {
     /// <summary>Wired once from DI - performs the server-side resolve.</summary>
     public static ApiController? Api { get; set; }
 
-    /// <summary>Host navigation hook: receives the resolved <c>NavKey</c>
-    /// (<c>user:{uid}</c>, <c>community:{gid}</c>, <c>community:{gid}:post:{id}</c>...)
-    /// and maps it onto <c>HubLocation</c>.</summary>
+    /// <summary>
+    /// Host navigation hook: receives the resolved NavKey (user:{uid}, community:{gid},
+    /// community:{gid}:post:{id}...) and maps it onto HubLocation.
+    /// </summary>
     public static Action<string>? Navigate { get; set; }
 
-    // Display-side tokenizer - mirrors EntityReferenceService's shapes; the
-    // server remains the only authority on what resolves.
+    // Display-side tokenizer -
+    // mirrors EntityReferenceService's shapes. The server remains the only authority on what resolves.
     private static readonly Regex TokenRe = new(
         @"(?<![\w/])(?:[@#][A-Za-z0-9_.\-]{2,64}|(?:event|post|blog|announcement):[A-Za-z0-9_\-]{1,64}(?::\d{1,19})?)",
         RegexOptions.Compiled | RegexOptions.ExplicitCapture,
@@ -36,8 +36,7 @@ public static class EntityChipList
         = new(StringComparer.Ordinal);
     private const int CacheLimit = 64;
 
-    /// <summary>Draws chips for every token found in <paramref name="body"/>.
-    /// Call directly below the rendered markdown so chips sit with the text.</summary>
+    /// <summary>Draws chips for every token found in <paramref name="body"/> - call directly below the rendered markdown.</summary>
     public static void Draw(string? body)
     {
         if (Api == null || string.IsNullOrEmpty(body) ||

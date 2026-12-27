@@ -146,14 +146,12 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
     {
         get
         {
-            // Uses cached values from the last received connection DTO so the direction
-            // stays computable after the mismatch disconnect tore down the session.
+            // Uses cached values from the last received connection DTO so the direction stays computable after the mismatch
+            // disconnect tore down the session.
             var serverApi = _connectionDto?.ServerVersion ?? _lastKnownServerApiVersion;
             var installed = InstalledClientVersion;
             if (serverApi.HasValue && serverApi.Value != ISpheneHub.ApiVersion)
             {
-                // Server runs a newer API than this client understands: the user must update.
-                // Server runs an older API than this client: the server maintainer must update.
                 return serverApi.Value > ISpheneHub.ApiVersion
                     ? ClientVersionStatus.ClientIncompatible
                     : ClientVersionStatus.ServerOutdated;
@@ -170,8 +168,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
 
     public bool IsSupporter => _connectionDto?.IsSupporter ?? false;
 
-    /// <summary>Length of the one-time supporter trial · mirrors the server's
-    /// 24h window.</summary>
+    /// <summary>Length of the one-time supporter trial - mirrors the server's 24h window.</summary>
     public static readonly TimeSpan SupporterTrialDuration = TimeSpan.FromHours(24);
 
     /// <summary>Server-stamped trial start · non-null once the trial was used.</summary>
@@ -187,8 +184,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
     /// <summary>Trial was used at some point (active or expired).</summary>
     public bool SupporterTrialUsed => SupporterTrialStartUtc.HasValue;
 
-    /// <summary>Paid supporter OR inside the trial window - the gate every
-    /// perk application check should use instead of <see cref="IsSupporter"/>.</summary>
+    /// <summary>Paid supporter OR inside the trial window - the gate every perk application check should use instead of IsSupporter.</summary>
     public bool IsSupporterEffective => IsSupporter || SupporterTrialActive;
 
     public bool RequiresAliasSetup => _connectionDto?.RequiresAliasSetup ?? false;
@@ -234,8 +230,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
 
     public string UID => _connectionDto?.User.UID ?? string.Empty;
 
-    /// <summary>Asks the server to stamp the one-time supporter trial -
-    /// returns the stamped start (or the existing one if already used).</summary>
+    /// <summary>Asks the server to stamp the one-time supporter trial - returns the stamped start (or the existing one if already used).</summary>
     public Task<DateTime?> UserActivateSupporterTrial()
         => ActivateSupporterTrialAsync();
 
@@ -603,7 +598,6 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
             var perm = pair.UserPair!.OwnPermissions;
             perm.SetPaused(paused: true);
             await UserSetPairPermissions(new UserPermissionsDto(userData, perm)).ConfigureAwait(false);
-            // wait until it's changed
             while (pair.UserPair!.OwnPermissions != perm)
             {
                 await Task.Delay(250, cts.Token).ConfigureAwait(false);
@@ -671,8 +665,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
             {
                 _ = await CheckClientHealth().ConfigureAwait(false);
                 
-                // Record successful health check regardless of server response
-                // The fact that we can communicate with the server means the connection is healthy
+                // Record a successful health check regardless of server response -
+                // reaching the server at all means the connection is healthy.
                 _healthMonitor.RecordSuccessfulConnection();
             }
             catch (Exception ex)
@@ -754,7 +748,6 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         OnGroupSendInfo((dto) => _ = Client_GroupSendInfo(dto));
         OnGroupChangeUserPairPermissions((dto) => _ = Client_GroupChangeUserPairPermissions(dto));
 
-        // Register area-bound syncshell callbacks
         OnAreaBoundSyncshellBroadcast((dto) => _ = Client_AreaBoundSyncshellBroadcast(dto));
         OnAreaBoundJoinRequest((dto) => _ = Client_AreaBoundJoinRequest(dto));
         OnAreaBoundJoinResponse((dto) => _ = Client_AreaBoundJoinResponse(dto));
@@ -889,8 +882,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
             return;
         }
 
-        // Only a completed sweep satisfies this - early server pushes merely
-        // patch single rows and must not suppress the authoritative list load.
+        // Only a completed sweep satisfies this -
+        // early server pushes merely patch single rows and must not suppress the authoritative list load.
         if (_pairManager.RequiresInitialPairLoad)
         {
             await LoadIninitialPairsAsync().ConfigureAwait(false);
@@ -906,9 +899,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
                 {
                     await Task.Delay(2000).ConfigureAwait(false);
                     await LoadOnlinePairsAsync().ConfigureAwait(false);
-                    // SameThreadMessage subscribers run on the publisher's
-                    // thread - marshal so framework-bound handlers (visible
-                    // user scan, IPC checks) do not hit EnsureIsOnFramework
+                    // SameThreadMessage subscribers run on the publisher's thread -
+                    // marshal so framework-bound handlers do not hit EnsureIsOnFramework.
                     await _dalamudUtil.RunOnFrameworkThread(
                         () => Mediator.Publish(new DelayedFrameworkUpdateMessage()))
                         .ConfigureAwait(false);

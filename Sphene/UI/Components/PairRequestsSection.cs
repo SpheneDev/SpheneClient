@@ -9,10 +9,9 @@ using Sphene.WebAPI;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Renders the pending individual pair requests (incoming and outgoing)  · 
-/// the shared content behind the standalone <c>PairRequestsUi</c> window and
-/// the Friends page card in the Sphene Hub. Draws rows only; hosts decide
-/// how the section is framed (scroll area in the window, card in the hub).
+/// Renders pending individual pair requests (incoming and outgoing) -
+/// the shared content behind the standalone PairRequestsUi window and the Friends page card in the hub; draws rows only,
+/// hosts decide the framing.
 /// </summary>
 internal static class PairRequestsSection
 {

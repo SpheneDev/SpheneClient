@@ -10,22 +10,13 @@ using System.Text.Json.Serialization;
 namespace Sphene.Services.E2ee;
 
 /// <summary>
-/// Orchestrates the account-bound E2EE key vault: restores device keys and
-/// the TOFU baseline from the server-stored encrypted blob, merges them
-/// into the local keyring and writes the union back through the server's
-/// compare-and-swap revision. All decisions go through
-/// <see cref="ChatKeyVaultCore.Plan"/> - this class only owns IO, the
-/// last-written-revision marker and the blocked-state reporting.
-/// An unreadable remote is never overwritten: only when the local marker
-/// proves this install wrote that exact revision and the keyring still
-/// covers everything in it may it be rewritten under the current secret.
-/// OAuth2 logins have no stable client-side secret and skip the vault.
+/// Orchestrates the account-bound key vault: restores keys + TOFU baseline from the server blob, merges locally,
+/// writes back via CAS (decisions in ChatKeyVaultCore.Plan).
 /// </summary>
 public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
     IHostedService
 {
-    /// <summary>Local proof of what this install last stored server-side -
-    /// the only safe basis for rewriting a blob we can no longer open.</summary>
+    /// <summary>Local proof of what this install last stored server-side - the only safe basis for rewriting a blob we can no longer open.</summary>
     private sealed class VaultStateFile
     {
         [JsonPropertyName("lastWrittenRevision")] public long LastWrittenRevision { get; set; }
@@ -59,18 +50,13 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
         {
             _ = SyncAsync();
         });
-        // Auto-reconnects skip ConnectedMessage but are still worth a sync
-        // pass - another device of the same account may have extended the
-        // keyring in the meantime.
         Mediator.Subscribe<HubReconnectedMessage>(this, (m) =>
         {
             _ = SyncAsync();
         });
     }
 
-    /// <summary>Restore-then-merge-then-backup pass for one connect. Bounded
-    /// retries ride the CAS loop; every outcome preserves the server blob
-    /// and the local keyring unless a write provably loses nothing.</summary>
+    /// <summary>Restore-merge-backup pass for one connect - retries ride the CAS loop; nothing is lost unless a write provably loses nothing.</summary>
     private async Task SyncAsync()
     {
         if (!await _syncLock.WaitAsync(0).ConfigureAwait(false)) return;
@@ -104,9 +90,6 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
                     marker?.DeviceIds ?? []);
                 if (remote?.Payload != null)
                 {
-                    // Restore and merge before backup - devices and trust
-                    // state flow into local storage regardless of whether
-                    // this pass ends up writing.
                     ApplyRestore(remote.Payload);
                 }
                 switch (plan.Action)
@@ -127,8 +110,7 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
                             WriteMarker(result.Revision, plan.Payload!);
                             return;
                         }
-                        // CAS conflict - the next attempt re-reads, merges
-                        // against the winning writer and retries.
+                        // CAS conflict - the next attempt re-reads, merges against the winning writer and retries.
                         continue;
                 }
             }
@@ -148,8 +130,7 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
         }
     }
 
-    /// <summary>Maps the stored row to a remote state: unwrapped payload,
-    /// unsupported version or unreadable ciphertext.</summary>
+    /// <summary>Maps the stored row to a remote state: unwrapped payload, unsupported version or unreadable ciphertext.</summary>
     private static ChatKeyVaultCore.VaultRemote? ToRemote(
         Sphene.API.Dto.User.ChatKeyBackupDto? stored, byte[] vaultKey,
         byte[] aad, byte[] legacyAad)
@@ -175,9 +156,10 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
         };
     }
 
-    /// <summary>Imports device keys and the TOFU baseline contained in a
-    /// successfully unwrapped payload. Imported keys are decrypt-only and
-    /// never become the active identity.</summary>
+    /// <summary>
+    /// Imports device keys and the TOFU baseline contained in a successfully unwrapped payload -
+    /// imported keys are decrypt-only and never become the active identity.
+    /// </summary>
     private void ApplyRestore(ChatKeyVaultCore.VaultPayload payload)
     {
         var imported = 0;
@@ -201,10 +183,10 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
         }
     }
 
-    /// <summary>The remote exists but cannot be opened and cannot be proven
-    /// locally-authored - the server ciphertext and all local keys are
-    /// preserved. Recoverable: syncing under the wrapping secret unlocks it
-    /// again.</summary>
+    /// <summary>
+    /// Remote exists but cannot be opened or proven locally-authored - ciphertext and local keys stay preserved;
+    /// syncing under the secret unlocks it.
+    /// </summary>
     private void ReportBlocked(long revision, string? reason)
     {
         Logger.LogWarning(
@@ -238,9 +220,10 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
         }
     }
 
-    /// <summary>Records the device set provably present on the server at
-    /// <paramref name="revision"/> - the marker is the coverage proof that
-    /// later permits rewriting an unopenable blob.</summary>
+    /// <summary>
+    /// Records the device set provably present on the server at revision -
+    /// the marker is the coverage proof that later permits rewriting an unopenable blob.
+    /// </summary>
     private void WriteMarker(long revision,
         ChatKeyVaultCore.VaultPayload written)
     {

@@ -12,9 +12,8 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Styled popup helpers · ImGui popups wrapped in the design-system popup
-    /// theme so rounding, border and padding apply to the popup frame itself
-    /// (a scope pushed after Begin would only affect its content).
+    /// Styled popup helpers -
+    /// ImGui popups wrapped in the design-system popup theme so rounding/border/padding apply to the popup frame itself.
     /// </summary>
     public static class Popups
     {
@@ -25,10 +24,8 @@ public static partial class SpheneUI
         private static readonly Stack<IDisposable> _styledPopupThemeStack = new();
 
         /// <summary>
-        /// <see cref="ImGui.BeginPopup"/> wrapped in the design-system popup
-        /// theme: the configured rounding, border and padding are pushed before
-        /// the popup window is created, so the popup frame itself is styled.
-        /// Pair with <see cref="EndStyled"/>.
+        /// BeginPopup wrapped in the design-system popup theme - pushed before the window is created so the frame is styled.
+        /// Pair with EndStyled.
         /// </summary>
         public static bool BeginStyled(string id)
         {
@@ -54,11 +51,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// <see cref="ImGui.BeginPopupModal"/> wrapped in the design-system
-        /// popup theme so the modal frame is styled as well. Pair with
-        /// <see cref="EndStyled"/> (calls <c>ImGui.EndPopup</c>).
-        /// </summary>
+        /// <summary>BeginPopupModal wrapped in the design-system popup theme. Pair with EndStyled.</summary>
         public static bool BeginModalStyled(string label, ref bool open,
             ImGuiWindowFlags flags = default)
         {
@@ -74,11 +67,7 @@ public static partial class SpheneUI
             return true;
         }
 
-        /// <summary>
-        /// <see cref="BeginModalStyled(string, ref bool, ImGuiWindowFlags)"/>
-        /// for modals without a close button (e.g. progress dialogs that must
-        /// not be dismissed).
-        /// </summary>
+        /// <summary>BeginModalStyled for modals without a close button (e.g. progress dialogs).</summary>
         public static bool BeginModalStyled(string label,
             ImGuiWindowFlags flags = default)
         {
@@ -93,10 +82,7 @@ public static partial class SpheneUI
             return true;
         }
 
-        /// <summary>
-        /// <see cref="ImGui.BeginPopupContextItem"/> wrapped in the
-        /// design-system popup theme. Pair with <see cref="EndStyled"/>.
-        /// </summary>
+        /// <summary>BeginPopupContextItem wrapped in the design-system popup theme. Pair with EndStyled.</summary>
         public static bool BeginContextStyled(string? id = null,
             ImGuiPopupFlags flags = ImGuiPopupFlags.MouseButtonRight)
         {
@@ -129,9 +115,8 @@ public static partial class SpheneUI
         public static bool InsideDropdown => _dropdownDepth > 0;
 
         /// <summary>
-        /// Toggles the anchored dropdown <paramref name="id"/> and captures the
-        /// anchor rect from the last submitted item · call this from the
-        /// trigger button's click handler (its rect is still current then).
+        /// Toggles the anchored dropdown id and captures the anchor rect from the last submitted item -
+        /// call from the trigger button's click handler.
         /// </summary>
         public static void ToggleDropdown(string id)
         {
@@ -146,17 +131,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Anchored dropdown that visually grows out of its trigger button:
-        /// a sliver under the button eases down and left to
-        /// <paramref name="contentSize"/> · right-aligned with the button's
-        /// right edge, so the menu expands leftward and downward. While open
-        /// the trigger is repainted as a flat-bottomed tab in the menu's
-        /// surface color (its icon and label in accent), so button and menu
-        /// read as one connected shape; clicking the button again, clicking
-        /// outside, Escape or <see cref="CloseDropdown"/> reverses the
-        /// animation. The window is focus-pinned while open so it stays in
-        /// front of the host window. Returns true while visible · render
-        /// content after it and always pair with <see cref="EndDropdown"/>.
+        /// Anchored dropdown growing out of its trigger - eases to contentSize,
+        /// trigger repaints as a flat-bottomed tab so both read as one shape. Pair with EndDropdown.
         /// </summary>
         public static bool BeginDropdown(string id, Vector2 contentSize,
             FontAwesomeIcon icon = FontAwesomeIcon.None, string? label = null)
@@ -176,8 +152,7 @@ public static partial class SpheneUI
             }
 
             var btnSize = st.AnchorMax - st.AnchorMin;
-            // height adapts to last frame's measured content so the menu never
-            // reserves dead space below the cards nor clips them
+            // Height adapts to last frame's measured content so the menu never reserves dead space.
             var targetH = st.ContentH > 0f ? MathF.Min(contentSize.Y, st.ContentH) : contentSize.Y;
             var size = Vector2.Lerp(new Vector2(btnSize.X, 3f * Scale),
                 new Vector2(contentSize.X, targetH), eased);
@@ -190,20 +165,15 @@ public static partial class SpheneUI
             }
             ImGui.SetNextWindowPos(pos);
             ImGui.SetNextWindowSize(size);
-            // focus-pin keeps the menu above the host window · but must yield
-            // while an inner popup/flyout (combo, color picker) is open, else
-            // the pin would pull the menu in front of its own popup every frame
+            // The focus pin must yield while an inner popup/flyout is open, else it pulls the menu in front of its own popup.
             if (st.Open && !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId)
                 && !AnyFlyoutOpen)
             {
                 ImGui.SetNextWindowFocus();
             }
-            // fully opaque surface · a translucent popup bg lets the host
-            // window shine through and shows as a displaced strip of content
             ImGui.PushStyleColor(ImGuiCol.WindowBg,
                 ColorUtils.ToU32(ColorUtils.WithAlpha(Colors.Surface, 1f)));
-            // the window's own border stays invisible · the merged
-            // button∪menu outline is drawn manually in DrawDropdownTab
+            // The window's own border stays invisible - the merged button+menu outline is drawn manually.
             ImGui.PushStyleColor(ImGuiCol.Border, 0u);
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10f, 10f) * Scale);
             ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 10f * Scale);
@@ -249,9 +219,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Repaints the trigger button as a flat-bottomed tab that shares the
-        /// menu surface: the fill extends into the window's top edge (or
-        /// bottom edge when flipped) so both borders merge into one outline.
+        /// Repaints the trigger button as a flat-bottomed tab sharing the menu surface -
+        /// the fill extends into the window edge so both borders merge into one outline.
         /// </summary>
         private static void DrawDropdownTab(ImDrawListPtr drawList, DropdownState st,
             Vector2 wMin, Vector2 wMax, float eased, FontAwesomeIcon icon, string? label)
@@ -266,9 +235,6 @@ public static partial class SpheneUI
             var border = ColorUtils.ToU32(Colors.Border);
             var below = wMin.Y >= st.AnchorMin.Y;
             drawList.PushClipRectFullScreen();
-            // the tab fill extends a hair past the button rect so it covers
-            // the trigger's own border stroke · otherwise the button outline
-            // stays visible inside the merged surface
             var cover = 1f * Scale;
             var winR = 10f * Scale;
             if (below)
@@ -276,7 +242,6 @@ public static partial class SpheneUI
                 drawList.AddRectFilled(st.AnchorMin - new Vector2(cover),
                     new Vector2(st.AnchorMax.X + cover, wMin.Y + 1f), surface,
                     frameR + cover, ImDrawFlags.RoundCornersTop);
-                // fill the cove left by the window's rounded top-right corner
                 drawList.AddRectFilled(new Vector2(wMax.X - winR - cover, wMin.Y - cover),
                     new Vector2(wMax.X + cover, wMin.Y + winR + cover), surface);
             }
@@ -288,9 +253,6 @@ public static partial class SpheneUI
                 drawList.AddRectFilled(new Vector2(wMax.X - winR - cover, wMax.Y - winR - cover),
                     new Vector2(wMax.X + cover, wMax.Y + cover), surface);
             }
-            // one continuous outline around button ∪ window · the border
-            // climbs around the button's rounded top instead of cutting a
-            // straight line under it
             AddDropdownOutline(drawList, st, wMin, wMax, frameR, 10f * Scale, below, border);
             var accent = ColorUtils.ToU32(Colors.Accent);
             var lineH = ImGui.GetTextLineHeight();
@@ -321,13 +283,7 @@ public static partial class SpheneUI
             drawList.PopClipRect();
         }
 
-        /// <summary>
-        /// Strokes one continuous outline around the union of the trigger
-        /// button and the dropdown window: the path leaves the window's top
-        /// edge at the button's side, runs up around the button's rounded
-        /// top corners and comes back down on the other side · so the border
-        /// reads as if the menu and its button were cast as one shape.
-        /// </summary>
+        /// <summary>Strokes one continuous outline around the union of trigger button and dropdown window so the border reads as one shape.</summary>
         private static void AddDropdownOutline(ImDrawListPtr drawList, DropdownState st,
             Vector2 wMin, Vector2 wMax, float btnR, float winR, bool below, uint color)
         {
@@ -336,7 +292,6 @@ public static partial class SpheneUI
             var bMax = st.AnchorMax;
             if (below)
             {
-                // clockwise, starting at the button's top-left arc
                 Arc(drawList, new Vector2(bMin.X + btnR, bMin.Y + btnR), btnR, pi, pi * 1.5f);
                 drawList.PathLineTo(new Vector2(bMax.X - btnR, bMin.Y));
                 Arc(drawList, new Vector2(bMax.X - btnR, bMin.Y + btnR), btnR, pi * 1.5f, pi * 2f);
@@ -352,7 +307,6 @@ public static partial class SpheneUI
             }
             else
             {
-                // flipped: window above, button hangs below with rounded bottom
                 drawList.PathLineTo(new Vector2(bMax.X, wMax.Y));
                 drawList.PathLineTo(new Vector2(bMax.X, bMax.Y - btnR));
                 Arc(drawList, new Vector2(bMax.X - btnR, bMax.Y - btnR), btnR, 0f, pi * 0.5f);
@@ -370,7 +324,7 @@ public static partial class SpheneUI
             drawList.PathStroke(color, ImDrawFlags.Closed, MathF.Max(1f, 1.25f * Scale));
         }
 
-        /// <summary>Appends an arc segment to the current path (angles: 0 = +X, π/2 = +Y).</summary>
+        /// <summary>Appends an arc segment to the current path (angles: 0 = +X, pi/2 = +Y).</summary>
         private static void Arc(ImDrawListPtr drawList, Vector2 center, float radius,
             float aMin, float aMax)
         {
@@ -387,7 +341,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>Drops all dropdown and flyout state · call on page/window resets like <see cref="Fx.Reset"/>.</summary>
+        /// <summary>Drops all dropdown and flyout state - call on page/window resets like Fx.Reset.</summary>
         public static void ResetDropdowns()
         {
             _dropdowns.Clear();
@@ -397,18 +351,14 @@ public static partial class SpheneUI
         /// <summary>Ends a dropdown opened via <see cref="BeginDropdown"/>.</summary>
         public static void EndDropdown()
         {
-            // No-op without a matching BeginDropdown · an unmatched End
-            // would pop style vars and a window it never opened (native
-            // crash on PopStyleVar).
+            // No-op without a matching BeginDropdown - an unmatched End would pop style vars and a window it never opened.
             if (_activeDropdown == null)
             {
                 return;
             }
             if (_dropdowns.TryGetValue(_activeDropdown, out var st))
             {
-                // measured content height incl. bottom window padding · the
-                // next BeginDropdown shrinks the menu to fit instead of
-                // reserving the maximum height
+                // Measured content height incl. bottom padding - the next BeginDropdown shrinks the menu to fit.
                 st.ContentH = Math.Max(0f, ImGui.GetCursorScreenPos().Y - st.WinMinY
                     + ImGui.GetStyle().WindowPadding.Y);
             }
@@ -437,8 +387,7 @@ public static partial class SpheneUI
 
         private static readonly Dictionary<string, FlyoutState> _flyouts = new(StringComparer.Ordinal);
 
-        // entries age out when their host stopped rendering them · otherwise a
-        // flyout orphaned by a closed dropdown would hold the gates forever
+        // Entries age out when their host stopped rendering them - an orphaned flyout would hold the gates forever.
         private static bool AnyFlyoutOpen
         {
             get
@@ -456,13 +405,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Toggles the anchored flyout <paramref name="id"/> and captures the
-        /// anchor rect from the last submitted item · call this from the
-        /// trigger's click handler (its rect is still current then). Flyouts
-        /// are plain styled windows pinned above their dropdown parent; they
-        /// bypass <see cref="ImGui.OpenPopup"/>/<see cref="ImGui.BeginPopup"/>,
-        /// which lose their first open frame against the dropdown's own
-        /// <see cref="ImGuiWindowFlags.Popup"/> layer and focus pinning.
+        /// Toggles the anchored flyout id and captures the anchor rect (call from the trigger's click).
+        /// Plain styled windows pinned above the dropdown - bypasses OpenPopup whose first frame loses against the parent layer.
         /// </summary>
         public static void ToggleFlyout(string id, bool preferAbove = false)
         {
@@ -486,10 +430,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Opens a flyout without toggling · for programmatic entries (studio
-        /// focus, deep links) where no trigger item exists. <paramref name="anchorAt"/>
-        /// sets the anchor rect; without it the flyout anchors at the window's
-        /// content origin. Idempotent · never closes an already-open flyout.
+        /// Opens a flyout without toggling - for programmatic entries where no trigger item exists;
+        /// anchorAt sets the anchor rect (default: window content origin). Idempotent.
         /// </summary>
         public static void OpenFlyout(string id, Vector2? anchorAt = null)
         {
@@ -528,15 +470,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Anchored flyout panel that fades in at the right edge of its
-        /// trigger (below it, flipping above near the viewport bottom), sized
-        /// to its content via <see cref="ImGuiWindowFlags.AlwaysAutoResize"/>.
-        /// It is focus-pinned so it renders above the host dropdown, and
-        /// closes on outside click or Escape. Returns true while visible  · 
-        /// render content after it and always pair with
-        /// <see cref="EndFlyout"/>.
-        /// </summary>
+        /// <summary>Anchored flyout panel fading in at the trigger's edge, auto-sized, focus-pinned; closes on outside click or Escape.</summary>
         public static bool BeginFlyout(string id, float? width = null)
         {
             if (!_flyouts.TryGetValue(id, out var st))
@@ -554,13 +488,9 @@ public static partial class SpheneUI
             }
             var disp = ImGui.GetIO().DisplaySize;
             var gap = 4f * Scale;
-            // preferAbove flips only when the upper side has more room - a
-            // trigger near the top edge would clip a tall panel otherwise.
             var flip = (st.PreferAbove && st.AnchorMin.Y > disp.Y - st.AnchorMax.Y)
                 || st.AnchorMax.Y + gap + 260f * Scale > disp.Y - 4f;
-            // horizontal edge guard · the panel normally expands leftward from
-            // the anchor's right edge - near the left screen edge it mirrors
-            // and expands rightward from the anchor's left edge instead.
+            // Horizontal edge guard - near the left screen edge the panel mirrors and expands rightward from the anchor's left edge.
             var panelWidth = Math.Clamp(width ?? 280f * Scale, 1f, Math.Max(1f, disp.X - 8f));
             var flipX = st.AnchorMin.X - panelWidth < 4f;
             var x = flipX ? st.AnchorMin.X : st.AnchorMax.X;
@@ -580,40 +510,30 @@ public static partial class SpheneUI
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10f, 10f) * Scale);
             ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 10f * Scale);
             ImGui.PushStyleVar(ImGuiStyleVar.Alpha, Math.Clamp(eased * 1.35f, 0f, 1f));
-            // kill the corner resize grip · flyouts auto-size to content,
-            // the stripes just read as a stray artifact at the bottom-right.
             ImGui.PushStyleColor(ImGuiCol.ResizeGrip, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.ResizeGripHovered, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.ResizeGripActive, Vector4.Zero);
-            // deliberately NOT ImGuiWindowFlags.Popup: Begin() reads the live
-            // popup stack for Popup-flagged windows · a window never opened
-            // through OpenPopup gets a garbage PopupId, which makes focus and
-            // close handling erratic (opens only after several clicks). The
-            // focus pin + manual outside-close below do the job instead.
+            // Deliberately NOT Popup: Begin() reads the live popup stack for Popup-flagged windows -
+            // a window never opened through OpenPopup gets a garbage PopupId and erratic focus/close handling.
             var flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize
                 | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings
                 | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoDocking
                 | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoFocusOnAppearing
                 | ImGuiWindowFlags.AlwaysAutoResize;
             var visible = ImGui.Begin($"##flyout_{id}", flags);
-            // hovered = flyout window or any child · reliable even while
-            // AlwaysAutoResize settles and the window rect shifts frame 1→2.
+            // Hovered = flyout window or any child - reliable even while AlwaysAutoResize settles.
             var m = ImGui.GetIO().MousePos;
             var inWindow = ImGui.IsWindowHovered(
                 ImGuiHoveredFlags.RootAndChildWindows);
             var inAnchor = m.X >= st.AnchorMin.X && m.X <= st.AnchorMax.X
                 && m.Y >= st.AnchorMin.Y && m.Y <= st.AnchorMax.Y;
-            // Outside clicks dismiss. Anchor clicks belong to the toggle
-            // itself; treating them as outside clicks closes on mouse-down
-            // and the trigger then reopens the same flyout on mouse-up.
             var outsideClick = (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !inAnchor)
                 || (ImGui.IsMouseClicked(ImGuiMouseButton.Right) && !inAnchor);
             if (st.Open && !st.JustOpened && !inWindow && outsideClick)
             {
                 st.Open = false;
             }
-            // focus-loss close · the pin only applies on open, so clicking
-            // another window steals focus and the panel dismisses itself.
+            // Focus-loss close - the pin only applies on open, so clicking another window dismisses the panel.
             var focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
             var anchorInteraction = inAnchor
                 && (ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseDown(ImGuiMouseButton.Right));
@@ -643,8 +563,7 @@ public static partial class SpheneUI
         /// <summary>Ends a flyout opened via <see cref="BeginFlyout"/>.</summary>
         public static void EndFlyout()
         {
-            // No-op without a matching BeginFlyout · an unmatched End pops
-            // style vars and a window it never opened (native crash).
+            // No-op without a matching BeginFlyout - an unmatched End pops style vars and a window it never opened.
             if (_activeFlyout == null)
             {
                 return;
@@ -659,14 +578,8 @@ public static partial class SpheneUI
         private static string? _activeFlyout;
 
         /// <summary>
-        /// Reusable confirmation window: keep one instance per call site,
-        /// call <see cref="Open"/> when the user requests a guarded action and
-        /// <see cref="Draw"/> unconditionally in the host window's draw pass.
-        /// Renders as a small draggable window at the click position · popup
-        /// chrome, no modal dim, no focus steal · so nothing else on screen is
-        /// blocked while it waits for the answer. The stored callback runs
-        /// only when the confirm button is pressed; the X, Cancel and Escape
-        /// simply drop it.
+        /// Reusable confirmation window - one instance per call site; Open on request, Draw unconditionally.
+        /// Small draggable window at the click position, no dim/focus steal; callback only on confirm.
         /// </summary>
         public sealed class ConfirmDialog
         {
@@ -678,8 +591,7 @@ public static partial class SpheneUI
             /// <summary>True while the window is up.</summary>
             public bool IsOpen => _open;
 
-            /// <summary>Queues the window to open at the current mouse position;
-            /// <paramref name="onConfirm"/> fires on the confirm button.</summary>
+            /// <summary>Queues the window to open at the current mouse position; onConfirm fires on the confirm button.</summary>
             public void Open(Action onConfirm)
             {
                 _open = true;
@@ -695,15 +607,7 @@ public static partial class SpheneUI
                 _onConfirm = null;
             }
 
-            /// <summary>
-            /// Renders the window while open · call every frame. <paramref name="id"/>
-            /// keeps it unique per call site; <paramref name="detail"/> adds a
-            /// muted second line (e.g. a cooldown notice); <paramref name="media"/>
-            /// slots a banner image (or any texture · e.g. a tutorial frame) under
-            /// the title bar. Button colors are semantic: normal dialogs get a
-            /// green confirm + red cancel, <paramref name="danger"/> flips the
-            /// confirm to destructive red and tones the cancel down.
-            /// </summary>
+            /// <summary>Renders the confirm window while open - call every frame; semantic green confirm + red cancel, danger flips the accent.</summary>
             public void Draw(string id, string title, string message,
                 string confirmLabel = "Confirm", string cancelLabel = "Cancel",
                 FontAwesomeIcon icon = FontAwesomeIcon.None, string? detail = null,
@@ -718,8 +622,6 @@ public static partial class SpheneUI
                 }
                 var scale = Scale;
                 var winName = $"###confirm-{id}";
-                // first appearance sits at the click point, nudged back inside
-                // the work area when it would overhang the right/bottom edge
                 var view = ImGui.GetMainViewport();
                 var pos = new Vector2(
                     MathF.Min(_openPos.X, view.WorkPos.X + view.WorkSize.X - width * scale - 8f),
@@ -741,8 +643,7 @@ public static partial class SpheneUI
                 using var themeScope = Theme.ContextMenuScope();
                 using var winRounding = ImRaii.PushStyle(ImGuiStyleVar.WindowRounding,
                     Theme.Current.WindowRounding * scale);
-                // custom chrome: no native title bar · Chrome.TitleBar paints
-                // the shared window chrome and still drags the window
+                // Custom chrome: no native title bar - Chrome.TitleBar paints the shared chrome and still drags.
                 if (ImGui.Begin(winName,
                         ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoCollapse
                         | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoSavedSettings
@@ -811,7 +712,6 @@ public static partial class SpheneUI
                 }
             }
 
-            /// <summary>Icon chip + message + muted detail · the dialog body block.</summary>
             private static void DrawConfirmBody(FontAwesomeIcon icon, Vector4 accent,
                 string message, string? detail, float scale)
             {

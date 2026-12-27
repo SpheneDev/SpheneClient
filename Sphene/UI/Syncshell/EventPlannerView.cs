@@ -7,8 +7,7 @@ using Sphene.API.Dto.Group;
 using Sphene.UI.Design;
 using System.Numerics;
 
-// The shared community contract types are nested in SyncshellCommunityView -
-// short aliases keep the planner's signatures readable.
+// Community contract types are nested in SyncshellCommunityView - aliases keep the signatures readable.
 using CommunityPageState = Sphene.UI.Syncshell.SyncshellCommunityView.CommunityPageState;
 using SyncshellCommunityEdit = Sphene.UI.Syncshell.SyncshellCommunityView.SyncshellCommunityEdit;
 using CommunityTravelHooks = Sphene.UI.Syncshell.SyncshellCommunityView.CommunityTravelHooks;
@@ -17,51 +16,38 @@ using CommunityEventComposer = Sphene.UI.Syncshell.SyncshellCommunityView.Commun
 namespace Sphene.UI.Syncshell;
 
 /// <summary>
-/// The Event Planner - the dedicated management workspace for syncshell
-/// events. Two modes share the rail tab: the <b>overview</b> (filters,
-/// list/calendar, selected-event summary) and the <b>editor</b>, which
-/// takes over the full content area with a wide main form plus a narrow
-/// inspector column. Mode is derived from the composer's open flag -
-/// opening a draft anywhere on the host flips the page into the editor.
-/// Rendered only for viewers the host authorized (owners/staff, event
-/// authors, organizers, member submitters) - every action re-checks the
-/// <see cref="SyncshellCommunityEdit"/> contract.
+/// The Event Planner - management workspace with overview and editor modes on one rail tab; authorized viewers only,
+/// every action re-checks the edit contract.
 /// </summary>
 internal static class EventPlannerView
 {
-    /// <summary>Planner-local description composer - separate instance so
-    /// preview/upload state never leaks into other surfaces.</summary>
+    /// <summary>Planner-local description composer - separate instance so preview/upload state never leaks into other surfaces.</summary>
     private static readonly UI.Components.MarkdownComposer PlannerBodyComposer
         = new("planner") { ShowPreview = false };
 
-    /// <summary>Fixed label column inside editor sections - every labeled
-    /// input starts at the same X offset so rows stay aligned.</summary>
+    /// <summary>Fixed label column inside editor sections - every labeled input starts at the same X offset.</summary>
     private static float LabelColW => 118f * SpheneUI.Scale;
 
-    /// <summary>Per-page planner state - overview filters, selection,
-    /// calendar mode and the per-event occurrence-picker cache.</summary>
+    /// <summary>Per-page planner state - overview filters, selection, calendar mode and the occurrence-picker cache.</summary>
     internal sealed class EventPlannerState
     {
         /// <summary>Free-text filter over title + location.</summary>
         public string Filter = string.Empty;
-        /// <summary>Scope pill: 0 Upcoming · 1 Past · 2 Pending review · 3 All.</summary>
+        /// <summary>Scope pill: 0 Upcoming, 1 Past, 2 Pending review, 3 All.</summary>
         public int Scope;
-        /// <summary>Overview mode: 0 list · 1 calendar.</summary>
+        /// <summary>Overview mode: 0 list, 1 calendar.</summary>
         public int ViewMode;
         /// <summary>Row the summary panel shows - set by list/calendar clicks.</summary>
         public long? SelectedEventId;
-        /// <summary>The overview's own calendar instance - shares only the
-        /// host's fetch hook, not the community tab's selection state.</summary>
+        /// <summary>The overview's own calendar instance - shares only the host's fetch hook, not the community tab's selection state.</summary>
         public readonly UI.Components.EventsCalendarView Calendar = new();
         /// <summary>Occurrence picker cache - (event id → loaded occurrence rows).</summary>
         public readonly Dictionary<long, List<SyncshellEventOccurrenceDto>> Occurrences = new();
     }
 
     /// <summary>
-    /// Draws the planner workspace for <paramref name="page"/>.
-    /// <paramref name="events"/> are the community DTO's event set (already
-    /// visibility-filtered server-side); <paramref name="travel"/> supplies
-    /// the destination pickers - optional, like on the community surface.
+    /// Draws the planner workspace for page - events is the community DTO's visibility-filtered event set;
+    /// travel supplies the destination pickers (optional).
     /// </summary>
     public static void Draw(CommunityPageState page, SyncshellCommunityEdit edit,
         CommunityTravelHooks? travel, IReadOnlyList<SyncshellEventDto> events,
@@ -79,9 +65,6 @@ internal static class EventPlannerView
         }
     }
 
-    // ─────────────────────────────────────────────────────────────
-    // Mode A - Planner overview
-    // ─────────────────────────────────────────────────────────────
 
     private static void DrawOverviewMode(CommunityPageState page,
         SyncshellCommunityEdit edit, CommunityTravelHooks? travel,
@@ -114,7 +97,6 @@ internal static class EventPlannerView
         }
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 
-        // Toolbar - scope pills, search, list/calendar switch.
         var scopes = new[] { "Upcoming", "Past", "Pending", "All" };
         SpheneUI.Controls.Segmented("##ep-scope", ref planner.Scope, scopes);
         ImGui.SameLine(0f, SpheneUI.Spacing.X12);
@@ -130,8 +112,6 @@ internal static class EventPlannerView
             width: mw);
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 
-        // Content - managed rows (or the calendar) + the selected-event
-        // summary side by side; stacked below ~680px.
         var availX = SpheneUI.Controls.BoundedAvailX();
         var wide = availX >= 680f * scale;
         var listW = wide ? MathF.Min(availX * 0.60f, availX - 300f * scale) : availX;
@@ -166,9 +146,7 @@ internal static class EventPlannerView
         }
     }
 
-    /// <summary>Filtered, scope-sorted managed rows - click selects for the
-    /// summary panel; editing happens through the panel's Edit button so a
-    /// single click never throws the user into a form.</summary>
+    /// <summary>Filtered, scope-sorted managed rows - click selects for the summary panel; editing goes through the panel's Edit button.</summary>
     private static void DrawOverviewList(CommunityPageState page,
         SyncshellCommunityEdit edit, IReadOnlyList<SyncshellEventDto> events,
         Vector4 accent, float listW, float scale)
@@ -202,7 +180,6 @@ internal static class EventPlannerView
         }
     }
 
-    /// <summary>Scope + text filtering for the overview list.</summary>
     private static List<SyncshellEventDto> Filtered(EventPlannerState planner,
         IReadOnlyList<SyncshellEventDto> events)
     {
@@ -240,9 +217,10 @@ internal static class EventPlannerView
             _ => ("No upcoming events", "Plan the next meetup - it shows up here and on the community page."),
         };
 
-    /// <summary>A managed-event row - calendar plate, title, time ·
-    /// location meta and a right cluster with the lifecycle pill plus
-    /// attendance. Selected rows get an accent edge + border.</summary>
+    /// <summary>
+    /// A managed-event row - calendar plate, title, time, location meta, right cluster with lifecycle pill + attendance;
+    /// selected rows get an accent edge.
+    /// </summary>
     private static bool PlannerEventRow(SyncshellEventDto ev, bool selected,
         Vector4 accent, float scale)
     {
@@ -272,8 +250,7 @@ internal static class EventPlannerView
                 radius, ImDrawFlags.RoundCornersAll, MathF.Max(1f, 1.25f * scale));
         }
 
-        // Date badge - a flat tint fill + hairline in the lifecycle color,
-        // so the state survives selection without a saturated tile.
+        // Date badge - flat tint fill + hairline in the lifecycle color so the state survives selection.
         var local = ev.StartUtc.ToLocalTime();
         var plateMin = new Vector2(min.X + pad, min.Y + (h - plate) * 0.5f);
         dl.AddRectFilled(plateMin, plateMin + new Vector2(plate, plate),
@@ -297,7 +274,6 @@ internal static class EventPlannerView
         dl.AddText(new Vector2(pcx - ms.X * 0.5f, plateMin.Y + plate * 0.68f - ms.Y * 0.5f),
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(life.Plate, 0.85f)), month);
 
-        // Right cluster - lifecycle pill over the attendance line.
         var attend = ev.AttendingCount > 0 ? $"{ev.AttendingCount} going" : null;
         var rightClusterW = MathF.Max(
             ImGui.CalcTextSize(life.Text).X + 12f * scale,
@@ -343,11 +319,10 @@ internal static class EventPlannerView
         return clicked;
     }
 
-    /// <summary>Lifecycle → row styling: pill text+color, date-plate tint and
-    /// dimmed title for finished states. Selection is drawn independently
-    /// (outline+fill) and never touches these slots. The effective end
-    /// mirrors the list/calendar rule (<c>EndUtc ?? StartUtc + 4h</c>) so an
-    /// end-less event is "Live" for four hours, not indefinitely.</summary>
+    /// <summary>
+    /// Lifecycle to row styling: pill text+color, date-plate tint and dimmed title for finished states;
+    /// selection draws independently. The effective end mirrors the list rule (EndUtc ?? StartUtc + 4h).
+    /// </summary>
     internal sealed record RowLifecycle(string Text, Vector4 Color, Vector4 Plate,
         bool Dimmed);
 
@@ -368,8 +343,7 @@ internal static class EventPlannerView
                 SpheneUI.Palette.CrystalBlue, false),
         };
 
-    /// <summary>Selected-event summary - the overview's right pane: real
-    /// event metadata plus View/Edit actions.</summary>
+    /// <summary>Selected-event summary - the overview's right pane: real event metadata plus View/Edit actions.</summary>
     private static void DrawSelectedSummary(CommunityPageState page,
         SyncshellCommunityEdit edit, CommunityTravelHooks? travel,
         IReadOnlyList<SyncshellEventDto> events)
@@ -463,8 +437,7 @@ internal static class EventPlannerView
         catch (InvalidTimeZoneException) { return tzId; }
     }
 
-    /// <summary>One label→value line inside the summary cards - labels in
-    /// the muted column tone, values wrap.</summary>
+    /// <summary>One label-to-value line inside the summary cards - muted labels, wrapping values.</summary>
     private static void SummaryRow(string label, string? value)
     {
         if (string.IsNullOrEmpty(value)) return;
@@ -475,9 +448,6 @@ internal static class EventPlannerView
     private static bool CanCreate(SyncshellCommunityEdit edit)
         => (edit.CanManageEvents || edit.CanSubmit) && edit.OnSaveEvent != null;
 
-    // ─────────────────────────────────────────────────────────────
-    // Mode B - Dedicated event editor
-    // ─────────────────────────────────────────────────────────────
 
     private static void DrawEditorMode(CommunityPageState page,
         SyncshellCommunityEdit edit, CommunityTravelHooks? travel,
@@ -486,8 +456,7 @@ internal static class EventPlannerView
         var composer = page.EventComposer;
         var occurrenceEdit = composer.OccurrenceStartUtc.HasValue;
 
-        // Breadcrumb header - Back restores the overview; the draft is
-        // discarded on the way out (same semantics as the old close).
+        // Breadcrumb header - Back restores the overview. The draft is discarded on the way out.
         using (ImRaii.Group())
         {
             if (SpheneUI.Controls.SegmentButton("Event Planner",
@@ -523,9 +492,8 @@ internal static class EventPlannerView
         }
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 
-        // Columns: main form (own scroll, Save footer pinned below it) and
-        // the inspector; the inspector moves below the form when the
-        // available width can't host both.
+        // Columns:
+        // main form (own scroll, Save footer pinned) and the inspector. The inspector moves below the form at narrow widths.
         var availX = SpheneUI.Controls.BoundedAvailX();
         var availY = ImGui.GetContentRegionAvail().Y;
         var gap = SpheneUI.Spacing.CardGap.Scaled;
@@ -541,10 +509,8 @@ internal static class EventPlannerView
             var formH = MathF.Max(160f * scale, availY - footerH);
             var insH = MathF.Max(160f * scale, availY);
 
-            // Each column pushes its own bound: a raw BeginChild registers
-            // none, so dock helpers inside would measure the full page
-            // bound - that is how the footer Save used to land at the page
-            // edge and the group rect pushed the inspector off-screen.
+            // Each column pushes its own bound - a raw BeginChild registers none,
+            // so dock helpers inside would measure the full page bound.
             SpheneUI.ContentBounds.Push(new Vector2(colX, colX + formW));
             using (var _ = ImRaii.Child("##ep-form",
                    new Vector2(formW, formH), false))
@@ -565,8 +531,6 @@ internal static class EventPlannerView
             }
             SpheneUI.ContentBounds.Pop();
 
-            // Land below both columns so following content starts at the
-            // left edge again instead of tucking under the inspector.
             var bottom = colY + MathF.Max(insH,
                 formH + SpheneUI.Spacing.X4.Scaled + footerH);
             ImGui.SetCursorScreenPos(new Vector2(colX, bottom));
@@ -585,9 +549,10 @@ internal static class EventPlannerView
         }
     }
 
-    /// <summary>Section cards of the main column - details, schedule,
-    /// location, people, publishing. Every input is labeled and anchored to
-    /// the shared <see cref="LabelCol"/> column inside its card.</summary>
+    /// <summary>
+    /// Section cards of the main column - details, schedule, location, people, publishing;
+    /// every input is labeled and anchored to the shared LabelCol.
+    /// </summary>
     private static void DrawEditorForm(CommunityPageState page,
         SyncshellCommunityEdit edit,
         IReadOnlyList<SyncshellEventDto> events, float scale)
@@ -692,9 +657,7 @@ internal static class EventPlannerView
         DrawPublishingSection(composer, edit, events, occurrenceEdit);
     }
 
-    /// <summary>Label left of a control row - aligns every field to a
-    /// shared column inside the card. Returns nothing; the caller keeps
-    /// drawing controls on the same line.</summary>
+    /// <summary>Label left of a control row - aligns every field to a shared column inside the card; the caller keeps drawing on the same line.</summary>
     private static void LabelCol(string label)
     {
         var bound = SpheneUI.Layout.ContentLeftBound;
@@ -707,8 +670,7 @@ internal static class EventPlannerView
         ImGui.SetCursorPosX(left + LabelColW);
     }
 
-    /// <summary>Schedule card - labeled structured pickers, zone-aware
-    /// ambiguity choice, recurrence and reminders.</summary>
+    /// <summary>Schedule card - labeled structured pickers, zone-aware ambiguity choice, recurrence and reminders.</summary>
     private static void DrawScheduleSection(CommunityPageState page,
         CommunityEventComposer composer,
         SyncshellCommunityEdit edit, IReadOnlyList<SyncshellEventDto> events,
@@ -827,9 +789,10 @@ internal static class EventPlannerView
             description: "Local wall-clock in the selected zone - saved as UTC.");
     }
 
-    /// <summary>"Edit a specific date" - resolves the series' occurrences via
-    /// the host's calendar hook and lets the planner retarget the editor to
-    /// one exception date.</summary>
+    /// <summary>
+    /// "Edit a specific date" -
+    /// resolves the series' occurrences via the host's calendar hook and retargets the editor to one exception date.
+    /// </summary>
     private static void DrawOccurrencePicker(CommunityEventComposer composer,
         SyncshellCommunityEdit edit, IReadOnlyList<SyncshellEventDto> events,
         EventPlannerState planner)
@@ -885,16 +848,13 @@ internal static class EventPlannerView
         }
     }
 
-    /// <summary>People card - creator identity, organizer picker and the
-    /// labeled capacity field. Members resolve by display name; the draft
-    /// stores UIDs only.</summary>
+    /// <summary>People card - creator identity, organizer picker and the labeled capacity field; the draft stores UIDs only.</summary>
     private static void DrawPeopleSection(CommunityEventComposer composer,
         SyncshellCommunityEdit edit)
     {
         SpheneUI.Layout.HeadedSurface("People", () =>
         {
-            // Creator identity - first organizer of an existing event, or
-            // the editor themselves for a new one.
+            // Creator identity - first organizer of an existing event, or the editor for a new one.
             if (composer.EditId == 0)
             {
                 SummaryRow("Creator", "You - saved as the event's creator.");
@@ -968,9 +928,7 @@ internal static class EventPlannerView
                 string.Equals(o.Uid, uid, StringComparison.Ordinal)).Label
             ?? edit.MemberLabel?.Invoke(uid) ?? "Unknown user";
 
-    /// <summary>Publishing card - visibility + moderation state, then a
-    /// visually separated destructive zone for cancel/delete. Save lives in
-    /// the pinned footer.</summary>
+    /// <summary>Publishing card - visibility + moderation state, then a separated destructive zone; Save lives in the pinned footer.</summary>
     private static void DrawPublishingSection(CommunityEventComposer composer,
         SyncshellCommunityEdit edit, IReadOnlyList<SyncshellEventDto> events,
         bool occurrenceEdit)
@@ -1029,8 +987,7 @@ internal static class EventPlannerView
         }, FontAwesomeIcon.GlobeAmericas);
     }
 
-    /// <summary>Pinned action row under the scrolling form - Discard on the
-    /// left, the primary Save right; member drafts sit between them.</summary>
+    /// <summary>Pinned action row under the scrolling form - Discard left, primary Save right.</summary>
     private static void DrawEditorFooter(
         SyncshellCommunityEdit edit, IReadOnlyList<SyncshellEventDto> events,
         CommunityEventComposer composer)
@@ -1084,13 +1041,11 @@ internal static class EventPlannerView
         }
     }
 
-    // ─────────────────────────────────────────────────────────────
-    // Right-side inspector
-    // ─────────────────────────────────────────────────────────────
 
-    /// <summary>The inspector column - live event summary, per-section
-    /// validation status and the preview affordance. Everything reads real
-    /// composer state; nothing is fabricated.</summary>
+    /// <summary>
+    /// The inspector column - live event summary, per-section validation status and the preview affordance;
+    /// everything reads real composer state.
+    /// </summary>
     private static void DrawInspector(
         SyncshellCommunityEdit edit, CommunityTravelHooks? travel,
         CommunityEventComposer composer)
@@ -1176,8 +1131,7 @@ internal static class EventPlannerView
         }, FontAwesomeIcon.ClipboardCheck);
     }
 
-    /// <summary>One validation line - check or warning icon, section name,
-    /// and the specific problem so the user knows where to look.</summary>
+    /// <summary>One validation line - check/warning icon, section name and the specific problem.</summary>
     private static void CheckRow(string section, bool ok, string? problem)
     {
         if (ok)

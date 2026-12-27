@@ -180,15 +180,16 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         }
     }
 
-    /// <summary>Last bypass mode observed through reflection on BypassEmote's
-    /// generated configuration - <c>null</c> until the plugin's mode could be
-    /// read, also cleared when it unloads. 0 = DirectPlay, 1 = EmoteSwap.</summary>
+    /// <summary>
+    /// Last bypass mode observed through reflection on BypassEmote's generated configuration - null until readable,
+    /// cleared on unload; 0 = DirectPlay, 1 = EmoteSwap.
+    /// </summary>
     public int? ObservedBypassMode { get; private set; }
 
-    /// <summary>Stores the preferred bypass mode (0 = DirectPlay, 1 = EmoteSwap)
-    /// and applies it to the live plugin when reachable - the path the Sphene
-    /// settings surface and the mode prompt share so a choice made inside
-    /// Sphene never counts as an external change.</summary>
+    /// <summary>
+    /// Stores the preferred bypass mode (0 = DirectPlay, 1 = EmoteSwap) and applies it to the live plugin when reachable -
+    /// the shared path so a choice made inside Sphene never counts as an external change.
+    /// </summary>
     public void SetPreferredMode(int mode)
     {
         _configService.Current.BypassEmoteModePreference = mode;
@@ -196,12 +197,10 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         ApplyBypassMode(mode);
     }
 
-    /// <summary>Invokes BypassEmote's own <c>ModeSwitcher.Apply</c> for the given
-    /// mode - the same code path its settings UI uses, including the clean
-    /// teardown (swap-mod deselect, loop stop, redraw) and config persistence.
-    /// Reflection because the IPC surface (v4.x) exposes state gates only, no
-    /// configuration gate; every step is presence-checked so a renamed or
-    /// removed upstream API just logs and skips.</summary>
+    /// <summary>
+    /// Invokes BypassEmote's own ModeSwitcher.Apply - the same path its settings UI uses;
+    /// reflection since the IPC surface exposes no configuration gate.
+    /// </summary>
     public void ApplyBypassMode(int mode)
     {
         try
@@ -226,10 +225,10 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         }
     }
 
-    /// <summary>Reads the live bypass mode back from BypassEmote's generated
-    /// static <c>Configuration</c> class (<c>SelfBypassMode</c> is a
-    /// NoireSetting whose <c>Value</c> property holds the enum). Returns null
-    /// when any link of the chain is missing.</summary>
+    /// <summary>
+    /// Reads the live bypass mode from BypassEmote's generated static Configuration class (SelfBypassMode is a NoireSetting
+    /// whose Value holds the enum) - null when any link of the chain is missing.
+    /// </summary>
     private int? ReadBypassMode()
     {
         try
@@ -255,10 +254,10 @@ public sealed class IpcCallerBypassEmote : IIpcCaller
         }
     }
 
-    /// <summary>Compares the live bypass mode against the configured Sphene
-    /// preference once the API comes up. A divergence means the user changed
-    /// the mode outside Sphene - surfaces the explanatory prompt once per
-    /// session instead of silently fighting the user's other choice.</summary>
+    /// <summary>
+    /// Compares the live bypass mode against the configured Sphene preference once the API comes up -
+    /// a divergence means the user changed it outside Sphene; surfaces the explanatory prompt once per session.
+    /// </summary>
     private void EvaluateBypassMode()
     {
         var actual = ReadBypassMode();

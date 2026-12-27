@@ -110,7 +110,6 @@ public class PlayerDataFactory
 
         _logger.LogDebug("Building character data for {obj}", playerRelatedObject);
 
-        // wait until chara is not drawing and present so nothing spontaneously explodes
         await _dalamudUtil.WaitWhileCharacterIsDrawing(_logger, playerRelatedObject, Guid.NewGuid(), 30000, ct: ct).ConfigureAwait(false);
         int totalWaitTime = 10000;
         while (!await _dalamudUtil.IsObjectPresentAsync(await _dalamudUtil.CreateGameObjectAsync(playerRelatedObject.Address).ConfigureAwait(false)).ConfigureAwait(false) && totalWaitTime > 0)
@@ -162,7 +161,6 @@ public class PlayerDataFactory
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-        // Create initial FileReplacements from resolved paths
         fragment.FileReplacements =
                 new HashSet<FileReplacement>(resolvedPaths.Select(c => new FileReplacement([.. c.Value], c.Key, isActive: true)), FileReplacementComparer.Instance)
                 .Where(p => p.HasFileReplacement).ToHashSet();
@@ -216,13 +214,11 @@ public class PlayerDataFactory
 
         _logger.LogDebug("Handling transient update for {obj}", playerRelatedObject);
 
-        // capture lazy paths (scd/avfx/atex/...) visible in static resolution into the
-        // transient cache before anything else: static coverage of those types vanishes
-        // when the game unloads the resource, but the persisted cache keeps them flowing
+        // Capture lazy paths (scd/avfx/atex/...) visible in static resolution into the transient cache:
+        // static coverage vanishes when the game unloads the resource, but the persisted cache keeps them flowing.
         var staticGamePaths = activeStaticReplacements.SelectMany(c => c.GamePaths).ToList();
         _transientResourceManager.CaptureLazyPathsAsTransient(objectKind, staticGamePaths);
 
-        // remove all potentially gathered paths from the transient resource manager that are resolved through static resolving
         _transientResourceManager.ClearTransientPaths(objectKind, staticGamePaths);
 
         await ReconcileStableUnionWithLiveResolutions(playerRelatedObject, objectKind, stableUnionContextKey, staticGamePaths, ct).ConfigureAwait(false);
@@ -233,7 +229,6 @@ public class PlayerDataFactory
             objectKind, stableUnionContextKey, stableUnionMerge.ActiveReplacementCount, stableUnionMerge.UnionEntryCount,
             stableUnionMerge.NewlyObservedCount, stableUnionMerge.ResolutionConflictCount);
 
-        // get all remaining paths and resolve them
         var transientPaths = ManageSemiTransientData(objectKind);
         if (objectKind == ObjectKind.MinionOrMount && minionOrMountModelId != 0)
         {
@@ -252,8 +247,6 @@ public class PlayerDataFactory
         foreach (var replacement in resolvedTransientPaths.Select(c => new FileReplacement([.. c.Value], c.Key, isActive: false)).OrderBy(f => f.ResolvedPath, StringComparer.Ordinal))
         {
             if (!replacement.HasFileReplacement) continue;
-            // stable union entries already carry these game paths; the semi-transient copy exists
-            // only for paths the scan has not attributed to this object context yet.
             if (replacement.GamePaths.Any(unionGamePathSet.Contains)) continue;
             _logger.LogDebug("=> {repl}", replacement);
             fragment.FileReplacements.Add(replacement);
@@ -275,11 +268,9 @@ public class PlayerDataFactory
             _logger.LogDebug("Rejected {count} cache-resolved outgoing sender replacements for {kind}", cacheResolvedRemoved, objectKind);
         }
 
-        // make sure we only return data that actually has file replacements
         fragment.FileReplacements = new HashSet<FileReplacement>(fragment.FileReplacements.Where(v => v.HasFileReplacement).OrderBy(v => v.ResolvedPath, StringComparer.Ordinal), FileReplacementComparer.Instance);
         _logger.LogDebug("Outgoing replacement composition for {kind}: {composition}", objectKind, BuildReplacementPathComposition(fragment.FileReplacements));
 
-        // gather up data from ipc
         Task<string> getHeelsOffset = _ipcManager.Heels.GetOffsetAsync();
         Task<string> getGlamourerData = _ipcManager.Glamourer.GetCharacterCustomizationAsync(playerRelatedObject.Address);
         Task<string?> getCustomizeData = _ipcManager.CustomizePlus.GetScaleAsync(playerRelatedObject.Address);
@@ -371,13 +362,12 @@ public class PlayerDataFactory
         return result;
     }
 
-    // Union memory replays observation-time resolutions, but mod option changes do not produce
-    // load events for lazy resources (sounds stream only while playing) and penumbra's object
-    // resource tree carries no unloaded entries - so neither static enumeration nor memory can
-    // reflect a resolution change on their own. Re-resolving the remembered game paths against
-    // the object's live collection closes the gap: changed resolutions update, pass-through
-    // resolutions (mod removed) drop the entry so removals propagate instead of replaying
-    // stale redirects forever. Statically covered paths are already fresh and skipped.
+    // Union memory replays observation-time resolutions,
+    // but mod option changes produce no load events for lazy resources and penumbra's object resource tree carries no
+    // unloaded entries. Re-resolving the remembered game paths against the live collection closes the gap:
+    // changed resolutions update,
+    // pass-through resolutions (mod removed) drop the entry so removals propagate. Statically covered paths are already
+    // fresh and skipped.
     private async Task ReconcileStableUnionWithLiveResolutions(GameObjectHandler playerRelatedObject, ObjectKind objectKind, string stableUnionContextKey, List<string> staticGamePaths, CancellationToken ct)
     {
         var unionEntries = _transientResourceManager.GetStableUnionEntries(stableUnionContextKey);
@@ -458,11 +448,9 @@ public class PlayerDataFactory
         LogPassThroughDiagnostics(objectKind, stableUnionContextKey, playerRelatedObject, passThroughGamePaths, passThroughRemembered, resolutionCollectionId, resolutionCollectionName);
     }
 
-    // pass-through sightings are the flap investigation evidence: which path oscillates, how often
-    // the streak broke (flap resets), what the union remembers, which collection answered the
-    // resolution and whether a penumbra mod settings change correlates. a mod that only exists in
-    // a different collection than the one answering here produces exactly this pattern, so the
-    // collection identity is the decisive clue.
+    // Pass-through sightings are flap-investigation evidence: which path oscillates, how often the streak broke,
+    // what the union remembers, which collection answered and whether a mod settings change correlates -
+    // the collection identity is the decisive clue.
     private void LogPassThroughDiagnostics(ObjectKind objectKind, string stableUnionContextKey, GameObjectHandler playerRelatedObject,
         List<string> passThroughGamePaths, Dictionary<string, string> passThroughRemembered, Guid resolutionCollectionId, string resolutionCollectionName)
     {
@@ -572,7 +560,6 @@ public class PlayerDataFactory
             
             if (skeletonIndices != null)
             {
-                // 105 is the maximum vanilla skellington spoopy bone index
                 if (skeletonIndices.All(k => k.Value.Max() <= 105))
                 {
                     _logger.LogTrace("All indices of {path} are <= 105, ignoring", file.ResolvedPath);

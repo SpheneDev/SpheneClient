@@ -56,11 +56,10 @@ public record BypassEmoteReadyMessage : MessageBase;
 public record LifestreamTravelStateChangedMessage(LifestreamTravelStatus Status) : MessageBase;
 public record BypassEmoteMessage(string BypassEmoteData) : MessageBase;
 
-/// <summary>BypassEmote's live bypass mode diverged from the configured
-/// Sphene preference - the change happened outside Sphene (the plugin's own
-/// settings UI). Carries the observed upstream mode value (0 = DirectPlay,
-/// 1 = EmoteSwap); the prompt window explains the tradeoffs once per
-/// session.</summary>
+/// <summary>
+/// BypassEmote's live mode diverged from the configured preference - carries the observed upstream mode;
+/// the prompt explains tradeoffs once per session.
+/// </summary>
 public record BypassEmoteModePromptMessage(int ActualMode) : MessageBase;
 public record PairCharacterDataAppliedMessage(nint CharacterAddress, string? Uid = null, bool IsDataChange = true, bool IsModDataChange = false, string? ChangeSummary = null, bool LazyPlaybackContentChanged = false, bool PlayerObjectRedrawn = false) : MessageBase;
 public record BypassEmoteUpdateMessage(string BypassEmoteData, string DataHash) : MessageBase;
@@ -114,17 +113,15 @@ public enum PhotoStudioTarget
     ProfileRowImage,
     /// <summary>Free-form photo for the own profile gallery.</summary>
     ProfileGalleryPhoto,
-    /// <summary>3:1 event banner (1200×400) - the event detail header.</summary>
+    /// <summary>3:1 event banner (1200x400) - the event detail header.</summary>
     EventBanner,
-    /// <summary>16:9 event preview image (800×450) - list and card contexts.</summary>
+    /// <summary>16:9 event preview image (800x450) - list and card contexts.</summary>
     EventPreview,
-    /// <summary>3:1 announcement hero banner (1200×400) - News &amp; Updates articles.</summary>
+    /// <summary>3:1 announcement hero banner (1200x400) - News &amp; Updates articles.</summary>
     AnnouncementBanner,
 }
 
-/// <summary>Opens the photo studio. A null <paramref name="FilePath"/> starts in the
-/// built-in file browser; a path jumps straight into the editor. <paramref name="OnPrepared"/>
-/// runs once the user confirms - it receives the encoded upload payload.</summary>
+/// <summary>Opens the photo studio - null FilePath starts the browser, a path jumps into the editor; OnPrepared runs on confirm.</summary>
 public record OpenPhotoStudioMessage(string? FilePath, PhotoStudioTarget Target,
     Action<Sphene.Utils.ImageUploadProcessor.Prepared> OnPrepared) : MessageBase;
 public record PlayerUploadingMessage(GameObjectHandler Handler, bool IsUploading) : MessageBase;
@@ -168,22 +165,19 @@ public enum ModSharingTab
 public record OpenModSharingWindow(ModSharingTab Tab) : MessageBase;
 public record ChatMessageReceivedMessage(ChatMessageDto Message) : MessageBase;
 
-/// <summary>A chat entry is display-ready (plaintext or successfully opened
-/// copy). <paramref name="OtherUid"/> keys the conversation; the entry
-/// carries the resolved text for previews.</summary>
+/// <summary>A chat entry is display-ready - OtherUid keys the conversation; the entry carries the resolved text for previews.</summary>
 public record ChatMessageReadyMessage(string OtherUid, Services.ChatEntry Entry) : MessageBase;
 
-/// <summary>A peer's published chat encryption key material changed after the
-/// client first learned it - the conversation UI surfaces a warning.</summary>
+/// <summary>A peer's published chat encryption key material changed after first sight - the conversation UI surfaces a warning.</summary>
 public record ChatPeerKeyChangedMessage(string OtherUid) : MessageBase;
 
-/// <summary>Device keys were restored from the encrypted account key backup -
-/// entries that previously failed to open may now decrypt.</summary>
+/// <summary>Device keys were restored from the encrypted account key backup - entries that failed to open may now decrypt.</summary>
 public record ChatKeysRestoredMessage : MessageBase;
 
-/// <summary>The server-stored chat key backup exists but cannot be unwrapped
-/// with the current secret and cannot be proven locally-authored - it is
-/// preserved unchanged and all local keys remain.</summary>
+/// <summary>
+/// The server-stored chat key backup exists but cannot be unwrapped or proven locally-authored -
+/// it is preserved unchanged and all local keys remain.
+/// </summary>
 public record ChatKeyVaultBlockedMessage(long Revision) : MessageBase;
 
 public enum SpheneHubPage
@@ -206,8 +200,7 @@ public enum SpheneHubPage
     SupportReport = 16
 }
 
-/// <summary>A public-profile follow edge changed - followers of the
-/// "Following" feed and open profile views refresh against the new set.</summary>
+/// <summary>A public-profile follow edge changed - followers of the "Following" feed and open profile views refresh.</summary>
 public record PublicFollowChangedMessage(string TargetUid, bool Following) : MessageBase;
 public enum SyncshellHubSubPage
 {
@@ -218,9 +211,7 @@ public enum SyncshellHubSubPage
     Following = 4
 }
 
-/// <summary>Friend-detail tab - matches <see cref="Sphene.UI.Hub.SpheneHubUi"/>'s
-/// friend tab order (Profile/Gallery/Chronicles/Chat/Activity). Used by
-/// <see cref="OpenSpheneHubMessage.FriendSub"/> to deep-link into one tab.</summary>
+/// <summary>Friend-detail tab - matches SpheneHubUi's friend tab order; used by OpenSpheneHubMessage.FriendSub to deep-link into one tab.</summary>
 public enum FriendHubSubPage
 {
     Profile = 0,
@@ -230,74 +221,57 @@ public enum FriendHubSubPage
     Activity = 4
 }
 public record OpenSpheneHubMessage(SpheneHubPage? Page = null, string? GroupGid = null, Pair? Friend = null, bool EditProfile = false, SyncshellHubSubPage? SyncshellSub = null,
-    /// <summary>Prefill target for the Join subpage - discovery CTAs hand the
-    /// shell gid straight to the join flow instead of making users retype it.</summary>
+    /// <summary>Prefill target for the Join subpage - discovery CTAs hand the shell gid straight to the join flow.</summary>
     string? JoinGid = null,
-    /// <summary>Community deep-link - lands on the shell's community page
-    /// opened at this section (and scrolled to <see cref="CommunityItemId"/>).</summary>
+    /// <summary>Community deep-link - lands on the shell's community page opened at this section (scrolled to CommunityItemId).</summary>
     SyncshellCommunitySection? CommunitySection = null, long? CommunityItemId = null,
-    /// <summary>Syncshell detail-tab deep-link - <see cref="Sphene.UI.Hub.SpheneHubUi"/>'s
-    /// internal tab enum as int (Community = 0 ..., EventPlanner = 5); the hub maps
-    /// it when <paramref name="GroupGid"/> is set.</summary>
+    /// <summary>Syncshell detail-tab deep-link - SpheneHubUi's internal tab enum as int; the hub maps it when GroupGid is set.</summary>
     int? DetailTab = null,
-    /// <summary>Event-Planner deep-link - opens this event in the planner
-    /// editor once the community cache lands; the optional occurrence start
-    /// scopes the edit to one series date.</summary>
+    /// <summary>
+    /// Event-Planner deep-link - opens this event in the planner editor once the community cache lands;
+    /// the optional occurrence start scopes the edit to one series date.
+    /// </summary>
     long? EditEventId = null, SyncshellEventOccurrenceDto? EditOccurrence = null,
-    /// <summary>Friend-detail deep-link - opens <paramref name="Friend"/> on
-    /// this tab instead of the default Profile tab.</summary>
+    /// <summary>Friend-detail deep-link - opens Friend on this tab instead of the default Profile tab.</summary>
     FriendHubSubPage? FriendSub = null,
-    /// <summary>Chronicle deep-link - opens the blog post in the reader on the
-    /// owner's Chronicles tab (own profile when <paramref name="ChronicleOwnerUid"/>
-    /// is null/self, the friend's page otherwise) and scrolls the discussion to
-    /// <paramref name="FocusCommentId"/> when set.</summary>
+    /// <summary>
+    /// Chronicle deep-link -
+    /// opens the blog post in the reader on the owner's Chronicles tab and scrolls the discussion to FocusCommentId when set.
+    /// </summary>
     string? ChronicleOwnerUid = null, long? ChroniclePostId = null,
     long? FocusCommentId = null,
-    /// <summary>Public-profile deep-link - opens the Community-Hub-visible
-    /// profile for this uid (neutral unavailable state when not shared).
-    /// Optional <paramref name="ChroniclePostId"/>/<paramref name="FocusCommentId"/>
-    /// land inside the public reader.</summary>
+    /// <summary>
+    /// Public-profile deep-link - opens the Community-Hub-visible profile for this uid;
+    /// optional ChroniclePostId/FocusCommentId land inside the public reader.
+    /// </summary>
     string? PublicProfileUid = null, bool OpenDiscussion = false, long? NewsArticleId = null,
-    /// <summary>Settings/Supporter deep-link - SettingsUi.SettingsPage as int;
-    /// carried through hub history like every other embedded-section subpage.</summary>
+    /// <summary>Settings/Supporter deep-link - SettingsUi.SettingsPage as int, carried through hub history.</summary>
     int? SettingsSub = null,
-    /// <summary>Generic embedded-section deep-link - the target section's page
-    /// enum as int (CharacterData/Debug/ModSharing/DataAnalysis); mapped by the
-    /// hub's sub-page dispatch, carried through hub history.</summary>
+    /// <summary>Generic embedded-section deep-link - the target section's page enum as int, mapped by the hub's sub-page dispatch.</summary>
     int? SubPage = null) : MessageBase;
 
-/// <summary>The user opened a DM conversation - unread surfaces (inbox row,
-/// badges) for that peer should clear.</summary>
+/// <summary>The user opened a DM conversation - unread surfaces for that peer should clear.</summary>
 public record ChatConversationOpenedMessage(string OtherUid) : MessageBase;
 
-/// <summary>The peer's client acknowledged delivery of the caller's
-/// messages - sent-state flips to delivered on their own-sent rows.</summary>
+/// <summary>The peer's client acknowledged delivery of the caller's messages - sent-state flips to delivered.</summary>
 public record ChatPeerDeliveredMessage(UserData User) : MessageBase;
 
-/// <summary>The peer marked the caller's messages read - sent/delivered
-/// state flips to read on their own-sent rows.</summary>
+/// <summary>The peer marked the caller's messages read - state flips to read on own-sent rows.</summary>
 public record ChatPeerReadMessage(UserData User) : MessageBase;
 
-/// <summary>The caller's syncshell bookmarks changed - the Followed surface
-/// reloads instead of holding a stale list.</summary>
+/// <summary>The caller's syncshell bookmarks changed - the Followed surface reloads.</summary>
 public record SyncshellFavoritesChangedMessage : MessageBase;
 
-/// <summary>Opens the Event Planner live-preview popout for the draft -
-/// the window binds the composer, so edits update the preview live and
-/// nothing is saved or sent. <paramref name="Community"/> carries the host's
-/// effective community aggregate (banner, tabs, gallery, the saved event)
-/// so the preview can render the real attendee page with the draft
-/// overlaid; <paramref name="GroupInfo"/> supplies the full group record
-/// for hero identity where the host has one.</summary>
+/// <summary>Opens the Event Planner live-preview popout for the draft - binds the composer; nothing saves.</summary>
 internal record OpenEventPreviewMessage(GroupData Group,
     Sphene.API.Dto.Group.SyncshellCommunityDto Community,
     Sphene.API.Dto.Group.GroupFullInfoDto? GroupInfo,
     Sphene.UI.Syncshell.SyncshellCommunityView.CommunityEventComposer Composer) : MessageBase;
 
-/// <summary>Opens the Chronicle Live Preview bound to the editor's draft.
-/// The window binds the <see cref="Sphene.UI.Chronicles.ChronicleComposer"/>
-/// so unsaved edits update the preview live; the author name/accent are
-/// snapshot at open so the preview mirrors the published identity.</summary>
+/// <summary>
+/// Opens the Chronicle Live Preview bound to the editor's draft -
+/// the window binds the ChronicleComposer so unsaved edits update live; author name/accent are snapshot at open.
+/// </summary>
 internal record OpenChroniclePreviewMessage(
     Sphene.UI.Chronicles.ChronicleComposer Composer, string AuthorUid,
     string AuthorDisplayName, System.Numerics.Vector4 Accent) : MessageBase;
@@ -347,36 +321,31 @@ public record CompactUiStickToSettingsMessage(bool Enabled, Vector2 SettingsPos,
 
 public record OpenPairRequestsUiMessage : SameThreadMessage;
 
-// Opens the New Options window as a preview for one specific release tag,
-// regardless of the seen state - development tooling, nothing publishes this
-// outside devbridge builds.
+// Opens the New Options window as a preview for one release tag, regardless of seen state - dev tooling,
+// devbridge builds only.
 public record OpenNewOptionsPreviewMessage(string Tag) : SameThreadMessage;
 
-// Server announcements · publish pushes carry the DTO for the toast,
-// changed asks every cache to invalidate.
+// Server announcements - publish pushes carry the DTO for the toast, changed asks every cache to invalidate.
 public record AnnouncementPublishedMessage(Sphene.API.Dto.Announcement.AnnouncementDto Announcement) : MessageBase;
 public record AnnouncementsChangedMessage : MessageBase;
 public record AdminSupportReportCreatedMessage(Sphene.API.Dto.Support.SupportReportSummaryDto Report) : MessageBase;
 public record AdminSupportReportDeletedMessage(Sphene.API.Dto.Support.SupportReportDeletedDto Report) : MessageBase;
 
-// Local Dalamud crash-artifact reporting. Payload objects remain client-side.
-// Presentation projections transport only redacted inbox metadata.
+// Local Dalamud crash-artifact reporting -
+// payload objects stay client-side. Projections transport only redacted inbox metadata.
 public record CrashReportDetectedMessage(CrashArtifactInfo Artifact, int AdditionalCrashCount) : MessageBase;
 public record OpenCrashSupportReportMessage(CrashArtifactInfo Artifact, int AdditionalCrashCount = 0) : MessageBase;
 public record CrashReportDismissedMessage(string ArtifactKey) : MessageBase;
 public record CrashReportSubmittedMessage(string ArtifactKey) : MessageBase;
 public record CrashReportHandledMessage(string ArtifactKey) : MessageBase;
 
-// Community content changed on a syncshell · caches for that shell invalidate.
 public record CommunityChangedMessage(Sphene.API.Dto.Group.CommunityChangedDto Community) : MessageBase;
 public record CommunityReactionWrittenMessage : MessageBase;
 public record UserReactionChangedMessage(Sphene.API.Dto.Group.UserReactionChangedDto Reaction) : MessageBase;
 public record OpenAuthorProfileMessage(string Uid) : MessageBase;
 
-// A durable user notification was pushed by the server.
 public record UserNotificationReceivedMessage(Sphene.API.Dto.User.UserNotificationDto Notification) : MessageBase;
 
-// Area-bound syncshell messages
 public record AreaBoundJoinRequestMessage(AreaBoundJoinRequestDto JoinRequest) : MessageBase;
 public record AreaBoundJoinResponseMessage(AreaBoundJoinResponseDto JoinResponse) : MessageBase;
 public record AreaBoundLocationChangedMessage(LocationInfo NewLocation, LocationInfo? PreviousLocation) : MessageBase;

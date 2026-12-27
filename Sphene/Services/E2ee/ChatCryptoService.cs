@@ -12,11 +12,8 @@ using System.Text.Json.Serialization;
 namespace Sphene.Services.E2ee;
 
 /// <summary>
-/// Client-side E2EE coordinator for private chat. Owns the device identity
-/// (via <see cref="ChatKeyStore"/>), publishes the public key, seals outgoing
-/// messages to every active device of both participants (HPKE RFC 9180 Auth
-/// mode), opens incoming copies and tracks peer key material with a
-/// trust-on-first-use cache so unexpected key changes surface in the UI.
+/// E2EE coordinator for private chat: device identity, key publish,
+/// HPKE-Auth sealing to every active device of both participants, TOFU tracking.
 /// </summary>
 public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHostedService
 {
@@ -34,7 +31,7 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
     private readonly ChatKeyStore _keyStore;
     private readonly string _tofuPath;
 
-    /// <summary>uid → (deviceId → key) session cache.</summary>
+    /// <summary>uid -> (deviceId -> key) session cache.</summary>
     private readonly ConcurrentDictionary<string, Dictionary<string, ChatDeviceKeyDto>> _keyCache
         = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTime> _keyFetchedAt
@@ -59,14 +56,11 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         _tofuPath = Path.Combine(configDirectory, "chat-e2ee", "tofu.json");
         Mediator.Subscribe<ConnectedMessage>(this, (m) =>
         {
-            // Publish/renew the device key on every connect - cheap upsert.
             _publishedThisSession = false;
             InvalidateKeyCache();
             _ = EnsureIdentityPublishedAsync();
         });
-        // A peer may have rotated keys while we were offline - cached key
-        // material across a reconnect can seal to dead keys, producing
-        // messages the recipient can never open.
+        // A peer may have rotated keys while we were offline - cached key material across a reconnect can seal to dead keys.
         Mediator.Subscribe<HubReconnectedMessage>(this, _ => InvalidateKeyCache());
         Mediator.Subscribe<HubClosedMessage>(this, _ => _publishedThisSession = false);
     }
@@ -107,8 +101,7 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         }
     }
 
-    /// <summary>Active device keys for the given UIDs (own included), from the
-    /// session cache or the server. Peer keys run the TOFU comparison.</summary>
+    /// <summary>Active device keys for the given UIDs (own included), from the session cache or the server; peer keys run the TOFU comparison.</summary>
     public async Task<Dictionary<string, Dictionary<string, ChatDeviceKeyDto>>> GetDeviceKeysAsync(
         IEnumerable<string> uids, bool forceRefresh = false)
     {
@@ -152,15 +145,10 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         return result;
     }
 
-    /// <summary>Seals <paramref name="text"/> into one copy per active device
-    /// of the sealer AND of the other conversation participant - both sides
-    /// must be able to read history. <paramref name="authorUid"/>/
-    /// <paramref name="recipientUid"/> are the row's original fields (bound
-    /// into the envelope); <paramref name="sealerUid"/> is the account
-    /// producing the seal and <paramref name="otherPartyUid"/> is the other
-    /// participant. For native sends sealer==author and otherParty==recipient;
-    /// for migration they differ from the row fields. Returns a failure enum
-    /// instead of throwing.</summary>
+    /// <summary>
+    /// Seals text into one copy per active device of sealer and other party (both read history).
+    /// Returns a failure enum instead of throwing.
+    /// </summary>
     public async Task<ChatSealResult> SealAsync(string authorUid, string recipientUid,
         string sealerUid, string otherPartyUid, string text, Guid messageId,
         ChatMessageKind kind, DateTime sentAtUtc)
@@ -169,9 +157,7 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         {
             await EnsureIdentityPublishedAsync().ConfigureAwait(false);
         }
-        // Storage keeps microsecond precision - seal the normalized value so
-        // persisted and sealed timestamps stay bit-identical (the AAD also
-        // quantizes, this keeps the stored data clean).
+        // Storage keeps microsecond precision - seal the normalized value so persisted and sealed timestamps stay bit-identical.
         sentAtUtc = ChatEnvelope.NormalizeTimestamp(sentAtUtc);
         var devices = await GetDeviceKeysAsync([sealerUid, otherPartyUid])
             .ConfigureAwait(false);
@@ -216,9 +202,10 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         return new(copies, ChatSealFailure.None);
     }
 
-    /// <summary>Tries to open the caller-addressed copies of a sealed row.
-    /// True on success - false means no local device key could authenticate
-    /// the copy (undecryptable display state; never render the blob).</summary>
+    /// <summary>
+    /// Tries to open the caller-addressed copies of a sealed row -
+    /// false means no local device key could authenticate a copy (undecryptable display state; never render the blob).
+    /// </summary>
     public bool TryOpen(ChatMessageDto dto, out string text)
     {
         text = string.Empty;
@@ -244,9 +231,6 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
             }
             catch (CryptographicException ex)
             {
-                // A copy addressed to a local device failed authentication -
-                // suspicious, but other copies may target other local devices
-                // and still open; keep trying before declaring undecryptable.
                 Logger.LogWarning(ex, "Chat copy for device {Device} failed authentication",
                     copy.ForDeviceId);
             }
@@ -259,9 +243,10 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         return false;
     }
 
-    /// <summary>Opens with the canonical microsecond AAD, then the bounded
-    /// raw-tick candidate window so rows sealed before the timestamp-
-    /// precision fix remain readable instead of becoming placeholders.</summary>
+    /// <summary>
+    /// Opens with the canonical microsecond AAD,
+    /// then the bounded raw-tick candidate window so rows sealed before the timestamp-precision fix remain readable.
+    /// </summary>
     private static string OpenWithLegacyFallback(byte[] blob, ECDiffieHellman handle,
         byte[] sealerPublicKey, ChatEnvelope.EnvelopeContext context)
     {
@@ -273,16 +258,16 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         return text;
     }
 
-    /// <summary>True when the peer's published key material changed since we
-    /// first saw it (key rotation/reinstall) - the UI surfaces a warning
-    /// until the user re-verifies or dismisses.</summary>
+    /// <summary>
+    /// True when the peer's published key material changed since first seen (rotation/reinstall) -
+    /// the UI warns until re-verified or dismissed.
+    /// </summary>
     public bool PeerKeyChanged(string uid) => _keyChanged.ContainsKey(uid);
 
     /// <summary>Dismisses the key-change warning after user acknowledgement.</summary>
     public void DismissPeerKeyChange(string uid) => _keyChanged.TryRemove(uid, out _);
 
-    /// <summary>Pairwise safety number for manual verification - SHA-256 over
-    /// both users' sorted device fingerprints. Displayed in grouped hex.</summary>
+    /// <summary>Pairwise safety number for manual verification - SHA-256 over both users' sorted device fingerprints, shown in grouped hex.</summary>
     public async Task<string?> ComputeSafetyNumberAsync(string ownUid, string otherUid)
     {
         var devices = await GetDeviceKeysAsync([ownUid, otherUid], forceRefresh: true)
@@ -316,8 +301,7 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         return string.Join(' ', hex.Chunk(8).Select(c => new string(c)).Take(4));
     }
 
-    /// <summary>Fingerprint of the peer's most recently published cached
-    /// device key; null while the peer's keys are unknown.</summary>
+    /// <summary>Fingerprint of the peer's most recently published cached device key; null while unknown.</summary>
     public string? PeerFingerprint(string uid)
     {
         if (!_keyCache.TryGetValue(uid, out var devices) || devices.Count == 0)
@@ -328,9 +312,10 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         return FingerprintText(newest.PublicKey);
     }
 
-    /// <summary>Generates a fresh device identity, publishes it and revokes
-    /// the previous device key. Old key files stay so previously received
-    /// ciphertexts remain decryptable.</summary>
+    /// <summary>
+    /// Generates a fresh device identity, publishes it and revokes the previous key -
+    /// old key files stay so received ciphertexts remain decryptable.
+    /// </summary>
     public async Task RotateIdentityAsync()
     {
         string? previousDeviceId;
@@ -359,10 +344,10 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         _keyCache.Clear();
     }
 
-    /// <summary>TOFU: flags unexpected key material changes for a peer.
-    /// New devices appearing or old devices vanishing alone are normal;
-    /// changed key bytes under a known device id, or a full identity reset
-    /// after keys existed, are surfaced.</summary>
+    /// <summary>
+    /// TOFU: flags unexpected peer key changes - added/removed devices are normal;
+    /// changed key bytes or a full identity reset are surfaced.
+    /// </summary>
     private void CheckTofu(string uid, Dictionary<string, ChatDeviceKeyDto> devices)
     {
         var own = _apiController.UID ?? string.Empty;
@@ -386,8 +371,8 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
                 }
                 seen[deviceId] = fp;
             }
-            // Full identity reset: every previously seen device id is gone but
-            // the peer is publishing new devices - surfaces like a key change.
+            // Full identity reset: every previously seen device id is gone but the peer publishes new devices -
+            // surfaces like a key change.
             var allGone = previousIds.Count > 0 && devices.Count > 0
                 && previousIds.All(id => !devices.ContainsKey(id));
             if (allGone) changed = true;
@@ -403,15 +388,13 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
             }
             else if (devices.Count == 0)
             {
-                // All devices revoked - drop the baseline; next publish is a
-                // fresh identity, not a silent change.
+                // All devices revoked - drop the baseline. Next publish is a fresh identity, not a silent change.
                 _keyChanged.TryRemove(uid, out _);
             }
         }
     }
 
-    /// <summary>Serialized TOFU baseline for the encrypted key backup; null
-    /// while no peer key material was learned yet.</summary>
+    /// <summary>Serialized TOFU baseline for the encrypted key backup; null while no peer key material was learned.</summary>
     public string? ExportTofu()
     {
         lock (_tofuLock)
@@ -421,9 +404,10 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         }
     }
 
-    /// <summary>Merges a restored TOFU baseline - unknown uid/deviceId pairs
-    /// are added, locally learned entries always win so a stale backup can
-    /// never downgrade the trust state.</summary>
+    /// <summary>
+    /// Merges a restored TOFU baseline - unknown uid/deviceId pairs are added,
+    /// locally learned entries always win so a stale backup can never downgrade trust.
+    /// </summary>
     public void ImportTofu(string json)
     {
         TofuFile? backup;

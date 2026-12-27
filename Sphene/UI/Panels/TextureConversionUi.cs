@@ -20,10 +20,8 @@ using System.Linq;
 namespace Sphene.UI.Panels;
 
 /// <summary>
-/// Standalone texture-conversion window (opened from the Compact UI VRAM
-/// button). Three views share one window: the main tool, the conversion
-/// progress and the restore progress - conversions started from ShrinkU
-/// or automatically pop the window straight into the progress view.
+/// Standalone texture-conversion window (opened from the Compact UI VRAM button) - three views share it: main tool,
+/// conversion progress and restore progress; external conversions pop straight into the progress view.
 /// </summary>
 public sealed class TextureConversionUi : WindowMediatorSubscriberBase
 {
@@ -179,7 +177,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
 
         Mediator.Subscribe<CharacterDataAnalyzedMessage>(this, (msg) =>
         {
-            // Invalidate backup caches and ShrinkU detection when analysis changes
             _lastBackupAnalysisUpdate = DateTime.MinValue;
             _cachedBackupsForAnalysis = null;
             _cachedShrinkUModBackups = null;
@@ -188,13 +185,10 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
             _cachedTextureBackupsFiltered = null;
             _textureDetectionTask = null;
             _lastTextureDetectionUpdate = DateTime.MinValue;
-            // No need to cache analysis for popup; it reads live LastAnalysis now
             _cachedAnalysisForPopup = null;
-            // Allow popup to proceed after analysis completes
             _popupAnalysisTask = null;
             _isPopupAnalysisBlocking = false;
 
-            // Prewarm backup detection caches for faster popup responsiveness
             try
             {
                 _isTextureBackupScanInProgress = true;
@@ -553,7 +547,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
 
     
 
-    // Removed ConvertSvgBase64ToPng method - no longer needed
 
     private void DrawMainView()
     {
@@ -564,13 +557,11 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                         "Backups let you restore originals; Automatic mode converts on the fly.",
                         ImGui.GetCursorPosX() + 320f * SpheneUI.Scale);
                 });
-                // Ensure character data analysis is triggered and completed before popup is usable
                 if ((_popupAnalysisTask == null || _popupAnalysisTask.IsCompleted) && NeedsPopupAnalysis())
                 {
                     _popupAnalysisTask = EnsurePopupAnalysisAsync();
                 }
 
-                // If analysis is running or blocking, show busy indicator and avoid interactive content
                 if ((_popupAnalysisTask != null && !_popupAnalysisTask.IsCompleted) || _isPopupAnalysisBlocking)
                 {
                     SpheneUI.Text.ColoredWrapped("Analyzing character data...", SpheneTheme.Current.CompactServerStatusWarning);
@@ -582,7 +573,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     return;
                 }
 
-                // Use live analysis to keep popup in sync with Character Data Analysis UI
                 var analysis = _characterAnalyzer.LastAnalysis;
             
             if (analysis == null || !analysis.Any())
@@ -590,14 +580,11 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 ImGui.TextColored(SpheneTheme.Current.CompactServerStatusError, "No character data available");
                 ImGui.Text("Please ensure you have a character loaded and analyzed.");
                 
-                // Still show backup management even without analysis
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
                 ImGui.Separator();
                 ImGui.TextUnformatted("Backup Management:");
         
-        // Backup info block: render inline to simplify layout
         var allCount = _textureBackupService.GetBackupsByOriginalFile().Count;
-                // Always show scanning message for up to 10 seconds when there are no backups
                 var detectionInProgress = _isTextureBackupScanInProgress || (_shrinkUDetectionTask != null && !_shrinkUDetectionTask.IsCompleted);
                 if (allCount == 0 && _backupScanTriggeredAt == DateTime.MinValue)
                     _backupScanTriggeredAt = DateTime.UtcNow;
@@ -611,7 +598,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     if (allCount > 0)
                     {
                         _allBackupsStatusText = $"Found {allCount} total backup file(s). Note: Without character analysis, all backups are shown.";
-                        // Reset forced scanning window when backups are available
                         _backupScanTriggeredAt = DateTime.MinValue;
                     }
                     else
@@ -621,7 +607,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                             : "No texture backups found.";
                     }
                 }
-                // When scanning and no backups yet, show a rotating spinner before the status text
                 if (scanning && allCount == 0)
                 {
                     DrawRotatingSpinnerIcon(1.0f);
@@ -634,7 +619,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 }
                 if (allCount == 0)
                 {
-                    // Keep tooltip aligned with scanning window
                     detectionInProgress = _isTextureBackupScanInProgress || (_shrinkUDetectionTask != null && !_shrinkUDetectionTask.IsCompleted);
                     withinForcedWindow = _backupScanTriggeredAt != DateTime.MinValue && (DateTime.UtcNow - _backupScanTriggeredAt) < TimeSpan.FromSeconds(10);
                     scanning = (detectionInProgress || withinForcedWindow);
@@ -707,14 +691,11 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 return;
             }
 
-            // Get texture data from analysis
             var textureData = GetTextureDataFromAnalysis(analysis);
             var nonBc7Textures = textureData.Where(t => !string.Equals(t.Format, "BC7", StringComparison.Ordinal)).ToList();
             var totalTextures = textureData.Count;
             var bc7Textures = totalTextures - nonBc7Textures.Count;
 
-            // Compute a stable key for current candidates to reset trigger when analysis changes
-            // Use primary file paths to avoid repeated triggers across identical states
             var candidateKey = string.Join("|", nonBc7Textures.Select(t => t.FilePaths.FirstOrDefault() ?? string.Empty));
             if (!string.Equals(candidateKey, _autoConvertKey, StringComparison.Ordinal))
             {
@@ -724,7 +705,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
             var totalSizeBytes = (nonBc7Textures?.Sum(t => t.OriginalSize) ?? 0L);
             var totalSizeMB = totalSizeBytes / (1024.0 * 1024.0);
 
-            // Redesigned Layout using Tables
             using (var tbl = SpheneUI.Tables.Begin("ConversionOverview", 2, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingStretchProp))
             {
                 if (!tbl.Success)
@@ -744,7 +724,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 ImGui.TableSetColumnIndex(1);
                 ImGui.TextColored(SpheneTheme.Current.CompactHeaderText, "Storage");
                 
-                // Ensure storage info task is started or refreshed periodically
                 try
                 {
                     var now = DateTime.UtcNow;
@@ -762,7 +741,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     _logger.LogDebug(ex, "Failed to refresh ShrinkU storage info task");
                 }
                 var (totalSize, fileCount) = _cachedStorageInfo;
-                // Compact storage info line
                 if (fileCount > 0)
                 {
                     var sizeInMB = totalSize / (1024.0 * 1024.0);
@@ -782,13 +760,11 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
             var textureBackupCount = availableBackups.Count(kvp => !kvp.Key.StartsWith("[ShrinkU Mod:", StringComparison.Ordinal));
             var shrinkuModBackupCount = availableBackups.Count(kvp => kvp.Key.StartsWith("[ShrinkU Mod:", StringComparison.Ordinal));
 
-            // Determine scanning state for current-textures block with 10s forced window
             var detectionInProgressCurrent = _isTextureBackupScanInProgress
                 || (_textureDetectionTask?.Status == TaskStatus.Running)
                 || (_shrinkUDetectionTask?.Status == TaskStatus.Running);
             if ((textureBackupCount + shrinkuModBackupCount) == 0 && _backupScanTriggeredAt == DateTime.MinValue)
             {
-                // No backups yet and no timestamp set: start forced 10s scanning window
                 _backupScanTriggeredAt = DateTime.UtcNow;
             }
             var withinForcedWindowCurrent = _backupScanTriggeredAt != DateTime.MinValue
@@ -822,7 +798,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                         : "No backups found for current textures.";
                 }
             }
-            // When scanning and no backups yet, show a rotating spinner before the status line
             if (scanningCurrent && (textureBackupCount + shrinkuModBackupCount == 0))
             {
                 DrawRotatingSpinnerIcon(1.0f);
@@ -882,7 +857,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
             SpheneUI.Text.SectionHeader("Conversion Options");
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-            // Sync checkbox state with ShrinkU config to reflect external changes
             try
             {
                 var isAutomaticBySphene = _shrinkuConfigService.Current.TextureProcessingMode == TextureProcessingMode.Automatic
@@ -903,7 +877,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     if (_shrinkuConfigService.Current.TextureProcessingMode != newMode)
                     {
                         _shrinkuConfigService.Current.TextureProcessingMode = newMode;
-                        // Mark that Sphene orchestrates automatic conversion when enabling Automatic mode
                         _shrinkuConfigService.Current.AutomaticHandledBySphene = _automaticModeEnabled;
                         _shrinkuConfigService.Save();
                         _logger.LogDebug("Propagated automatic mode to ShrinkU: {Mode}", newMode);
@@ -915,7 +888,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     _logger.LogDebug(ex, "Failed to propagate automatic mode to ShrinkU");
                 }
 
-                // Immediately start background conversion when enabling Automatic mode, but only for analyzed textures
                 try
                 {
                     if (_automaticModeEnabled && !_shrinkuConversionService.IsConverting && nonBc7Textures != null && nonBc7Textures.Count > 0)
@@ -986,11 +958,9 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     if (mods.Count > 0)
                     {
                         SpheneUI.Text.SectionHeader($"Affected Mods · {excludedCount} excluded");
-                        // Use a child window to make the list scrollable
                         var requiredHeight = Math.Max(50, mods.Count * ImGui.GetTextLineHeightWithSpacing() + 10);
                         var childHeight = Math.Min(requiredHeight, 300.0f);
 
-                        // Use fixed width to prevent auto-resize animation issues
                         if (ImGui.BeginChild("AffectedModsList", new Vector2(300, childHeight), false))
                         {
                             foreach (var m in mods)
@@ -1026,7 +996,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     {
                         try
                         {
-                            // Enable Penumbra Used Only filter and open ShrinkU
                             _shrinkuConfigService.Current.FilterPenumbraUsedOnly = true;
                             _shrinkuConfigService.Save();
                             _shrinkuHostService.OpenConversion();
@@ -1048,7 +1017,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 },
                 _ =>
                 {
-                    // Visual indicator: show spinning arrows when automatic conversion is active
                     try
                     {
                         if (_automaticModeEnabled && _shrinkuConversionService.IsConverting)
@@ -1065,7 +1033,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     }
                 });
 
-                // No automatic conversion trigger on popup open when Automatic mode is enabled
             }
             else
             {
@@ -1126,7 +1093,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
             // De-duplicate consecutive identical messages
             if (_backupStepLog.Count == 0 || !string.Equals(_backupStepLog[^1], stamped, StringComparison.Ordinal))
                 _backupStepLog.Add(stamped);
-            // Keep log size reasonable
             if (_backupStepLog.Count > 200)
                 _backupStepLog.RemoveRange(0, _backupStepLog.Count - 200);
         }
@@ -1139,7 +1105,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
     private void DrawConvertingView()
     {
         var converting = _conversionTask != null && !_conversionTask.IsCompleted;
-        // Suppress entirely while ShrinkU ConversionUI is open
         if ((_shrinkuHostService?.IsConversionUiOpen ?? false))
         {
             if (_openedAutomatically)
@@ -1152,7 +1117,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
         {
             return;
         }
-        // Title and batch mod progress
                 SpheneUI.Text.SectionHeader("Converting Mods");
                 
                 var doneCount = Math.Max(0, _currentModIndex - 1);
@@ -1160,7 +1124,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 float modsPercent = _totalMods > 0 ? (doneCount + currentModFrac) / _totalMods : 0f;
                 var doneDisplay = Math.Max(0, _currentModIndex);
                 
-                // 1. Batch Progress
                 if (_totalMods > 0)
                 {
                     ImGui.Text($"Overall Progress: {doneDisplay} of {_totalMods} Mods");
@@ -1183,11 +1146,9 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
                 ImGui.Separator();
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-                // 2. Current Mod / File Progress
                 if (!string.IsNullOrEmpty(_currentModName))
                     ImGui.Text($"Current Mod: {_currentModName}");
 
-                // Backup progress section (shows while backups run or if completed with steps)
                 var backupActive = _backupTotalCount > 0 && _backupCurrentIndex < _backupTotalCount;
                 var backupCompleted = _backupTotalCount > 0 && _backupCurrentIndex >= _backupTotalCount;
                 if (backupActive || (_backupStepLog.Count > 0 && (converting || backupCompleted)))
@@ -1199,14 +1160,13 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     catch (Exception ex) { _logger.LogDebug(ex, "Failed to read ShrinkU full mod backup setting"); }
                     int expectedFromConfig = (expectPmp ? 1 : 0);
 
-                    // Prefer service-provided total when available; fallback to config-based estimate
+                    // Prefer service-provided total when available. Fallback to config-based estimate
                     int effectiveExpected = _backupTotalCount > 0 ? _backupTotalCount : expectedFromConfig;
 
-                    // Prefer service-provided index when available; otherwise use aggregated counts
+                    // Prefer service-provided index when available. Otherwise use aggregated counts
                     int aggregatedCompleted = Math.Max(0, _backupTextureCount) + Math.Max(0, _backupZipCount) + Math.Max(0, _backupPmpCount);
                     int effectiveCompleted = _backupTotalCount > 0 ? Math.Min(_backupCurrentIndex, effectiveExpected) : aggregatedCompleted;
 
-                    // If service signals completion, force 100%
                     if (_backupTotalCount > 0 && _backupCurrentIndex >= _backupTotalCount)
                         effectiveCompleted = effectiveExpected;
 
@@ -1265,7 +1225,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                         converting ? SpheneUI.Palette.Warning : SpheneUI.Palette.Success);
                 });
 
-        // Auto-close and cleanup once done (also handles cases where the task was nulled by lifecycle)
         if (_conversionTask == null || _conversionTask.IsCompleted)
         {
             if (_view == View.Converting)
@@ -1282,7 +1241,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 _texturesToConvert.Clear();
             }
             _conversionTask = null;
-            // Reset backup progress state
             _backupCurrentFileName = string.Empty;
             _backupCurrentIndex = 0;
             _backupTotalCount = 0;
@@ -1371,14 +1329,10 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
         return textureData;
     }
 
-    // Draw a small spinning arrows indicator to visualize auto conversion
     
 
-    // Draw a rotating spinner that visually replaces the FontAwesome spinner glyph
-    // The spinner itself rotates, without any additional overlay around it
     private static void DrawRotatingSpinnerIcon(float scale = 1.0f)
     {
-        // Size matches the current text line height for perfect inline alignment
         var lineHeight = ImGui.GetTextLineHeight() * scale;
         var size = new Vector2(lineHeight, lineHeight);
         var pos = ImGui.GetCursorScreenPos();
@@ -1406,7 +1360,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
     {
         _texturesToConvert.Clear();
 
-        // Prepare conversion dictionary
         foreach (var texture in textureData)
         {
             if (texture.FilePaths.Count > 0)
@@ -1434,7 +1387,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
     
     private Dictionary<string, List<string>> GetCachedBackupsForCurrentAnalysis()
     {
-        // Cache for 5 seconds to avoid excessive recalculation
         if (_cachedBackupsForAnalysis != null && 
             DateTime.UtcNow - _lastBackupAnalysisUpdate < TimeSpan.FromSeconds(5))
         {
@@ -1452,7 +1404,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
             }
             catch (Exception ex) { _isTextureBackupScanInProgress = false; _logger.LogDebug(ex, "Failed to prewarm backup detection caches (restore)"); }
         }
-        // If texture detection finished, update cache
         if (_textureDetectionTask != null && _textureDetectionTask.IsCompleted)
         {
             try
@@ -1482,7 +1433,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
             }
         }
 
-        // Combine cached texture service backups with any cached ShrinkU mod backups
         var combined = _cachedTextureBackupsFiltered != null 
             ? new Dictionary<string, List<string>>(_cachedTextureBackupsFiltered, StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -1513,13 +1463,11 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 return new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             }
             
-            // Get all available backups from texture backup service (fast path)
             var allBackups = _textureBackupService.GetBackupsByOriginalFile();
             _logger.LogDebug("Found {count} total texture backup service files", allBackups.Count);
             
             var filteredBackups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             
-            // Get all texture filenames from current analysis
             var currentTextureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var textureData = GetTextureDataFromAnalysis(analysis);
             _logger.LogDebug("Found {count} texture entries in current analysis", textureData.Count);
@@ -1538,7 +1486,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
             
             _logger.LogDebug("Total unique texture filenames in analysis: {count}", currentTextureNames.Count);
             
-            // Filter texture backup service backups to only include those for currently loaded textures
             foreach (var backup in allBackups)
             {
                 if (currentTextureNames.Contains(backup.Key))
@@ -1655,7 +1602,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 return true;
             }
 
-            // Require compute if any entries are not computed
             bool needsCompute = analysis.Any(group => group.Value.Any(f => !f.Value.IsComputed));
             if (needsCompute)
             {
@@ -1676,18 +1622,15 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
         _isPopupAnalysisBlocking = true;
         try
         {
-            // If analysis is already running, wait for completion
             if (_characterAnalyzer.IsAnalysisRunning)
             {
                 _logger.LogDebug("Waiting for running analysis to complete for popup");
-                // Poll until analysis completes
                 while (_characterAnalyzer.IsAnalysisRunning)
                 {
                     await Task.Delay(50).ConfigureAwait(false);
                 }
             }
 
-            // If analysis missing or has uncomputed entries, trigger compute and await
             var analysis = _characterAnalyzer.LastAnalysis;
             bool needsCompute = analysis == null || analysis.Count == 0 || analysis.Any(group => group.Value.Any(f => !f.Value.IsComputed));
             if (needsCompute)
@@ -1753,7 +1696,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     _logger.LogInformation("Penumbra mod root: {root}", penumbraRoot);
                     _logger.LogInformation("Detected {count} owning mods for used textures: {mods}", owningMods.Count, string.Join(", ", owningMods));
 
-                    // Try restore latest backup per owning mod, preferring those with available backups
                     bool anyTargetedRestoreSucceeded = false;
                     var modsWithBackup = new List<string>();
                     foreach (var mod in owningMods)
@@ -1823,7 +1765,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     _logger.LogWarning(ex, "Targeted mod restore via ShrinkU services failed; will try session-based restore.");
                 }
 
-                // Prefer restoring via ShrinkU and choose the best-matching session for current textures
                 var performedShrinkuRestore = false;
                 try
                 {
@@ -1831,7 +1772,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                     var overview = await _shrinkuBackupService.GetBackupOverviewAsync().ConfigureAwait(false);
                     if (overview != null && overview.Count > 0)
                     {
-                        // Build matching context from analysis: filenames and directory segments that indicate mod names
                         var analysis = _cachedAnalysisForPopup ?? _characterAnalyzer.LastAnalysis;
                         var texturePaths = analysis != null && analysis.Count > 0
                             ? GetTextureDataFromAnalysis(analysis).SelectMany(t => t.FilePaths).ToList()
@@ -1864,7 +1804,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                                     dirNamesSet.Add(part);
                                 }
 
-                                // If the resolved path is under Penumbra's mod root, extract mod folder name
                                 if (!string.IsNullOrWhiteSpace(penumbraRoot))
                                 {
                                     var lower = norm;
@@ -1884,7 +1823,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                             }
                         }
 
-                        // Include any file names from availableBackups mapping as additional match candidates
                         foreach (var k in availableBackups.Keys)
                             fileNamesSet.Add(k);
 
@@ -1900,21 +1838,17 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                             {
                                 try
                                 {
-                                    // Match by original filename
                                     if (!string.IsNullOrEmpty(entry.OriginalFileName) && fileNamesSet.Contains(entry.OriginalFileName))
                                         matches++;
                                     
-                                    // Match by mod folder name observed in analysis paths
                                     if (!string.IsNullOrEmpty(entry.ModFolderName))
                                     {
                                         if (dirNamesSet.Contains(entry.ModFolderName))
                                             matches++;
-                                        // Stronger signal if this mod folder is the owning mod inferred from Penumbra root
                                         if (owningModDirsSet.Contains(entry.ModFolderName))
                                             matches += 2;
                                     }
 
-                                    // Match by relative path tail filename
                                     if (!string.IsNullOrEmpty(entry.ModRelativePath))
                                     {
                                         var relFile = Path.GetFileName(entry.ModRelativePath);
@@ -1976,7 +1910,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 }
                 if (!performedShrinkuRestore)
                 {
-                    // Create mapping of backup files to their target locations
                     _restoreStepText = "Mapping backups to current texture locations";
                     var backupToTargetMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var kvp in availableBackups)
@@ -2025,7 +1958,7 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
             }
         }, _restoreCancellationTokenSource.Token).ContinueWith(_ =>
         {
-            // Auto-close window after completion; user can reopen via next restore
+            // Auto-close window after completion. User can reopen via next restore
             if (_openedAutomatically)
             {
                 IsOpen = false;
@@ -2054,11 +1987,9 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
                 foreach (var filePath in texture.FilePaths)
                 {
                     var fileName = Path.GetFileName(filePath);
-                    // Exact match on file name
                     if (string.Equals(fileName, originalFileName, StringComparison.OrdinalIgnoreCase))
                         return filePath;
 
-                    // Match ignoring DX11 token variations in names
                     var normalizedCandidate = NormalizeDx11Name(fileName);
                     if (string.Equals(normalizedCandidate, normalizedOriginal, StringComparison.OrdinalIgnoreCase))
                         return filePath;
@@ -2084,7 +2015,6 @@ public sealed class TextureConversionUi : WindowMediatorSubscriberBase
     {
         try
         {
-            // Normalize common DX11 tokens in file names (e.g., "_dx11", "-dx11", ".dx11")
             var n = name;
             n = n.Replace("_dx11", string.Empty, StringComparison.OrdinalIgnoreCase);
             n = n.Replace("-dx11", string.Empty, StringComparison.OrdinalIgnoreCase);

@@ -16,19 +16,12 @@ using Microsoft.Extensions.Logging;
 namespace Sphene.UI.Syncshell;
 
 /// <summary>
-/// The Event Planner's Live Preview popout - hosts the real attendee-facing
-/// community page (<see cref="SyncshellCommunityView.DrawContent"/>) with the
-/// unsaved draft overlaid onto the community aggregate the host carried over.
-/// The page is fully navigable but completely inert: RSVP/withdraw clicks land
-/// on no-ops, the travel button renders disabled, comment/reaction/moderation
-/// write hooks are never supplied, and profile navigation is off. Draft edits
-/// appear live because the DTO is rebuilt from the composer every frame;
-/// opening or closing the window never mutates the draft or calls a write API.
+/// The Event Planner's Live Preview - the real attendee community page with the draft overlaid. Navigable but inert:
+/// RSVP/travel/write hooks are no-ops, edits appear live via per-frame rebuild.
 /// </summary>
 public sealed class EventPreviewUi : WindowMediatorSubscriberBase
 {
-    /// <summary>Window-bottom strip left outside the scroll child so the
-    /// parent's bottom-edge and corner resize zones stay hoverable.</summary>
+    /// <summary>Window-bottom strip left outside the scroll child so the parent's bottom-edge and corner resize zones stay hoverable.</summary>
     private const float ResizeStripUnscaled = 10f;
     private const float MinHeightUnscaled = 380f;
     private const float InitialHeightUnscaled = 640f;
@@ -57,13 +50,9 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
         _spheneProfileManager = spheneProfileManager;
         _dalamudUtilService = dalamudUtilService;
         _composers = new CommunityComposers(apiController, mediator, logger);
-        // Fixed at the community window's presentation width so the page
-        // renders exactly as an attendee sees it; the height resizes between
-        // a usable floor and the live work-area cap (PreDraw refresh).
-        // MinContentWidth measures text through ImGui, which is only legal on
-        // the render thread - this constructor can run on a thread pool
-        // thread during plugin install, so constraints and size are applied
-        // on the first PreDraw instead.
+        // Fixed at the community window's presentation width. The height resizes between a usable floor and the live work-area cap.
+        // MinContentWidth measures text through ImGui, which is only legal on the render thread -
+        // this ctor can run on a pool thread, so constraints apply on the first PreDraw.
         SizeCondition = ImGuiCond.FirstUseEver;
         Flags = ImGuiWindowFlags.NoCollapse;
         Mediator.Subscribe<OpenEventPreviewMessage>(this, msg =>
@@ -84,10 +73,10 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
 
     protected override string? ChromeTrailingText => "Draft preview - nothing is saved";
 
-    /// <summary>Locks the window width (min.X == max.X) while the height
-    /// range tracks the live work area - same fixed-width/resizable-height
-    /// behavior as the standalone community window. Skipped while the fold
-    /// machine owns the constraints (animating or collapsed).</summary>
+    /// <summary>
+    /// Locks the window width (min.X == max.X) while the height range tracks the live work area -
+    /// same behavior as the standalone community window; skipped while the fold machine owns the constraints.
+    /// </summary>
     public override void PreDraw()
     {
         base.PreDraw();
@@ -120,10 +109,9 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
             return;
         }
 
-        // Draft overlay - the saved event's server fields (attendees, RSVP
-        // state, comment count, media hash) stay; the draft projects over
-        // them. A brand-new draft (EditId 0) splices in as a first-class
-        // entry with honest empty counts.
+        // Draft overlay -
+        // the saved event's server fields (attendees, RSVP state, comment count, media hash) stay. The draft projects over them.
+        // A brand-new draft (EditId 0) splices in as a first-class entry with empty counts.
         var draft = composer.BuildPreviewDto(uid =>
             _pairManager.GetPairByUID(uid)?.UserData);
         var events = community.Events?.ToList() ?? [];
@@ -138,8 +126,6 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
         }
         var previewCommunity = community with { Events = events };
 
-        // Rebind the detail only when the draft's target event changed -
-        // Back/tabs/event-rail clicks stay usable within one session.
         if (_previewEventId != draft.Id)
         {
             _previewEventId = draft.Id;
@@ -147,11 +133,9 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
             _page.SwitchT = 0f;
         }
 
-        // Full-bleed body identical to the standalone community window: the
-        // scroll child starts at the window's left edge and spans the whole
-        // width; the pinned hero apron + tab bar draw over it as a deferred
-        // overlay. The child stops short of the window bottom so the
-        // parent's resize zones stay reachable.
+        // Full-bleed body identical to the standalone community window:
+        // the scroll child spans the whole width. The pinned hero apron + tab bar draw over it as a deferred overlay. The child
+        // stops short of the bottom so resize zones stay reachable.
         var scale = SpheneUI.Scale;
         ImGui.SetCursorScreenPos(new Vector2(ImGui.GetWindowPos().X,
             ImGui.GetCursorScreenPos().Y));
@@ -174,11 +158,10 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
         overlay?.Invoke();
     }
 
-    /// <summary>The inert preview contract: attendee-visible controls draw in
-    /// their normal positions - RSVP segments carry the viewer's real state
-    /// and clicks land on no-ops - while every write, manage and staff hook
-    /// stays unset so those affordances never render. Loads that only read
-    /// (participants, calendar, comments) stay real for fidelity.</summary>
+    /// <summary>
+    /// Inert preview contract: attendee controls draw in place but no-op; every write/manage/staff hook stays unset;
+    /// read-only loads stay real.
+    /// </summary>
     private SyncshellCommunityView.SyncshellCommunityEdit BuildPreviewEdit()
     {
         var edit = new SyncshellCommunityView.SyncshellCommunityEdit
@@ -221,9 +204,10 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
         return edit;
     }
 
-    /// <summary>Read-only participant fetch - the same GET the attendee page
-    /// uses, never a write. A null result draws the truthful "No
-    /// participants yet." state.</summary>
+    /// <summary>
+    /// Read-only participant fetch - the same GET the attendee page uses, never a write;
+    /// a null result draws the truthful "No participants yet." state.
+    /// </summary>
     private Task<EventParticipantsDto?> LoadParticipantsAsync(SyncshellEventDto ev)
         => Task.Run(async () =>
         {
@@ -240,8 +224,7 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
             }
         });
 
-    /// <summary>Name/avatar resolution stays real so roster rows and comment
-    /// authors look like the attendee page; profile navigation is off.</summary>
+    /// <summary>Name/avatar resolution stays real so roster rows and comment authors look like the attendee page; profile navigation is off.</summary>
     private SyncshellCommunityView.CommunityMemberHooks PreviewMemberHooks()
         => new(
             GetProfile: uid => _spheneProfileManager.GetSpheneProfile(new UserData(uid)),
@@ -251,9 +234,10 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
             CanOpenProfile: _ => false,
             OpenProfile: null);
 
-    /// <summary>Address names resolve through game data like the real page,
-    /// but nothing probes, travels or opens the map - the Travel button
-    /// renders disabled and Show on Map is a silent no-op.</summary>
+    /// <summary>
+    /// Address names resolve through game data like the real page, but nothing probes/travels/opens the map -
+    /// Travel renders disabled and Show on Map is a silent no-op.
+    /// </summary>
     private SyncshellCommunityView.CommunityTravelHooks PreviewTravelHooks()
         => new(
             GetState: null,
@@ -268,11 +252,10 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
             TerritoryChoices: null,
             ShowOnMap: _ => Task.FromResult(false));
 
-    /// <summary>Applies the draft's editable fields onto the saved event so
-    /// server-owned data (attendance, viewer RSVP, comments, author, review
-    /// state, stored cover) survives the overlay untouched. A newly picked
-    /// cover replaces the stored image and drops the media hash; an unpicked
-    /// cover keeps both - the same semantics the save path applies.</summary>
+    /// <summary>
+    /// Applies the draft's editable fields onto the saved event so server-owned data survives;
+    /// a picked cover replaces the stored image, an unpicked one keeps it.
+    /// </summary>
     private static SyncshellEventDto OverlayDraft(SyncshellEventDto saved,
         SyncshellEventDto draft)
     {

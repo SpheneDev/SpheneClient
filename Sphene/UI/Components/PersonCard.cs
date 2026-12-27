@@ -8,18 +8,14 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Compact profile preview for flyouts and hover cards: a mini hero (banner
-/// strip + overlapping avatar), name, status line, a clipped description
-/// snippet and up to two link chips  ·  plus an optional "Open profile"
-/// action. Reuses the same visual language as <c>Profile.Hero</c> so a
-/// person looks identical wherever they pop up.
+/// Compact profile preview: mini hero, name, status, clipped description, link chips, optional "Open profile" -
+/// same visual language as Profile.Hero.
 /// </summary>
 internal static class PersonCard
 {
     /// <summary>
-    /// Draws the card into the current layout flow (flyouts already size to
-    /// content). <paramref name="profile"/> may be the loading placeholder  · 
-    /// the card then shows a skeleton-lean state instead of empty text.
+    /// Draws the card into the current layout flow - <paramref name="profile"/> may be the loading placeholder,
+    /// in which case the card shows a skeleton-lean state instead of empty text.
     /// </summary>
     public static void Draw(string id, string displayName, SpheneProfileData? profile,
         IDalamudTextureWrap? avatar, IDalamudTextureWrap? banner, Vector4 accent,
@@ -36,7 +32,6 @@ internal static class PersonCard
         ImGui.Dummy(new Vector2(width, bannerH));
         var bannerMax = new Vector2(min.X + width, min.Y + bannerH);
 
-        // banner: the owner's art, else a soft accent wash - matches Profile.Banner
         dl.AddRectFilled(min, bannerMax,
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.16f)),
             8f * scale, ImDrawFlags.RoundCornersTop);
@@ -45,7 +40,6 @@ internal static class PersonCard
             SpheneUI.Media.ImageInRect(dl, banner, min, bannerMax, ImageFit.Cover,
                 rounding: 8f * scale, corners: ImDrawFlags.RoundCornersTop);
         }
-        // fade the banner's bottom edge into the surface below
         dl.AddRectFilledMultiColor(
             new Vector2(min.X, bannerMax.Y - bannerH * 0.45f), bannerMax,
             SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.Surface, 0f)),
@@ -53,7 +47,6 @@ internal static class PersonCard
             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.Surface),
             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.Surface));
 
-        // avatar overlapping the banner edge
         var avatarMin = new Vector2(min.X + pad, bannerMax.Y - avatarSize * 0.55f);
         var avatarMax = avatarMin + new Vector2(avatarSize);
         dl.AddCircleFilled(avatarMin + new Vector2(avatarSize * 0.5f),

@@ -13,10 +13,9 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// FontAwesome icon primitives: glyph text, icon buttons and
-    /// icon+label buttons · including the per-key style override system
-    /// (<see cref="ThemeConfiguration.ButtonStyles"/>). All glyphs render
-    /// through the shared icon font handle.
+    /// FontAwesome icon primitives: glyph text, icon buttons and icon+label buttons -
+    /// including the per-key style override system (ThemeConfiguration.ButtonStyles).
+    /// All glyphs render through the shared icon font handle.
     /// </summary>
     public static class Icons
     {
@@ -70,10 +69,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Glyph-centric glow - light emanating from the icon shape itself:
-        /// offset copies of the glyph at growing radius and fading alpha,
-        /// drawn beneath where the crisp original will follow. Must be called
-        /// inside a pushed icon font.
+        /// Glyph-centric glow - offset copies of the glyph at growing radius and fading alpha, drawn beneath the crisp original;
+        /// must be called inside a pushed icon font.
         /// </summary>
         public static void AddGlyphGlow(ImDrawListPtr drawList, Vector2 glyphPos, string glyph,
             Vector4 tone, float intensity)
@@ -116,17 +113,15 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Icon-only button rendered as an empty ImGui button plus a centered
-        /// glyph on the draw list. Honors <paramref name="styleKey"/> overrides
-        /// (size deltas, colors, icon offset) from the theme configuration.
+        /// Icon-only button rendered as an empty ImGui button plus a centered glyph on the draw list -
+        /// honors styleKey overrides (size deltas, colors, icon offset).
         /// </summary>
         public static bool Button(FontAwesomeIcon icon, float? height = null, float? iconScale = null,
             float? iconPixelSize = null, float? width = null, string? styleKey = null,
             bool enabled = true, bool forceGhost = false, float? iconCenterY = null,
             bool alignIconRight = false)
         {
-            // SegCore dims its draw-list colors explicitly; the legacy frame
-            // path relies on BeginDisabled's style-alpha for its widgets.
+            // SegCore dims its draw-list colors explicitly. The legacy frame path relies on BeginDisabled's style-alpha.
             using var disabledScope = ImRaii.Disabled(!enabled);
             var glyph = icon.ToIconString();
             var fontScale = iconPixelSize.HasValue
@@ -165,11 +160,9 @@ public static partial class SpheneUI
                 buttonWidth += overrideStyle.WidthDelta;
                 buttonHeight += overrideStyle.HeightDelta;
             }
-            // Icon-only buttons render as ghosts: no background at rest - the
-            // glyph sits bare on the surface and hover wraps it in light that
-            // emanates from the icon shape itself. The style picker keeps the
-            // classic frame so edited Button/Hover/Active colors stay visible
-            // while they are being configured.
+            // Icon-only buttons render as ghosts: no background at rest,
+            // hover wraps the glyph in light emanating from the icon shape. The style picker keeps the classic frame so edited
+            // colors stay visible while configuring.
             var ghost = forceGhost || !ButtonStyleManagerUI.IsPickerEnabled;
             bool hovered = false;
             bool held = false;
@@ -244,10 +237,11 @@ public static partial class SpheneUI
             return result && enabled;
         }
 
-        /// <summary>Short uppercase text rendered as an icon-only button -
-        /// for badges that exist as letters rather than font glyphs
-        /// ("GIF"). Shares the segmented zone look and the icon button's
-        /// height; the width grows to fit the text.</summary>
+        /// <summary>
+        /// Short uppercase text rendered as an icon-only button -
+        /// for badges that exist as letters rather than font glyphs ("GIF"); shares the segmented zone look,
+        /// width grows to fit the text.
+        /// </summary>
         public static bool Button(string badgeText, float? height = null,
             float? width = null, bool enabled = true)
         {
@@ -293,23 +287,20 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>Borderless icon button - a plain glyph that tints on
-        /// hover, for controls embedded inside another frame (composer
-        /// caps). Same hit area as a normal icon button.</summary>
+        /// <summary>
+        /// Borderless icon button - a plain glyph that tints on hover,
+        /// for controls embedded inside another frame (composer caps); same hit area as a normal icon button.
+        /// </summary>
         public static bool GhostButton(FontAwesomeIcon icon, bool enabled = true)
             => GhostButtonCore(icon.ToIconString(), iconFont: true, enabled);
 
-        /// <summary>Borderless short-text button ("GIF" badge) - same ghost
-        /// treatment as <see cref="GhostButton(FontAwesomeIcon, bool)"/>.</summary>
+        /// <summary>Borderless short-text button ("GIF" badge) - same ghost treatment as GhostButton(FontAwesomeIcon, bool).</summary>
         public static bool GhostButton(string badgeText, bool enabled = true)
             => GhostButtonCore(badgeText, iconFont: false, enabled);
 
         private static bool GhostButtonCore(string glyph, bool iconFont, bool enabled)
         {
             using var disabledScope = ImRaii.Disabled(!enabled);
-            // the hit slot measures at slotScale while the badge draws at
-            // drawScale - text badges grow visually without moving their
-            // neighbors (ghost caps have no visible bounds anyway)
             const float slotScale = 0.58f;
             const float drawScale = 0.9f;
             var h = ImGui.GetFrameHeight();
@@ -385,8 +376,7 @@ public static partial class SpheneUI
             Vector4? defaultColor = null, float? width = null,
             Vector4? hoveredColor = null, Vector4? activeColor = null, string? styleKey = null)
         {
-            // Outside compact scopes, icon + label buttons render through the
-            // shared segmented renderer (icon zone + seam + label).
+            // Outside compact scopes, icon + label buttons render through the shared segmented renderer (icon zone + seam + label).
             if (!SpheneUI.ThemeScopeTracker.InCompactScope)
             {
                 ButtonStyleOverride? routeOverride = null;

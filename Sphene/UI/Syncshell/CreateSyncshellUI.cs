@@ -43,8 +43,8 @@ public sealed class CreateSyncshellUI : IMediatorSubscriber, IDisposable
     }
 
     /// <summary>
-    /// Embedded content inside the Sphene Hub's Syncshells page · the hub's
-    /// own scroll region hosts it, so the action bar sits in flow at the end.
+    /// Embedded content inside the Sphene Hub's Syncshells page · the hub's own scroll region hosts it,
+    /// so the action bar sits in flow at the end.
     /// </summary>
     public void DrawEmbeddedContent()
     {

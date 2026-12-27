@@ -86,23 +86,17 @@ public class CompactUi : WindowMediatorSubscriberBase
     private DateTime _selfUpdateRequestedAt = DateTime.MinValue;
     private DateTime _lastReconnectButtonClick = DateTime.MinValue;
  private Vector2 _lastSize = Vector2.One;
-    // One-time check to correct persisted width below minimum
     private bool _widthCorrectionChecked = false;
     private const string ControlPanelTitle = "Sphene Control Panel";
-    // Stable fold-state key for the profile title bar collapse animation
     private const string ProfileFoldId = "###SpheneMainUI";
 
     /// <summary>
-    /// Width the folded bar shrinks to: the hub-width identity card plus its
-    /// insets, the gap, and the close/fold buttons with right pad · unscaled,
-    /// as <see cref="SpheneUI.Chrome.UpdateCollapse"/> expects.
+    /// Width the folded bar shrinks to: identity card plus insets, gap and close/fold buttons - unscaled,
+    /// as Chrome.UpdateCollapse expects.
     /// </summary>
     private static float FoldedBarWidthUnscaled
         => (SpheneHubUi.ProfileCardWidth + 14f * SpheneUI.Scale + 64f) / SpheneUI.Scale;
-    // Unscaled height of the profile title bar (34 avatar + 2*7.5 padding)
     private const float ProfileBarHeight = 49f;
-    /// <summary>Horizontal inset for header content rows · the window runs
-    /// edge to edge, so content keeps its own breathing room.</summary>
     private const float HeaderContentPadX = 14f;
 #if IS_TEST_BUILD
     private const string TestServerDisclaimerPopupName = "Test Server Disclaimer";
@@ -115,8 +109,6 @@ public class CompactUi : WindowMediatorSubscriberBase
     private readonly TransferRateMeter _uploadRateMeter = new();
     private readonly TransferRateMeter _downloadRateMeter = new();
 
-    // ---- profile popout: grows the window's own surface sideways instead of
-    // docking a separate window, so the reveal can never detach or overlap ----
     private const float PopoutPanelWidth = 352f;
     private const float PopoutSlideSeconds = 0.18f;
     private const double PopoutDismissGraceSeconds = 0.2;
@@ -124,7 +116,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     private const float PopoutSwapRevealSeconds = 0.16f;
     private Pair? _popoutPair;
     private Pair? _popoutWarmPair;
-    // the pair actually drawn lags the activation target while a swap fade runs
+    // The drawn pair lags the activation target while a swap fade runs.
     private Pair? _popoutContentPair;
     private float _popoutSwapCover;
     private string? _popoutKey;
@@ -198,8 +190,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         });
 
-        // popout avatar/banner textures swap content-aware inside the media
-        // cache when the refreshed profile bytes land - no eviction needed
+        // Popout avatar/banner textures swap content-aware inside the media cache - no eviction needed.
         Mediator.Subscribe<CompactUiStickToSettingsMessage>(this, msg =>
         {
             if (msg.Enabled && !_stickEnabled)
@@ -234,7 +225,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                 IsOpen = true;
         });
 
-        // Initialize incognito mode state from configuration
         _isIncognitoModeActive = _configService.Current.IsIncognitoModeActive;
         _prePausedPairs = new HashSet<string>(_configService.Current.PrePausedPairs, StringComparer.Ordinal);
         _prePausedSyncshells = new HashSet<string>(_configService.Current.PrePausedSyncshells, StringComparer.Ordinal);
@@ -316,24 +306,19 @@ public class CompactUi : WindowMediatorSubscriberBase
         Mediator.Subscribe<ShowUpdateNotificationMessage>(this, (msg) => _updateBannerInfo = msg.UpdateInfo);
         Mediator.Subscribe<SelfUpdateFinishedMessage>(this, (_) => _selfUpdateInFlight = false);
 
-        // Configure base window flags
         Flags |= ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
 
-        // Enforce minimum window size for control panel
         SizeConstraints = new WindowSizeConstraints()
         {
             MinimumSize = new(425, 400)
         };
 
-        // End of constructor
     }
 
-    // ShrinkU helpers for storage info and cleanup
     protected override void Dispose(bool disposing)
     {
         if (disposing && _drawFolders != null)
         {
-            // Dispose all draw folders to clean up event subscriptions
             foreach (var folder in _drawFolders)
             {
                 folder.Dispose();
@@ -364,25 +349,15 @@ public class CompactUi : WindowMediatorSubscriberBase
             _stickEnabled = false;
             _restoreAfterUnstick = true;
         }
-        // Apply CompactUI theme before the window is drawn
         _themeScope = SpheneUI.Theme.CompactScope(WindowName);
 
-        // ImGui forces WindowRounding to 0 once the window owns a secondary
-        // viewport (dragged onto another monitor) · its native frame would
-        // render square there. The surface and border are drawn manually
-        // instead, using the style radius which stays correct.
         Flags |= ImGuiWindowFlags.NoBackground;
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
-        // Content runs edge to edge horizontally · the title bar and the
-        // lower area both reach the window borders (content region = window rect)
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding,
             new Vector2(0f, SpheneTheme.Current.CompactWindowPadding.Y));
 
-        // Update window flags based on current theme settings
         if (!SpheneTheme.Current.CompactShowImGuiHeader)
         {
-            // The custom profile bar acts as the title bar, including its own
-            // fold · collapsed height is exactly the bar so nothing shows below
             Flags |= ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoCollapse;
             SpheneUI.Chrome.UpdateCollapse(this, ProfileFoldId, ProfileBarHeight,
                 FoldedBarWidthUnscaled);
@@ -412,7 +387,6 @@ public class CompactUi : WindowMediatorSubscriberBase
             Flags &= ~ImGuiWindowFlags.NoMove;
         }
         
-        // Apply any pending window resize before the window is drawn
         UiSharedService.ApplyPendingWindowResize(ControlPanelTitle);
         SchedulePopoutGeometry();
         base.PreDraw();
@@ -420,8 +394,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     public override void PostDraw()
     {
-        // Dispose theme scope after drawing (pops the two vars pushed in
-        // PreDraw · WindowPadding and WindowBorderSize · then the scope's own)
+        // Dispose the theme scope (pops the vars pushed in PreDraw).
         ImGui.PopStyleVar(2);
         _themeScope?.Dispose();
         _themeScope = null;
@@ -448,8 +421,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 
 #if IS_TEST_BUILD
-    /// <summary>First-connect hub hint - dismissed permanently once the user
-    /// opened the hub via the card or tapped the chip's close.</summary>
+    /// <summary>First-connect hub hint - dismissed once the user opened the hub or closed the chip.</summary>
     private void MarkHubHintSeen()
     {
         if (_configService.Current.HubOnboardingHintSeen) return;
@@ -647,23 +619,15 @@ public class CompactUi : WindowMediatorSubscriberBase
 #if SPHENE_DEV_BRIDGE || SPHENE_UI_WORKBENCH
         CompactUiProbes.BeginFrame();
 #endif
-        // The profile popout widens this window on one side. The whole body
-        // renders into a child region pinned to the pre-popout rect · the
-        // grown strip is pure overlay, so existing content can never move
-        // or reflow while the window animates.
+        // The popout widens the window on one side. The body renders into a child pinned to the pre-popout rect so existing
+        // content never moves.
         var popoutGrown = UpdatePopoutGrowth();
 
         var wpos = ImGui.GetWindowPos();
         var wsize = ImGui.GetWindowSize();
 
-        // Arcane Glass Overdrive - deep-space window backdrop: layered
-        // violet-noir gradient with a dim aurora luminance pooling at the
-        // top, replacing the flat theme fill. Content draws above it.
-        // The fill alphas scale with the theme's CompactWindowBg alpha - the
-        // token stays authoritative, so the window blur shows through in
-        // proportion to the user's translucency setting. Dev-bridge builds
-        // force the token opaque, which keeps their captures deterministic
-        // without any build-conditional code here.
+        // Deep-space window backdrop: layered violet gradient,
+        // alphas scaled by the CompactWindowBg token (dev-bridge builds force it opaque for deterministic captures).
         DrawArcaneWindowBackdrop(wpos, wsize);
 #if SPHENE_DEV_BRIDGE
         Development.DevBridge.Presentation.DevBridgeCompactUiGeometry.Report(wsize, wpos, ImGui.GetIO().FontGlobalScale);
@@ -730,8 +694,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
 #endif
 
-        // Surface, blur and ambience cover the grown window · the popout
-        // strip shares the same chrome as the rest of the window
         var theme = SpheneTheme.Current;
         SpheneUI.Chrome.WindowBlur(theme.CompactEnableWindowBlur ? theme.CompactWindowBlurStrength : 0f);
         var surfaceDrawList = ImGui.GetWindowDrawList();
@@ -753,8 +715,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             DrawPopoutPanel(popoutGrown);
         }
 
-        // Window border ring above all content · the flush title bar fill
-        // reaches the window edge and would otherwise cover the ring
+        // Border ring above all content - the flush title bar fill would cover it.
         var borderSize = SpheneTheme.Current.CompactWindowBorderSize;
         if (borderSize > 0f)
         {
@@ -767,16 +728,11 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 
 #if SPHENE_DEV_BRIDGE
-    /// The arcane backdrop fill paints edge to edge with its radius clamped
-    /// to 12*Scale, so the outer silhouette can never exceed that clamp even
-    /// when the user rounding sits higher - the tighter of the two arcs owns
-    /// the window corners.
+    // The backdrop radius clamps to 12*Scale so the outer silhouette never exceeds it even with higher user rounding.
     protected override float DevCaptureCornerRounding()
         => MathF.Min(ImGui.GetStyle().WindowRounding, 12f * SpheneUI.Scale);
 
-    /// Groups the owner toggled into gid display - only "on" entries carry
-    /// visual meaning, so the transport set is the true subset, sorted for
-    /// stable change detection.</summary>
+    /// <summary>Groups toggled into gid display - only "on" entries carry meaning; sorted for stable change detection.</summary>
     private List<string> DevShowGidIds()
     {
         var ids = new List<string>();
@@ -788,8 +744,7 @@ public class CompactUi : WindowMediatorSubscriberBase
 #endif
 
 #if SPHENE_UI_WORKBENCH
-    /// Workbench mirrors reach the renderer-local state through these narrow
-    /// accessors - the same fields owner input would touch.
+    /// <summary>Workbench mirrors reach renderer-local state through these narrow accessors.</summary>
     internal Sphene.UI.Components.TopTabMenu DevTabMenu => _tabMenu;
 
     internal void DevSetPopoutPair(Pair? pair, bool left)
@@ -809,9 +764,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// Mirrors the production add-pair note modal: OpenPopup must run inside
-    /// the window draw, so the mirror only primes the pending open flag and
-    /// the modal block picks it up next frame.</summary>
+    /// <summary>Mirrors the production add-pair note modal - primes the pending-open flag so OpenPopup stays inside the window draw.</summary>
     private bool _devMirrorOpenAddNoteModal;
 
     internal void DevSetAddPairNoteModal(bool open, Pair? pair)
@@ -832,8 +785,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         var expectedText = $"{expected.Major}.{expected.Minor}.{expected.Build}.{expected.Revision}";
         var clientApi = ISpheneHub.ApiVersion;
         var serverApi = _presentation.ServerApiVersion;
-        // The server only reports a meaningful expected client version when its
-        // config carries one - 0.0.0.x means "not enforced" and must not be shown.
         var expectedMeaningful = expected.Major > 0;
 
         FontAwesomeIcon icon;
@@ -884,8 +835,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 break;
         }
 
-        // Symmetric window-edge inset: the accent card otherwise hugs the
-        // window frame while every other compact element keeps its padding.
+        // Symmetric window-edge inset - the accent card would otherwise hug the frame.
         var scale = SpheneUI.Scale;
         var inset = SpheneUI.Layout.ScrollAreaContentInset * scale;
         var startScreenX = ImGui.GetCursorScreenPos().X;
@@ -902,8 +852,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 var slotW = 20f * scale;
                 var gapX = SpheneUI.Spacing.X8.Scaled;
 
-                // Title metrics measured inside the heading font scope, mirroring
-                // the canonical card-header geometry so glyph and title share one line.
+                // Title metrics measured inside the heading font scope, mirroring the card-header geometry.
                 float titleH;
                 var hf = SpheneUI.HeadingFont;
                 if (hf != null)
@@ -921,8 +870,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 var rowH = MathF.Max(iconSize.Y, titleH);
                 var accentU32 = ImGui.ColorConvertFloat4ToU32(accent);
 
-                // Bare accent glyph centered inside the fixed invisible slot -
-                // horizontally within the slot, vertically against the title line.
+                // Bare accent glyph centered inside the fixed invisible slot.
                 var glyphX = rowMin.X + MathF.Max(0f, (slotW - iconSize.X) * 0.5f);
                 var glyphY = rowMin.Y + (rowH - titleH) * 0.5f + (titleH - iconSize.Y) * 0.5f;
                 using (SpheneUI.Icons.PushFont())
@@ -944,10 +892,8 @@ public class CompactUi : WindowMediatorSubscriberBase
                     drawList.AddText(new Vector2(textX, titleY), accentU32, title);
                 }
 
-                // Advance the flow below the manually drawn header row.
                 ImGui.SetCursorScreenPos(rowMin + new Vector2(0f, rowH + SpheneUI.Spacing.X4.Scaled));
 
-                // Body block aligned under the title, not the icon.
                 var indentX = slotW + gapX;
                 ImGui.Indent(indentX);
                 SpheneUI.Text.Wrapped(body);
@@ -969,7 +915,6 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawInternalBody()
     {
-        // The profile bar doubles as the title bar in custom-header mode
         var customHeader = !SpheneTheme.Current.CompactShowImGuiHeader;
         if (customHeader)
         {
@@ -988,8 +933,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         if (_presentation.VersionStatus != ClientVersionStatus.Current
             && _presentation.DisplayServerState != ServerState.VersionMisMatch)
         {
-            // In the hard mismatch state the card is already drawn in the error-text
-            // position above - rendering it here as well would duplicate it.
+            // In the hard mismatch state the card is already drawn above - rendering it here would duplicate it.
             DrawVersionStatusCard();
         }
 
@@ -1023,13 +967,10 @@ public class CompactUi : WindowMediatorSubscriberBase
             ImGui.Separator();
         }
 
-        // Main content area
-        // Network Identity & Status Section
         ImGui.Spacing();
 
         var style = ImGui.GetStyle();
-        // With the custom header the profile lives in the title bar,
-        // with the native ImGui header it stays inside the header card.
+        // With the custom header the profile lives in the title bar. With the native header it stays inside the header card.
         DrawHeaderCard(style, withProfile: !customHeader);
 
         if (!_presentation.HasEverConnected
@@ -1205,13 +1146,12 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
         bool showUnconfiguredSetup = _presentation.DisplayServerState == ServerState.NoAutoLogon && !isCharConfigured;
 
-        // 4. Error Text (if any) - Displayed below the header block
         if (_presentation.DisplayServerState != ServerState.Connected && !showUnconfiguredSetup)
         {
              ImGui.Spacing();
              if (_presentation.IsPostGraceUiHoldActive)
              {
-                 // Avoid duplicate messaging; the recovery screen below has a more detailed and centered presentation
+                 // Avoid duplicate messaging - the recovery screen below presents it in detail.
              }
              else if (_presentation.DisplayServerState == ServerState.Reconnecting && _presentation.IsTransientDisconnectInProgress)
              {
@@ -1234,7 +1174,7 @@ public class CompactUi : WindowMediatorSubscriberBase
              }
         }
 
-        // Hard gate: if we are in post-grace UI hold, show loading and skip building the list entirely this frame
+        // Post-grace UI hold: show loading, skip building the list this frame.
         if (_presentation.IsPostGraceUiHoldActive)
         {
             ImGui.Spacing();
@@ -1417,14 +1357,10 @@ public class CompactUi : WindowMediatorSubscriberBase
         
         if (_presentation.DisplayServerState is ServerState.Connected || showUnconfiguredSetup)
         {            
-            // Navigation / Buttons
             _tabMenu.Draw(GetPendingModSharingCount(), false);
 
             if (!isCharConfigured && currentServer != null)
             {
-                // Character not configured: show setup block in place of the pair list
-                // Note: rename/world changes are handled automatically by CharacterIdentityService,
-                // so only the "completely new character" case needs UI here.
 
                 var worldName = _dalamudUtilService.WorldData.Value.TryGetValue((ushort)youWorld, out var wn) ? wn : youWorld.ToString();
                 var charDisplay = $"{youName} @ {worldName}";
@@ -1498,7 +1434,6 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
             else
             {
-                // Connected Pairs Section
                 var onlineCount = _presentation.DirectPairs.Count(p => !p.IsEffectivelyOffline);
                 var totalCount = _presentation.DirectPairs.Count;
                 var onlineText = $"Connected Pairs · {onlineCount}/{totalCount} online";
@@ -1508,8 +1443,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 float pairlistEnd = ImGui.GetCursorPosY();
                 using (ImRaii.PushIndent(SpheneTheme.Current.CompactPairListContentPadding))
                     using (ImRaii.PushId("transfers")) DrawTransfers();
-                // reserve exactly the consumed height · the trailing item
-                // spacing is dead space the list may reuse
+                // Reserve exactly the consumed height - the trailing item spacing is dead space the list may reuse.
                 _transferPartHeight = ImGui.GetCursorPosY() - pairlistEnd
                     - ImGui.GetStyle().ItemSpacing.Y;
                 using (ImRaii.PushId("group-user-popup")) _selectPairsForGroupUi.Draw(_presentation.DirectPairs);
@@ -1517,12 +1451,9 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         }
         
-        // Draw update notification at bottom if available or forced by theme
         if (_selfUpdateInFlight
             && (DateTime.UtcNow - _selfUpdateRequestedAt).TotalSeconds > 90)
         {
-            // Safety net: the finished message is the real release, but a
-            // wedged update task must not strand the band in "Updating".
             _selfUpdateInFlight = false;
         }
         if (Sphene.UI.Design.SpheneTheme.Current.ForceShowUpdateHint || _updateBannerInfo?.IsUpdateAvailable == true)
@@ -1549,9 +1480,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                     var inline = SpheneUI.Spacing.Inline.Scaled;
                     var green = ImGuiColors.HealerGreen;
 
-                    // Two same-height pills: the text pill carries the info
-                    // (click opens the notification window), the green action
-                    // button right of it runs the update directly.
                     var pillLabel = _selfUpdateInFlight ? "Updating" : "Update Now";
                     var pillIcon = _selfUpdateInFlight ? FontAwesomeIcon.CircleNotch : FontAwesomeIcon.Download;
                     var pillIconW = SpheneUI.Icons.Size(pillIcon).X;
@@ -1568,8 +1496,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                         + inline + SpheneUI.Icons.Size(FontAwesomeIcon.ChevronRight).X;
                     var detailsX = textPillMax.X - gap8 - detailsW;
 
-                    // Hit zones: the text pill first, the action button after -
-                    // both are the band's full height and never overlap.
+                    // Hit zones: text pill first, action button after - both full band height, never overlapping.
                     ImGui.SetCursorScreenPos(bandMin);
                     var bandClicked = ImGui.InvisibleButton("##updatehintband",
                         new Vector2(textPillW, h));
@@ -1605,7 +1532,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                         Mediator.Publish(new UiToggleMessage(typeof(UpdateNotificationUi)));
                     }
 
-                    // Text pill: soft vertical accent gradient + thin border.
                     var fillTop = SpheneUI.ColorUtils.WithAlpha(accent, bandHover ? 0.18f : 0.13f);
                     var fillBot = SpheneUI.ColorUtils.WithAlpha(accent, bandHover ? 0.10f : 0.05f);
                     SpheneUI.Media.FillRoundedGradient(drawList, bandMin, textPillMax,
@@ -1621,14 +1547,12 @@ public class CompactUi : WindowMediatorSubscriberBase
                         SpheneUI.Text.Ellipsize("Update Available", MathF.Max(0f, textMaxX - textX)),
                         accent);
 
-                    // Details affordance - lives inside the band's click zone
                     ImGui.SetCursorScreenPos(new Vector2(detailsX, contentY));
                     SpheneUI.Text.Muted(detailsText);
                     ImGui.SameLine(0, inline);
                     SpheneUI.Icons.Icon(FontAwesomeIcon.ChevronRight,
                         SpheneUI.Colors.TextMuted);
 
-                    // Green action pill
                     drawList.AddRectFilled(btnMin, btnMax,
                         SpheneUI.ColorUtils.ToU32(
                             SpheneUI.ColorUtils.WithAlpha(green,
@@ -1699,11 +1623,9 @@ public class CompactUi : WindowMediatorSubscriberBase
 #endif
 
 
-        // Track window size changes for mediator notifications
         var pos = ImGui.GetWindowPos();
         var size = ImGui.GetWindowSize();
 
-        // Apply width correction once: if persisted width is below 370 (unscaled), bump to 371
         if (!_widthCorrectionChecked)
         {
             try
@@ -1723,7 +1645,6 @@ public class CompactUi : WindowMediatorSubscriberBase
             finally { _widthCorrectionChecked = true; }
         }
         
-        // Separate handling for size and position changes
         var sizeChanged = _lastSize != size;
         var positionChanged = !_stickEnabled && _lastPosition != pos;
         
@@ -1733,16 +1654,11 @@ public class CompactUi : WindowMediatorSubscriberBase
             if (!_stickEnabled)
                 _lastPosition = pos;
 
-            // publish the live rect · the tracked position freezes while stuck
             Mediator.Publish(new CompactUiChange(size, pos));
         }
     }
 
-    /// <summary>
-    /// Muted centered section label flanked by two tiny wing dashes matching
-    /// the separator color · the quiet divider look used above the pair list.
-    /// The wings stay deliberately short - a decorative touch, never a rule.
-    /// </summary>
+    /// <summary>Muted centered section label flanked by two wing dashes - the quiet divider above the pair list.</summary>
     private static void DrawSectionDivider(string text)
     {
         var drawList = ImGui.GetWindowDrawList();
@@ -1761,7 +1677,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                 new Vector2(leftX + wing, lineY), sep);
             drawList.AddLine(new Vector2(rightX, lineY),
                 new Vector2(rightX + wing, lineY), sep);
-            // arcane accent - small four-point stars capping the divider wings
             var gold = SpheneUI.Palette.SpheneGold;
             SpheneUI.CompactGlass.OrnamentStar4(drawList, new Vector2(leftX - 5f * SpheneUI.Scale, lineY),
                 5f * SpheneUI.Scale, gold, 0.9f);
@@ -1774,7 +1689,6 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawPairs()
     {
-        // Reserve additional space for update notification if available
         var updateNotificationHeight =
             (Sphene.UI.Design.SpheneTheme.Current.ForceShowUpdateHint || _updateBannerInfo?.IsUpdateAvailable == true)
                 ? Sphene.UI.Design.SpheneTheme.Current.CompactUpdateHintHeight
@@ -1783,10 +1697,9 @@ public class CompactUi : WindowMediatorSubscriberBase
                 : 0f;
 
         var style = ImGui.GetStyle();
-        // Transfer height can drift negative when nothing is drawn; never grow past the window edge
+        // Transfer height can drift negative when nothing is drawn - never grow past the window edge.
         var footerReserved = MathF.Max(0f, _transferPartHeight) + updateNotificationHeight;
         var windowSize = ImGui.GetWindowSize();
-        // Reach the inner window edge; when a footer follows, keep window padding below the list
         var ySize = Math.Abs(_transferPartHeight) < 0.0001f
             ? 1
             : MathF.Max(1f, windowSize.Y - ImGui.GetCursorPosY()
@@ -1794,18 +1707,12 @@ public class CompactUi : WindowMediatorSubscriberBase
                 - footerReserved
                 - (footerReserved > 0f ? style.WindowPadding.Y : 0f));
 
-        // The list content insets by the configured horizontal padding: the
-        // scroll area's own content bound mirrors the left indent on the
-        // right edge, so the child must span the full avail width - shrinking
-        // it by the padding here would apply the inset twice on the right.
+        // The scroll area's content bound mirrors the left indent on the right - shrinking the child would apply the inset twice.
         var listPadX = SpheneTheme.Current.CompactPairListContentPadding;
         var xSize = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
         if (SpheneUI.Layout.BeginScrollArea("list", new Vector2(xSize, ySize),
                 noPadding: true, contentInset: listPadX + 1f))
         {
-            // Group surfaces keep symmetric outer margins: the scroll
-            // child's content inset applies on the left - mirror it on the
-            // right so rows and surfaces stop at the same distance.
             var boundLeft = ImGui.GetCursorScreenPos().X;
             var boundRight = ImGui.GetWindowPos().X + ImGui.GetWindowSize().X
                 - listPadX - 1f;
@@ -1832,8 +1739,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                 SpheneUI.ContentBounds.Pop();
             }
         }
-        // The fade always spans the window's inner edge; only the separators
-        // get an adjustable padding. WindowPadding must not affect it.
         SpheneUI.Layout.EndScrollArea(edgePaddingX: 0f);
     }
     
@@ -1906,11 +1811,8 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawTextureManagement()
     {
-        // docks to the same inset the card padding keeps on the left · inside
-        // a pushed bound (header card) dock to the card's inner edge instead
         var rightBound = SpheneUI.Layout.ContentRightBound;
-        // ContentBounds are screen-space; SameLine takes a window-local
-        // offset - convert so the group doesn't overshoot by WindowPos.X.
+        // ContentBounds are screen-space, SameLine is window-local - convert or the group overshoots by WindowPos.X.
         var targetRightEdge = (rightBound > 0f
             ? rightBound - ImGui.GetWindowPos().X
             : ImGui.GetWindowContentRegionMax().X) - HeaderContentPadX - (7f * SpheneUI.Scale);
@@ -1923,9 +1825,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         var textureSizeMB = textureSizeBytes / (1024.0 * 1024.0);
         var textureIndicatorText = $"{textureSizeMB:F0}MB";
         
-        // Measure the icon width accurately based on the current indicator
         var (_, _, icon) = GetBc7ConversionIndicator();
-        // If spinner is active, it uses LineHeight. If icon, measure it.
         var iconWidth = _shrinkuConfigService.Current.TextureProcessingMode == TextureProcessingMode.Automatic && IsTextureConversionActive()
             ? ImGui.GetTextLineHeight()
             : UiBuilder.IconFont.GetCharAdvance((ushort)icon); 
@@ -1936,7 +1836,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         
         var startX = targetRightEdge - totalRightContentWidth;
         
-        // Ensure we don't overlap with left content
         if (startX < ImGui.GetCursorPosX()) startX = ImGui.GetCursorPosX() + spacing;
         
         ImGui.SameLine(startX);
@@ -1972,7 +1871,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         var theme = Sphene.UI.Design.SpheneTheme.Current;
         var drewRow = false;
 
-        // Only show upload progress if there are active uploads
         if (currentUploads.Any())
         {
             var totalUploads = currentUploads.Count;
@@ -1989,7 +1887,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
         else _uploadRateMeter.Reset();
 
-        // Only show download progress if there are active downloads
         if (currentDownloads.Any())
         {
             var totalDownloads = currentDownloads.Sum(c => c.TotalFiles);
@@ -2006,7 +1903,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
         else _downloadRateMeter.Reset();
 
-        // Show transmission preview in-place when enabled
         if (theme.ShowTransmissionPreview)
         {
             if (!currentUploads.Any())
@@ -2024,13 +1920,11 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         }
 
-        // keep the last bar off the card's bottom edge
         if (drewRow)
             ImGui.Dummy(new Vector2(1f, SpheneUI.Spacing.X8.Scaled));
     }
 
-    /// <summary>EMA-smoothed byte-rate tracker; re-seeds whenever the transfer
-    /// set changes so stale totals can't produce a spike.</summary>
+    /// <summary>EMA-smoothed byte-rate tracker; re-seeds when the transfer set changes.</summary>
     private sealed class TransferRateMeter
     {
         private const double MinSampleInterval = 0.1;
@@ -2082,18 +1976,14 @@ public class CompactUi : WindowMediatorSubscriberBase
         var lineH = ImGui.GetTextLineHeight();
         progress = Math.Clamp(progress, 0f, 1f);
 
-        // the glyph carries direction · icon column beside the bar, no label line
         var iconH = lineH;
         var rowH = MathF.Max(barH, iconH);
         var gap = SpheneUI.Spacing.X8.Scaled;
-        // Indent only pulls the left edge in · subtract the list padding again
-        // for the right bound so the bar aligns with pair rows
         var availX = SpheneUI.Controls.BoundedAvailX()
             - theme.CompactPairListContentPadding;
 
         var pct = $"{progress * 100f:F0}%";
-        // rate and percent live beside the bar so they stay visible at any
-        // bar height · the in-bar overlay only carries the byte detail
+        // Rate and percent live beside the bar. The in-bar overlay only carries the byte detail.
         var sideText = rateText != null ? $"{rateText} · {pct}" : pct;
         var sideW = ImGui.CalcTextSize(sideText).X;
         var overlay = barH >= lineH ? detail : null;
@@ -2121,19 +2011,13 @@ public class CompactUi : WindowMediatorSubscriberBase
             rowMin.Y + (rowH - lineH) * 0.5f));
         SpheneUI.Text.Muted(sideText);
 
-        // TransmissionBar advances the cursor itself · restore the row bottom
+        // TransmissionBar advances the cursor - restore the row bottom.
         ImGui.SetCursorScreenPos(new Vector2(rowMin.X, rowMin.Y + rowH));
     }
 
     /// <summary>
-    /// Advances the popout animation and schedules the window's geometry via
-    /// SetNextWindowPos/Size so BOTH axes land atomically in the same Begin  · 
-    /// exactly how the fold drives window.Position/Size in PreDraw. Geometry
-    /// must never be written mid-frame: SetWindowPos applies immediately but
-    /// SetWindowSize defers one frame, splitting the axes slides the content.
-    /// Runs in PreDraw; the applied rect is reconstructed from the tracked
-    /// <see cref="_lastPosition"/>/<see cref="_lastSize"/> minus the grown
-    /// value carried by the previous frame · drags self-correct.
+    /// Advances the popout animation and schedules window geometry via SetNextWindowPos/Size so both axes land atomically
+    /// (mid-frame SetWindowPos/Size split them). Runs in PreDraw.
     /// </summary>
     private void SchedulePopoutGeometry()
     {
@@ -2147,8 +2031,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         var dt = ImGui.GetIO().DeltaTime;
         _popoutOpenT = Math.Clamp(_popoutOpenT + (wantOpen ? dt : -dt) / PopoutSlideSeconds, 0f, 1f);
 
-        // pick the side once, while the strip still has zero width · sticking
-        // owns the position, so only right growth is possible then
         if (!_popoutSideDecided)
         {
             var workPos = ImGui.GetMainViewport().WorkPos;
@@ -2163,13 +2045,10 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
 
         var eased = _popoutOpenT * _popoutOpenT * (3f - 2f * _popoutOpenT);
-        // ImGui floors window pos/size to whole pixels · schedule the strip as
-        // an integer so the applied rect is exact: the body lands back on
-        // baseX with zero sub-pixel drift and the base stays self-consistent
-        // frame over frame (a fractional grown would ratchet the base left).
+        // ImGui floors window pos/size -
+        // schedule the strip as an integer so the applied rect is exact (a fractional grown would ratchet the base left).
         var grown = MathF.Ceiling(PopoutPanelWidth * SpheneUI.Scale * eased);
-        // _lastPosition/_lastSize are captured inside the body child · they ARE
-        // the pinned base rect, the strip never leaks into them
+        // _lastPosition/_lastSize are captured inside the body child - they ARE the pinned base rect.
         var baseW = MathF.Round(_lastSize.X);
         var baseX = MathF.Round(_lastPosition.X);
         var baseY = MathF.Round(_lastPosition.Y);
@@ -2182,22 +2061,17 @@ public class CompactUi : WindowMediatorSubscriberBase
         _popoutGrown = grown;
     }
 
-    /// <summary>True while the popout pair should stay expanded. Dismissal is
-    /// evaluated in <see cref="UpdatePopoutGrowth"/> where the window rect is valid.</summary>
+    /// <summary>True while the popout pair should stay expanded; dismissal is evaluated where the window rect is valid.</summary>
     private bool PopoutWantsOpen()
         => _popoutPair != null && !_popoutForceClose
             && (!_popoutDismissed || DateTime.UtcNow < _popoutGraceUntil);
 
-    /// <summary>
-    /// Reads the strip width applied at this frame's Begin, places the panel
-    /// rect against it and releases the pair once nothing is left. Returns
-    /// the grown strip width in pixels.
-    /// </summary>
+    /// <summary>Reads the strip width applied at Begin, places the panel rect against it and releases the pair once nothing is left.</summary>
     private float UpdatePopoutGrowth()
     {
         WarmPopoutContent();
 
-        // folding re-owns the window geometry · the popout cannot outlive it
+        // Folding re-owns window geometry - the popout cannot outlive it.
         if (SpheneUI.Chrome.CollapseAmount(ProfileFoldId) > 0f)
         {
             _popoutPair = null;
@@ -2223,7 +2097,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         {
             var mouseInPanel = drawn > 0.5f
                 && ImGui.IsMouseHoveringRect(_popoutPanelMin, _popoutPanelMax);
-            // right-click activates rows, so only left/middle clicks dismiss
             var anyClick = ImGui.IsMouseClicked(ImGuiMouseButton.Left)
                 || ImGui.IsMouseClicked(ImGuiMouseButton.Middle);
             if (anyClick && !mouseInPanel)
@@ -2232,8 +2105,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
             else if (!ImGui.IsMouseHoveringRect(pos, pos + size))
             {
-                // the strip is part of the grown window · leaving the window
-                // region starts the grace countdown, re-entering cancels it
+                // The strip is part of the grown window - leaving it starts the grace countdown.
                 if (!_popoutDismissed)
                 {
                     _popoutDismissed = true;
@@ -2246,9 +2118,8 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         }
 
-        // pair switch while open: a surface-colored cover fades in, the card
-        // swaps to the new pair under full cover, then the cover fades back
-        // out · the strip itself never re-runs its growth animation
+        // Pair switch while open: cover fades in, the card swaps under full cover, cover fades out -
+        // the strip never re-runs growth.
         var dt = ImGui.GetIO().DeltaTime;
         if (_popoutPair != null && !ReferenceEquals(_popoutContentPair, _popoutPair))
         {
@@ -2283,10 +2154,8 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Pre-warms the popout's data path while the hover delay is still
-    /// running: the profile fetch starts on hover-arm, and avatar/banner
-    /// textures decode under the same cache keys the open panel uses  · 
-    /// growth then only reveals content instead of loading it.
+    /// Pre-warms the popout's data path during the hover delay -
+    /// profile fetch and texture decode start on hover-arm under the same cache keys.
     /// </summary>
     private void WarmPopoutContent()
     {
@@ -2310,8 +2179,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         var drawList = ImGui.GetWindowDrawList();
         var fullW = PopoutPanelWidth * scale;
         var pad = SpheneTheme.Current.CompactWindowPadding.X;
-        // the card's seam edge stays pinned to the content edge · the moving
-        // window border reveals it instead of the card sliding
+        // The card's seam edge stays pinned to the content edge - the moving border reveals it.
         var cardMin = new Vector2(
             _popoutLeft ? _popoutPanelMax.X - fullW : _popoutPanelMin.X,
             _popoutPanelMin.Y);
@@ -2326,8 +2194,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         var avatarWrap = ResolvePopoutTexture(key, spheneProfile.ImageData.Value);
         var bannerWrap = ResolvePopoutTexture(key + ":banner", spheneProfile.BannerImageData.Value);
 
-        // The banner bleeds to the full popout panel · its outer top corner
-        // shares the window's rounding; the clip above keeps the reveal edge.
         var host = new SpheneUI.Profile.HeroHost(cardMin,
             new Vector2(cardMin.X + fullW, _popoutPanelMax.Y),
             ImGui.GetStyle().WindowRounding,
@@ -2365,7 +2231,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         SpheneUI.ContentBounds.Pop();
         drawList.PopClipRect();
 
-        // seam hairline fades in once the grown column has real width
         var seamWidth = 40f * scale;
         if (grown > seamWidth)
         {
@@ -2377,8 +2242,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.08f * fade)), 1f);
         }
 
-        // pair-swap cover: dips the strip toward the window surface while the
-        // card content changes underneath · the swap lands at full cover
+        // Pair-swap cover: dips the strip toward the surface while the card changes underneath.
         if (_popoutSwapCover > 0.001f)
         {
             var cover = ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg];
@@ -2391,9 +2255,6 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawPopoutMeta(Pair pair, float metaW)
     {
-        // ImGui resets the cursor X to the window's content edge after each
-        // item · re-anchor it before every line so the meta rows stay on the
-        // avatar's left edge.
         var metaX = ImGui.GetCursorPosX();
         var online = pair.IsMutuallyVisible || pair.IsOnline;
         var statusText = "● " + (pair.IsMutuallyVisible ? "Visible" : pair.IsOnline ? "Online" : "Offline")
@@ -2449,26 +2310,20 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Content-aware texture lookup - the media cache swaps on
-    /// changed bytes itself, no caller-side eviction needed.</summary>
+    /// <summary>Content-aware texture lookup - the media cache swaps on changed bytes itself.</summary>
     private static IDalamudTextureWrap? ResolvePopoutTexture(string key, byte[] data)
         => data.Length == 0 ? null : SpheneUI.Media.Texture(key, data);
 
     private void DrawProfileHeader(float width)
     {
-        // Hub-style profile card flush with the header card edges:
-        // round avatar + presence dot, name, status. Opens the Sphene Hub on click.
         var scale = SpheneUI.Scale;
         var drawList = ImGui.GetWindowDrawList();
         var cardH = ProfileBarHeight * scale;
         var cardMin = ImGui.GetCursorScreenPos();
         var cardMax = new Vector2(cardMin.X + width, cardMin.Y + cardH);
-        // matches the header card's outer rounding so the strip merges with its top edge
         var cornerRadius = 10.0f;
 
-        // strip hover drives the backdrop anim only · clicks belong to the
-        // same row backdrop viewers see in their friends list · idle layers
-        // only, the card hover feedback lives on the identity card itself
+        // Strip hover drives the backdrop anim only - card hover feedback lives on the identity card itself.
         var profile = CompactProfile();
         var theme = profile?.ProfileTheme.Value ?? SpheneProfileTheme.Default;
         var accent = theme.AccentColor(SpheneUI.Colors.Accent);
@@ -2481,7 +2336,6 @@ public class CompactUi : WindowMediatorSubscriberBase
             cornerRadius, ImDrawFlags.RoundCornersTop);
 
         var idRect = DrawIdentityStrip(drawList, cardMin, cardMax, cornerRadius, profile, accent);
-        // the corner icon is its own hit zone · card clicks skip it
         var iconHovered = ImGui.IsMouseHoveringRect(idRect.IconMin, idRect.IconMax)
             && ImGui.IsWindowHovered();
         if (ImGui.IsMouseHoveringRect(idRect.Min, idRect.Max) && !iconHovered
@@ -2495,16 +2349,12 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         }
 
-        // move the layout cursor below the card so the card body continues underneath
         ImGui.SetCursorScreenPos(new Vector2(cardMin.X, cardMax.Y));
     }
 
     /// <summary>
-    /// Shared identity strip for the compact header card and the title bar:
-    /// the hub's identity card, inset into the caller's area and sized to
-    /// its content, so the banner backdrop keeps breathing around the
-    /// darker container. Click and bar-hover handling stay caller-owned  · 
-    /// the card's own rect decides its sheen and tooltip.
+    /// Shared identity strip for the header card and title bar - the hub's identity card inset into the caller's area;
+    /// click/hover handling stays caller-owned.
     /// </summary>
     private (Vector2 Min, Vector2 Max, Vector2 IconMin, Vector2 IconMax) DrawIdentityStrip(ImDrawListPtr drawList,
         Vector2 areaMin, Vector2 areaMax, float outerRadius,
@@ -2526,8 +2376,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             accent, statusLine, statusColor,
             connColor, connText, _presentation.OwnAlias, accent);
 
-        // the hub dictates the card width · the compact strip only clamps to
-        // the space left of the bar buttons
+        // The hub dictates card width - the strip only clamps to the space left of the bar buttons.
         var inset = 4f * scale;
         var cardMin = areaMin + new Vector2(inset, inset);
         var cardMax = new Vector2(cardMin.X + MathF.Min(
@@ -2538,13 +2387,10 @@ public class CompactUi : WindowMediatorSubscriberBase
         var cardHovered = ImGui.IsMouseHoveringRect(cardMin, cardMax)
             && ImGui.IsWindowHovered();
 
-        // the area-syncshell status glyph lives in the card's right corner  · 
-        // reserve its strip so name/status ellipsize before it
+        // The syncshell status glyph lives in the card's right corner - reserve its strip so text ellipsizes before it.
         var iconSize = ImGui.GetTextLineHeight();
         var iconPadX = 8f * scale;
         var trailingReserve = iconSize + iconPadX;
-        // avatar + name + status draw straight on the header surface - the bar
-        // is the container; only a quiet hover sheen marks the hit area
         if (cardHovered)
         {
             drawList.AddRectFilled(cardMin, cardMax,
@@ -2563,10 +2409,8 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The area-syncshell location glyph inside the identity card's right
-    /// corner: dim when nothing exists, accent-lit while syncshells are
-    /// joinable (pulsing during the attention window, glowing steadily after),
-    /// green once connected. Click opens the area syncshell selection.
+    /// The area-syncshell location glyph in the identity card's right corner: dim idle, accent-lit while joinable,
+    /// green once connected; click opens the selection.
     /// </summary>
     private void DrawAreaSyncshellStatusIcon(ImDrawListPtr drawList, Vector2 iconMin,
         Vector2 iconMax, Vector4 accent)
@@ -2586,7 +2430,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         var drawAttention = hasAreaSyncshells && !isInHere
             && now < _areaSyncshellAttentionUntilUtc;
 
-        // A real item owns the hit zone · hover, click and the themed tooltip.
+        // A real item owns the hit zone - hover, click and the themed tooltip.
         ImGui.SetCursorScreenPos(iconMin);
         ImGui.PushID((int)(iconMin.X + iconMin.Y));
         ImGui.InvisibleButton("##areasync", iconMax - iconMin);
@@ -2602,8 +2446,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
         else if (hasAreaSyncshells)
         {
-            // Joinable glows in a brightened accent · only the dot blinks
-            // after the attention window.
             iconColor = drawAttention
                 ? Vector4.Lerp(accent, SpheneTheme.Current.CompactServerStatusWarning,
                     0.5f + 0.5f * MathF.Sin((float)now.TimeOfDay.TotalSeconds * 6.0f))
@@ -2616,8 +2458,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                 SpheneTheme.Current.CompactTextSecondary, iconHovered ? 0.65f : 0.40f);
         }
 
-        // Bare glyph · no background. Active states get a soft bloom drawn as
-        // low-alpha offset copies behind the main glyph.
         var glyph = FontAwesomeIcon.MapMarkerAlt.ToIconString();
         var glow = isInHere || hasAreaSyncshells;
         using (SpheneUI.Icons.PushFont())
@@ -2637,8 +2477,6 @@ public class CompactUi : WindowMediatorSubscriberBase
             drawList.AddText(glyphPos, SpheneUI.ColorUtils.ToU32(iconColor), glyph);
         }
 
-        // The small indicator dot is the only blinking part · it keeps a slow
-        // pulse while a syncshell is joinable but not joined.
         if (hasAreaSyncshells && !isInHere)
         {
             var pulseA = drawAttention
@@ -2670,9 +2508,8 @@ public class CompactUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// The compact title bar: flush profile strip that drags the window and
-    /// opens the Sphene Hub on click, with the header buttons on the right.
-    /// Replaces the window's native title bar in custom-header mode.
+    /// The compact title bar: profile strip that drags the window and opens the Hub on click;
+    /// replaces the native title bar in custom-header mode.
     /// </summary>
     private void DrawProfileTitleBar()
     {
@@ -2685,22 +2522,17 @@ public class CompactUi : WindowMediatorSubscriberBase
         var barH = ProfileBarHeight * scale;
         var barMax = new Vector2(barMin.X + windowW, barMin.Y + barH);
         var rounding = MathF.Max(style.WindowRounding, SpheneTheme.Current.CompactHeaderRounding);
-        // Folded: the bar IS the whole window · its bottom edge is the window's
-        // bottom edge, so the corners round all the way around
         var folded = SpheneUI.Chrome.CollapseAmount(ProfileFoldId) >= 1f;
         var barCorners = folded ? ImDrawFlags.RoundCornersAll : ImDrawFlags.RoundCornersTop;
 
-        // flush header background covering the window's top edge
         drawList.AddRectFilled(barMin, barMax,
             SpheneUI.ColorUtils.ToU32(SpheneTheme.Current.CompactHeaderBg), rounding,
             barCorners);
         DrawAprilFoolsOverlay(drawList);
 
-        // Buttons first · the item-hover check below must already see them.
         var buttonsLeftX = DrawTitleBarButtons(barMin, barMax);
 
-        // quiet vertical divider between the identity/status area and the
-        // button cluster - a soft accent thread fading out at both ends
+        // Quiet vertical divider between identity area and button cluster.
         if (!folded)
         {
             var sepX = buttonsLeftX - 5f * scale;
@@ -2719,24 +2551,16 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         }
 
-        // same row backdrop viewers see in their friends list: animated
-        // row image fading right plus the owner's accent + effect layers
         var profile = CompactProfile();
         var theme = profile?.ProfileTheme.Value ?? SpheneProfileTheme.Default;
         var accent = theme.AccentColor(SpheneUI.Colors.Accent);
 
-        // Nothing claims presses on the empty bar · ImGui's native window move
-        // handles dragging at Begin time (lag-free). We only track the press
-        // for click = open hub, gated to presses that start on free bar space.
-        // no bar-wide hover effect · feedback is scoped to the identity card
+        // ImGui's native window move handles dragging at Begin. We track the press for click = open hub, gated to free bar space.
         SpheneUI.Profile.RowBackdrop(drawList, barMin, barMax, accent, false,
             0f, theme, GetCompactRowImage(profile), rounding, barCorners);
 
-        // Accent edge under the bar: a thin strip can't carry the window's
-        // corner radius (ImGui clamps rounding to half the rect height and
-        // the corners poke past the folded silhouette), so clip to the bottom
-        // band and stamp the whole rounded bar shape · the visible part
-        // follows the corner curve exactly. Expanded = flat strip.
+        // The accent edge clip: a thin strip cannot carry the corner radius (ImGui clamps to half height) -
+        // clip to the bottom band and stamp the whole rounded bar.
         var accentLineH = 1.0f * scale;
         drawList.PushClipRect(new Vector2(barMin.X, barMax.Y - accentLineH), barMax, true);
         drawList.AddRectFilled(barMin, barMax,
@@ -2747,8 +2571,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         var idRect = DrawIdentityStrip(drawList, barMin,
             new Vector2(buttonsLeftX - 6f * scale, barMax.Y), rounding, profile, accent);
 
-        // only the identity card itself opens the hub · the rest of the bar
-        // stays pure drag space, and the corner icon is its own hit zone
+        // Only the identity card opens the hub - the rest of the bar stays pure drag space.
         var inCard = ImGui.IsMouseHoveringRect(idRect.Min, idRect.Max)
             && !ImGui.IsMouseHoveringRect(idRect.IconMin, idRect.IconMax)
             && ImGui.IsWindowHovered() && !ImGui.IsAnyItemHovered();
@@ -2770,9 +2593,8 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         }
 
-        // first-connect onboarding: radar ping around the identity card plus
-        // a pill callout underneath until the user opened the hub once. Pure
-        // overlay - nothing on screen is blocked or disabled.
+        // First-connect onboarding: radar ping around the identity card plus a pill callout until the hub was opened once -
+        // pure overlay.
         var showHubHint = _presentation.IsConnected
             && !_configService.Current.HubOnboardingHintSeen;
         var hintT = (float)ImGui.GetTime();
@@ -2780,7 +2602,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         {
             var inset = 2f * scale;
 
-            // expanding ping rings - three phased waves radiating off the card
             for (var ring = 0; ring < 3; ring++)
             {
                 var phase = (hintT * 0.8f + ring * (1f / 3f)) % 1f;
@@ -2790,8 +2611,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                     rounding + pad, ImDrawFlags.None, MathF.Max(1f, (2.5f - phase) * scale));
             }
 
-            // accent wash + bright steady ring so the card stays lit
-            // between pings
             var pulse = 0.5f + 0.5f * MathF.Sin(hintT * 4f);
             drawList.AddRectFilled(idRect.Min, idRect.Max,
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.04f + 0.05f * pulse)), rounding);
@@ -2805,8 +2624,6 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         if (showHubHint && !SpheneUI.Chrome.FoldCollapsed(ProfileFoldId))
         {
-            // align with the content cards - same symmetric inset the header
-            // card uses (8·scale from the content edges), not the window edge
             var chipInset = 8f * scale;
             var contentMinX = windowPos.X + ImGui.GetWindowContentRegionMin().X + chipInset;
             var contentMaxX = windowPos.X + ImGui.GetWindowContentRegionMax().X - chipInset;
@@ -2824,7 +2641,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.5f + 0.3f * chipPulse)),
                 chipRound);
 
-            // bouncing arrow - drawlist decoration, eats no layout space
             var arrowW = ImGui.GetFrameHeight();
             using (SpheneUI.Icons.PushFont())
             {
@@ -2840,8 +2656,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 chipMin.Y + (chipH - ImGui.GetTextLineHeight()) * 0.5f));
             SpheneUI.Text.Colored("Tap your card to open the Sphene Hub", SpheneUI.Colors.TextPrimary);
 
-            // backgroundless close button - invisible button + manually
-            // centered icon, muted until hovered
+            // Backgroundless close button - invisible button + centered icon, muted until hovered.
             var closeSize = ImGui.GetFrameHeight();
             var closePos = new Vector2(chipMax.X - closeSize - 6f * scale,
                 chipMin.Y + (chipH - closeSize) * 0.5f);
@@ -2866,11 +2681,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Title-bar icon button without any background - the glyph rests bare on
-    /// the bar; hover wraps it in a soft accent glow instead of a filled frame.
-    /// Slot metrics match the 22px layout math of the bar buttons.
-    /// </summary>
+    /// <summary>Title-bar icon button without background - bare glyph on the bar, hover wraps it in a soft glow.</summary>
     private static void DrawArcaneWindowBackdrop(Vector2 wpos, Vector2 wsize)
     {
         var bgDraw = ImGui.GetWindowDrawList();
@@ -2979,7 +2790,6 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         currentX -= (buttonWidth + buttonSpacing);
 
-        // Collapse/expand · folds the window down to just this bar
         var folded = SpheneUI.Chrome.FoldCollapsed(ProfileFoldId);
         ImGui.SetCursorScreenPos(new Vector2(currentX, buttonY));
         if (TitleBarGhostButton(folded ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronUp))
@@ -2988,9 +2798,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
         SpheneUI.AttachTooltip(folded ? "Expand" : "Collapse");
 
-        // folded bar shrinks to identity card + close/fold · the auxiliary
-        // buttons fade out with the collapse animation and, while folding,
-        // no longer reserve bar space so the card keeps its hub width
+        // Folded bar shrinks to identity card + close/fold - aux buttons fade out and stop reserving bar space while folding.
         var foldAmount = SpheneUI.Chrome.CollapseAmount(ProfileFoldId);
         var essentialLeft = currentX;
         if (foldAmount >= 1f)
@@ -3000,8 +2808,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         using var fadeAux = ImRaii.PushStyle(ImGuiStyleVar.Alpha,
             ImGui.GetStyle().Alpha * (1f - foldAmount), foldAmount > 0f);
 
-        // fading buttons may slide under the identity card as the window
-        // shrinks · clip them at its right edge instead of overdrawing it
+        // Fading buttons may slide under the identity card - clip them at its right edge.
         var buttonDrawList = ImGui.GetWindowDrawList();
         if (foldAmount > 0f)
         {
@@ -3073,8 +2880,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         {
             buttonDrawList.PopClipRect();
         }
-        // while folding, the card grows against the close/fold edge · the
-        // fading aux buttons stop claiming bar width
         return foldAmount > 0f ? essentialLeft : currentX;
     }
 
@@ -3171,14 +2976,10 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawHeaderCard(ImGuiStylePtr style, bool withProfile)
     {
-        // The card keeps symmetric outer margins instead of running edge to
-        // edge: the right inset mirrors the left inset.
         var cardInsetX = 8f * SpheneUI.Scale;
         var cardRightMargin = cardInsetX;
         var availableWidth = ImGui.GetContentRegionAvail().X - cardInsetX - cardRightMargin;
 
-        // Auto-Height Layout using Groups and Channels
-        // This ensures the card height perfectly matches the content
         var drawList = ImGui.GetWindowDrawList();
         var startPos = ImGui.GetCursorPos();
         var startScreenPos = ImGui.GetCursorScreenPos() + new Vector2(cardInsetX, 0f);
@@ -3193,32 +2994,24 @@ public class CompactUi : WindowMediatorSubscriberBase
         {
             ImGui.BeginGroup();
 
-            // Ensure the group spans the full width
-            // We use a dummy to force the width, but we MUST reset the cursor so content draws ON TOP of it (layout-wise)
             var groupStartPos = ImGui.GetCursorPos();
             ImGui.Dummy(new Vector2(availableWidth, 0));
             ImGui.SetCursorPos(groupStartPos);
 
-            // 1. Profile card flush with the card edges (opens the Sphene Hub on click)
             if (withProfile)
             {
                 DrawProfileHeader(availableWidth);
             }
 
-            // Controls sit inside the card padding below the profile strip
             ImGui.SetCursorScreenPos(new Vector2(startScreenPos.X + padding.X,
                 ImGui.GetCursorScreenPos().Y + padding.Y));
 
-            // inlaid crystal strip behind the mode/VRAM row - visibly inset,
-            // polished, with luminous upper edge and darker lower shading
             DrawInlaidCrystalStrip(drawList, startScreenPos, availableWidth);
 
             DrawAprilFoolsButton();
 
-            // Mode Controls (Left)
             DrawModeControls();
 
-            // Texture Management (Right)
             DrawTextureManagement();
 
             ImGui.EndGroup();
@@ -3228,29 +3021,21 @@ public class CompactUi : WindowMediatorSubscriberBase
             SpheneUI.ContentBounds.Pop();
         }
 
-        // Determine bounds of the content
         var groupMax = ImGui.GetItemRectMax();
 
-        // Draw Background
         drawList.ChannelsSetCurrent(0); // Draw background behind
 
-        // Expand background to include padding
-        // We strictly use availableWidth for the width to ensure it doesn't expand if content overflows
-        // This fixes the issue where the card becomes wider than the header if the content is too long
+        // Use availableWidth strictly so the card never grows past the header when content overflows.
 
         var bgMin = startScreenPos;
-        // Force the width to match the calculated available width exactly
         var bgMax = new Vector2(bgMin.X + availableWidth, groupMax.Y + padding.Y);
 
         var cardRounding = MathF.Min(MathF.Min(SpheneTheme.Current.CompactChildRounding,
             6f * SpheneUI.Scale), (bgMax.Y - bgMin.Y) * 0.5f);
-        // arcane glass header - layered luminous surface; runtime profile
-        // colors keep ownership of the identity strip drawn above it
         var glassAccent = SpheneUI.CompactGlass.VioletShift(SpheneTheme.Current.CompactAccent, 0.35f);
         SpheneUI.CompactGlass.GlassSurface(drawList, bgMin, bgMax, cardRounding,
             SpheneTheme.Current.CompactControlPanelBg, glassAccent,
             glowStrength: 0.30f, borderAlpha: 0.50f);
-        // quiet arcane flourish in the header's lower right breathing space
         SpheneUI.CompactGlass.OrnamentStar4(drawList,
             new Vector2(bgMax.X - 26f * SpheneUI.Scale, bgMax.Y - 13f * SpheneUI.Scale),
             7f * SpheneUI.Scale, glassAccent, 0.7f);
@@ -3263,8 +3048,6 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         drawList.ChannelsMerge();
         
-        // Advance cursor past the card
-        // We need to set the cursor to the bottom of the card (bgMax.Y) plus spacing
         ImGui.SetCursorPosY(startPos.Y + (bgMax.Y - bgMin.Y) + style.ItemSpacing.Y);
     }
     
@@ -3285,8 +3068,6 @@ public class CompactUi : WindowMediatorSubscriberBase
             })
             .ToDictionary(k => k.Key, k => k.Value);
 
-        // the row shows the display name · sort by the same value so the
-        // visible order matches what the eye scans
         string? AlphabeticalSort(KeyValuePair<Pair, List<GroupFullInfoDto>> u)
             => u.Key.UserData.PreferredName;
         bool FilterOnlineOrPausedSelf(KeyValuePair<Pair, List<GroupFullInfoDto>> u)
@@ -3310,16 +3091,13 @@ public class CompactUi : WindowMediatorSubscriberBase
             => u.Key.IsDirectlyPaired && !u.Key.IsOneSidedPair && _tagHandler.HasTag(u.Key.UserData.UID, tag) && (!u.Key.IsMutuallyVisible || !_configService.Current.ShowVisibleUsersSeparately);
         bool FilterGroupUsers(KeyValuePair<Pair, List<GroupFullInfoDto>> u, GroupFullInfoDto group)
         {
-            // Check if user is a member of this group
             if (u.Value.Exists(g => string.Equals(g.GID, group.GID, StringComparison.Ordinal)))
                 return true;
             
-            // For visible users, also check if they are actual members of this syncshell
             if (u.Key.IsMutuallyVisible && group.GroupPairUserInfos.ContainsKey(u.Key.UserData.UID))
                 return true;
             
-            // For area-bound syncshells (where GroupPairUserInfos is empty), also include visible users
-            // This allows visible users to be shown in area-bound syncshells even if they're not permanent members
+            // Area-bound syncshells have empty GroupPairUserInfos - include visible users so they show without permanent membership.
             if (group.GroupPairUserInfos.Count == 0 && u.Key.IsMutuallyVisible && _areaBoundSyncshellService.IsAreaBoundSyncshell(group.Group.GID))
                 return true;
             
@@ -3394,7 +3172,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         drawFolders.Add(_drawEntityFactory.CreateDrawTagFolder((_configService.Current.ShowOfflineUsersSeparately ? TagHandler.CustomOnlineTag : TagHandler.CustomAllTag),
             onlineNotTaggedPairs, allOnlineNotTaggedPairs));
 
-        // Add paused users folder
         var allPausedPairs = ImmutablePairList(allPairs
             .Where(FilterPausedUsers));
         var filteredPausedPairs = BasicSortedDictionary(filteredPairs
@@ -3423,14 +3200,12 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         }
 
-        // Removed one-sided individual pairs from main list; they're handled via Pair Requests panel
 
         return drawFolders;
     }
 
     private void RefreshDrawFolders()
     {
-        // Dispose old draw folders to clean up event subscriptions
         if (_drawFolders != null)
         {
             foreach (var folder in _drawFolders)
@@ -3439,16 +3214,14 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
         }
         
-        // Create new draw folders
         _drawFolders = GetDrawFolders().ToList();
         LogVisibilityAssignments();
     }
 
-    /// <summary>Safety net against baked-folder staleness: membership is frozen at rebuild time
-    /// while pair state keeps evolving, so any missed structural event strands a pair in the wrong
-    /// section indefinitely. The untagged-online folder can never legitimately contain a mutually
-    /// visible pair when visible users are separated - spotting one here proves a missed rebuild,
-    /// so we re-request exactly one (debounced) instead of letting the divergence persist.</summary>
+    /// <summary>
+    /// Safety net against baked-folder staleness -
+    /// a mutually visible pair in the untagged-online folder proves a missed rebuild, so re-request exactly one (debounced).
+    /// </summary>
     private void ValidateFolderAssignments()
     {
         if (!_configService.Current.ShowVisibleUsersSeparately) return;
@@ -3466,10 +3239,10 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Diagnostics-only dump of where mutually-visible pairs landed after a structural
-    /// rebuild. Folder membership is baked at rebuild time while row indicators read live state,
-    /// so any missed refresh leaves a persistent divergence that is otherwise invisible in
-    /// retrospect - these lines make support reports self-diagnosing for this class of bug.</summary>
+    /// <summary>
+    /// Diagnostics-only dump of where mutually-visible pairs landed -
+    /// makes missed-refresh divergences self-diagnosing in support reports.
+    /// </summary>
     private void LogVisibilityAssignments()
     {
         try
@@ -3494,7 +3267,6 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void RefreshIconsOnly()
     {
-        // Only refresh icons without recreating DrawUserPair instances
         if (_drawFolders != null)
         {
             foreach (var folder in _drawFolders)
@@ -3606,14 +3378,13 @@ public class CompactUi : WindowMediatorSubscriberBase
             
             if (_isIncognitoModeActive)
             {
-                // Resume: Unpause only user pairs that were paused by incognito mode (not pre-existing paused pairs)
+                // Resume: unpause only pairs incognito mode paused.
                 var allUserPairs = _presentation.DirectPairs.ToList();
                 _logger.LogInformation("Resuming {count} user pairs", allUserPairs.Count);
                 foreach (var pair in allUserPairs)
                 {
                     if (pair.UserPair != null && pair.UserPair.OwnPermissions.IsPaused())
                     {
-                        // Only unpause if this pair was NOT already paused before incognito mode
                         if (!_prePausedPairs.Contains(pair.UserData.UID))
                         {
                             var permissions = pair.UserPair.OwnPermissions;
@@ -3628,10 +3399,9 @@ public class CompactUi : WindowMediatorSubscriberBase
                     }
                 }
                 
-                // Clear the tracking set for next incognito session
                 _prePausedPairs.Clear();
                 
-                // Unpause syncshells that were paused during incognito mode (but not those that were already paused)
+                // Unpause syncshells incognito paused (not pre-existing paused ones).
                 var groupPairs = _presentation.GroupPairs.ToList();
                 var syncshellsToUnpause = new Dictionary<string, Sphene.API.Data.Enum.GroupUserPreferredPermissions>(StringComparer.Ordinal);
                 
@@ -3640,7 +3410,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                     var group = groupPair.Key;
                     var pairsInGroup = groupPair.Value;
                     
-                    // Only unpause if this syncshell was NOT already paused before incognito mode
                     if (group.GroupUserPermissions.IsPaused() && !_prePausedSyncshells.Contains(group.Group.GID))
                     {
                         var unpausedPermissions = group.GroupUserPermissions;
@@ -3648,7 +3417,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                         syncshellsToUnpause[group.Group.GID] = unpausedPermissions;
                         _logger.LogInformation("Will unpause group (was paused by incognito): {gid}", group.Group.GID);
 
-                        // Also unpause individual pairs within this syncshell that were paused by incognito
+                        // Also unpause individual pairs within this syncshell that incognito paused.
                         foreach (var pair in pairsInGroup)
                         {
                             if (pair.UserPair != null && pair.UserPair.OwnPermissions.IsPaused() && !_prePausedPairs.Contains(pair.UserData.UID))
@@ -3666,20 +3435,17 @@ public class CompactUi : WindowMediatorSubscriberBase
                     }
                 }
                 
-                // Apply bulk unpause to syncshells
                 if (syncshellsToUnpause.Count > 0)
                 {
                     await _apiController.SetBulkPermissions(new(new(StringComparer.Ordinal), syncshellsToUnpause)).ConfigureAwait(false);
                     _logger.LogInformation("Unpaused {count} syncshells after incognito mode", syncshellsToUnpause.Count);
                 }
                 
-                // Clear the tracking set for next incognito session
                 _prePausedSyncshells.Clear();
                 
                 _isIncognitoModeActive = false;
                 _logger.LogInformation("Incognito mode deactivated");
                 
-                // Save configuration
                 _configService.Current.IsIncognitoModeActive = _isIncognitoModeActive;
                 _configService.Current.PrePausedPairs = new HashSet<string>(_prePausedPairs, StringComparer.Ordinal);
                 _configService.Current.PrePausedSyncshells = new HashSet<string>(_prePausedSyncshells, StringComparer.Ordinal);
@@ -3687,13 +3453,12 @@ public class CompactUi : WindowMediatorSubscriberBase
             }
             else
             {
-                // Incognito Mode: Pause user pairs that are NOT in current party
                 var allUserPairs = _presentation.DirectPairs.ToList();
         var partyMembers = await _dalamudUtilService.RunOnFrameworkThread(() => _dalamudUtilService.GetPartyMemberNames()).ConfigureAwait(false);
                 _logger.LogInformation("Emergency stop: Checking {count} user pairs against party members: [{members}]", 
                     allUserPairs.Count, string.Join(", ", partyMembers));
                 
-                // Clear previous tracking and record currently paused pairs
+                // Clear previous tracking and record currently paused pairs.
                 _prePausedPairs.Clear();
                 _prePausedSyncshells.Clear();
                 
@@ -3701,7 +3466,7 @@ public class CompactUi : WindowMediatorSubscriberBase
                 {
                     if (pair.UserPair != null)
                     {
-                        // Track pairs that are already paused before we start incognito mode
+                        // Track pairs that were already paused before incognito.
                         if (pair.UserPair.OwnPermissions.IsPaused())
                         {
                             _prePausedPairs.Add(pair.UserData.UID);
@@ -3726,7 +3491,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                     }
                 }
 
-                // Pause syncshells/groups where no members are in current party
                 var groupPairs = _presentation.GroupPairs.ToList();
                 _logger.LogInformation("Incognito mode: Checking {count} groups for non-party members", groupPairs.Count);
                 
@@ -3737,7 +3501,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                     var group = groupPair.Key;
                     var pairsInGroup = groupPair.Value;
                     
-                    // Check if any member of this group is in the current party
                     bool hasPartyMember = false;
                     foreach (var pair in pairsInGroup)
                     {
@@ -3751,7 +3514,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                     
                     if (!hasPartyMember)
                     {
-                        // Store current pause state and pause the syncshell
                         if (group.GroupUserPermissions.IsPaused())
                         {
                             _prePausedSyncshells.Add(group.Group.GID);
@@ -3761,7 +3523,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                         syncshellsToPause[group.Group.GID] = pausedPermissions;
                         _logger.LogInformation("Will pause group (no party members): {gid}", group.Group.GID);
 
-                        // Also pause individual pairs within this syncshell that are not directly paired
                         foreach (var pair in pairsInGroup)
                         {
                             if (pair.UserPair != null && !pair.UserPair.OwnPermissions.IsPaused() && !_prePausedPairs.Contains(pair.UserData.UID))
@@ -3779,7 +3540,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                     }
                 }
                 
-                // Apply bulk pause to syncshells
                 if (syncshellsToPause.Count > 0)
                 {
                     await _apiController.SetBulkPermissions(new(new(StringComparer.Ordinal), syncshellsToPause)).ConfigureAwait(false);
@@ -3792,7 +3552,6 @@ public class CompactUi : WindowMediatorSubscriberBase
                 _pairManager.CancelAllPendingOfflineGrace();
                 _logger.LogInformation("Incognito mode activated");
                 
-                // Save configuration
                 _configService.Current.PrePausedPairs = new HashSet<string>(_prePausedPairs, StringComparer.Ordinal);
                 _configService.Save();
             }
@@ -3849,7 +3608,6 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private static void DrawRotatingSpinnerIcon(float scale = 1.0f)
     {
-        // Size matches the current text line height for perfect inline alignment
         var lineHeight = ImGui.GetTextLineHeight() * scale;
         var size = new Vector2(lineHeight, lineHeight);
         var pos = ImGui.GetCursorScreenPos();
@@ -3880,7 +3638,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         var textureSizeBytes = GetPresentationTextureSize();
         var textureSizeMB = textureSizeBytes / (1024.0 * 1024.0);
 
-        // If automatic mode is enabled and conversion is running, show spinner instead of the icon
         if (_shrinkuConfigService.Current.TextureProcessingMode == TextureProcessingMode.Automatic && IsTextureConversionActive())
         {
             DrawRotatingSpinnerIcon();
@@ -3891,7 +3648,6 @@ public class CompactUi : WindowMediatorSubscriberBase
             ImGui.Text($"{textureSizeMB:F0}MB");
             ImGui.PopStyleColor();
 
-            // Keep size tooltip on the MB text
             if (ImGui.IsItemHovered())
             {
                 using (SpheneUI.Theme.TooltipScope())

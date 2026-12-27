@@ -15,16 +15,15 @@ public enum SpheneTagKind
     Size,
 }
 
-/// <summary>Inline container for the Sphene-specific tags
-/// &lt;color=name|#hex&gt;...&lt;/color&gt;, &lt;u&gt;...&lt;/u&gt; and
-/// &lt;size=N&gt;...&lt;/size&gt;. Produced by post-process pairing of
-/// <see cref="SpheneTagLeaf"/> tokens - never emitted by the parser itself.</summary>
+/// <summary>
+/// Inline container for the Sphene-specific tags <color=name|#hex>...</color>, <u>...</u> and <size=N>...</size> -
+/// produced by post-process pairing of SpheneTagLeaf tokens, never emitted by the parser itself.
+/// </summary>
 public sealed class ColorTagInline : ContainerInline
 {
     public SpheneTagKind Kind { get; set; } = SpheneTagKind.Color;
     public string ColorArg { get; set; } = string.Empty;
-    /// <summary>Requested point size for <see cref="SpheneTagKind.Size"/> tags -
-    /// clamped at render to the supported font-handle range.</summary>
+    /// <summary>Requested point size for SpheneTagKind.Size tags - clamped at render to the supported font-handle range.</summary>
     public int SizePt { get; set; }
     public bool IsUnderline
     {
@@ -33,9 +32,10 @@ public sealed class ColorTagInline : ContainerInline
     }
 }
 
-/// <summary>Unpaired open/close token for a Sphene tag. Flat in the inline
-/// stream during parsing; the post-process pass either pairs it into a
-/// <see cref="ColorTagInline"/> or leaves it as literal text.</summary>
+/// <summary>
+/// Unpaired open/close token for a Sphene tag - flat in the inline stream during parsing;
+/// the post-process pass either pairs it into a ColorTagInline or leaves it as literal text.
+/// </summary>
 public sealed class SpheneTagLeaf : LeafInline
 {
     public SpheneTagKind Kind { get; set; }
@@ -47,17 +47,8 @@ public sealed class SpheneTagLeaf : LeafInline
 }
 
 /// <summary>
-/// Parses the Sphene inline tags &lt;color=...&gt;, &lt;size=...&gt;, &lt;u&gt; and
-/// their closing counterparts into flat leaf tokens, then pairs them in a
-/// post-process pass that runs after emphasis resolution.
-///
-/// Why not open containers at parse time: emphasis delimiter inlines are
-/// themselves open containers while parsing, so any emphasis inside an open
-/// tag container cascade-nests into the delimiters - emphasis never pairs and
-/// the close tag can no longer find its container. Flat leaves sidestep the
-/// container mechanics entirely; pairing afterwards mirrors how emphasis
-/// itself works, so nesting like &lt;color=x&gt;~~**hi**~~&lt;/color&gt;
-/// resolves correctly in any order.
+/// Parses Sphene inline tags (<color>, <size>, <u>) into flat leaf tokens paired post-emphasis -
+/// flat leaves sidestep container mechanics so nesting works in any order.
 /// </summary>
 public sealed class SpheneTagInlineParser : InlineParser, IPostInlineProcessor
 {
@@ -137,7 +128,6 @@ public sealed class SpheneTagInlineParser : InlineParser, IPostInlineProcessor
         return true;
     }
 
-    /// <summary>Consumes an exact tag literal at the slice position.</summary>
     private static bool MatchLiteral(ref StringSlice slice, string literal)
     {
         for (var i = 0; i < literal.Length; i++)
@@ -150,11 +140,8 @@ public sealed class SpheneTagInlineParser : InlineParser, IPostInlineProcessor
     }
 
     /// <summary>
-    /// Pairs leaf tokens into <see cref="ColorTagInline"/> containers. Runs
-    /// after emphasis post-processing (registration order), so emphasis
-    /// inside or around tags is already resolved; each pairing level operates
-    /// on direct siblings only - crossed/malformed overlaps degrade to
-    /// literal text instead of corrupting the tree. Idempotent.
+    /// Pairs leaf tokens into ColorTagInline containers after emphasis post-processing - direct siblings only;
+    /// crossed overlaps degrade to literals.
     /// </summary>
     public bool PostProcess(InlineProcessor state, Inline? root, Inline? lastChild,
         int postInlineProcessorIndex, bool isFinalProcessing)
@@ -180,10 +167,10 @@ public sealed class SpheneTagInlineParser : InlineParser, IPostInlineProcessor
         }
     }
 
-    /// <summary>Scans one level left-to-right; on the first close leaf with a
-    /// matching unmatched open leaf, wraps the in-between siblings and
-    /// reports progress. Opens skipped over by the match are dropped from the
-    /// candidate set (their span crosses the pair - malformed).</summary>
+    /// <summary>
+    /// Scans one level left-to-right; on the first close leaf with a matching unmatched open leaf,
+    /// wraps the in-between siblings and reports progress - opens skipped by the match are malformed and dropped.
+    /// </summary>
     private static bool TryPairOnce(ContainerInline container)
     {
         var opens = new List<SpheneTagLeaf>();
@@ -214,9 +201,10 @@ public sealed class SpheneTagInlineParser : InlineParser, IPostInlineProcessor
         return false;
     }
 
-    /// <summary>Moves every sibling strictly between the two leaves into a new
-    /// tag container placed at the open leaf's position, then removes both
-    /// leaves. AppendChild detaches moved nodes from the shared parent.</summary>
+    /// <summary>
+    /// Moves every sibling strictly between the two leaves into a new tag container placed at the open leaf's position,
+    /// then removes both leaves.
+    /// </summary>
     private static void Wrap(SpheneTagLeaf open, SpheneTagLeaf close)
     {
         var tag = new ColorTagInline
@@ -238,10 +226,7 @@ public sealed class SpheneTagInlineParser : InlineParser, IPostInlineProcessor
     }
 }
 
-/// <summary>
-/// Registers the Sphene tag parser and the Discord-style ||spoiler|| delimiter
-/// (an emphasis delimiter - rendered as a click-to-reveal block, not emphasis).
-/// </summary>
+/// <summary>Registers the Sphene tag parser and the Discord-style ||spoiler|| delimiter (rendered as a click-to-reveal block, not emphasis).</summary>
 public sealed class SpheneMarkdownExtension : IMarkdownExtension
 {
     public void Setup(MarkdownPipelineBuilder pipeline)
@@ -252,10 +237,9 @@ public sealed class SpheneMarkdownExtension : IMarkdownExtension
             emphasis.EmphasisDescriptors.Add(new EmphasisDescriptor('|', 2, 2, true));
         }
 
-        // PipeTableParser claims '|' ahead of emphasis - without this reorder
-        // ||spoiler|| never reaches EmphasisInlineParser. Single '|' runs are
-        // below the descriptor's 2-char minimum and still fall through to the
-        // table parser, so pipe tables are unaffected.
+        // PipeTableParser claims '|' ahead of emphasis -
+        // without this reorder ||spoiler|| never reaches EmphasisInlineParser.Single '|' runs fall through to the table parser,
+        // so pipe tables are unaffected.
         var tableParser = pipeline.InlineParsers.Find<PipeTableParser>();
         if (emphasis != null && tableParser != null)
         {
@@ -268,10 +252,9 @@ public sealed class SpheneMarkdownExtension : IMarkdownExtension
             }
         }
 
-        // After emphasis in parser order: the inline '<' match never conflicts
-        // (emphasis does not consume it), and post-processors run in parser
-        // order - so tag pairing happens after emphasis resolution, which is
-        // required for emphasis nested inside tags.
+        // After emphasis in parser order:
+        // the inline '<' match never conflicts (emphasis does not consume it), and post-processors run in parser order - so tag
+        // pairing happens after emphasis resolution, required for emphasis nested inside tags.
         if (!pipeline.InlineParsers.Contains<SpheneTagInlineParser>())
         {
             var insertAt = emphasis != null

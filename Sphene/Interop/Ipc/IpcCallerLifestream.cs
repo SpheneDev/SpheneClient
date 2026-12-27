@@ -7,12 +7,8 @@ using System.Numerics;
 namespace Sphene.Interop.Ipc;
 
 /// <summary>
-/// Optional IPC caller for the Lifestream plugin. Endpoint contract verified
-/// against upstream <c>Lifestream/IPC/IPCProvider.cs</c> (EzIPC →
-/// <c>Lifestream.&lt;Method&gt;</c>). Lifestream exports no version gate -
-/// <see cref="CheckAPI"/> probes <c>IsBusy</c> and treats every other call as
-/// able to throw. All Invoke calls may throw when the plugin is absent or
-/// unloads mid-call; callers must catch.
+/// Optional Lifestream IPC caller - contract verified against upstream IPCProvider.cs. No version gate;
+/// every call can throw when the plugin is absent or unloads mid-call, callers must catch.
 /// </summary>
 public sealed class IpcCallerLifestream : IIpcCaller
 {
@@ -59,8 +55,7 @@ public sealed class IpcCallerLifestream : IIpcCaller
 
     public bool APIAvailable { get; private set; }
 
-    /// <summary>Raised when Lifestream reports a housing-entry failure while a
-    /// travel request is in flight.</summary>
+    /// <summary>Raised when Lifestream reports a housing-entry failure while a travel request is in flight.</summary>
     public event Action? HouseEnterError;
 
     public void CheckAPI()
@@ -91,8 +86,10 @@ public sealed class IpcCallerLifestream : IIpcCaller
     public bool IsQuickTravelAvailable(LifestreamAddressTuple address)
         => _isQuickTravelAvailable.InvokeFunc(address);
 
-    /// <summary>Requests travel. Lifestream silently drops invalid input -
-    /// a clean return only means the IPC was invoked, not that travel started.</summary>
+    /// <summary>
+    /// Requests travel - Lifestream silently drops invalid input, so a clean return only means the IPC was invoked,
+    /// not that travel started.
+    /// </summary>
     public void GoToHousingAddress(LifestreamAddressTuple address)
         => _goToHousingAddress.InvokeAction(address);
 
@@ -100,12 +97,10 @@ public sealed class IpcCallerLifestream : IIpcCaller
 
     public bool CanVisitCrossDataCenter(string world) => _canVisitCrossDc.InvokeFunc(world);
 
-    /// <summary>Lifestream's plot readout - <b>Ward and Plot are 0-based</b>
-    /// here (unlike the address tuple). Null outside residential districts.</summary>
+    /// <summary>Lifestream's plot readout - <b>Ward and Plot are 0-based</b> here (unlike the address tuple); null outside residential districts.</summary>
     public (int Kind, int Ward, int Plot)? GetCurrentPlotInfo() => _getCurrentPlotInfo.InvokeFunc();
 
-    /// <summary>Entrance position for a 0-based plot in a housing territory -
-    /// the basis for the PublicLocation distance check.</summary>
+    /// <summary>Entrance position for a 0-based plot in a housing territory - the basis for the PublicLocation distance check.</summary>
     public Vector3? GetPlotEntrance(uint territory, int plot0)
         => _getPlotEntrance.InvokeFunc(territory, plot0);
 

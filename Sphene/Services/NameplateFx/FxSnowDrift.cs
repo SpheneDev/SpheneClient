@@ -2,10 +2,7 @@ using System.Numerics;
 
 namespace Sphene.Services;
 
-/// <summary>
-/// Slow snowflakes drifting down across the name band with a gentle lateral
-/// sway - subtle ambient weather on the plate. Front layer.
-/// </summary>
+/// <summary>Slow snowflakes drifting down across the name band with a gentle lateral sway - subtle ambient weather on the plate. Front layer.</summary>
 internal sealed class FxSnowDrift : INameplateFx
 {
     public const string FxId = "snow.drift";

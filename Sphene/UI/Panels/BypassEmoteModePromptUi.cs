@@ -14,12 +14,10 @@ using System.Numerics;
 
 namespace Sphene.UI.Panels;
 
-/// <summary>One-per-session consent window shown when BypassEmote's live
-/// bypass mode diverges from the configured Sphene preference - meaning the
-/// mode was changed outside Sphene. Explains what EmoteSwap actually does,
-/// offers to switch back to the preferred mode, to adopt the external choice
-/// as the new preference, or to jump to the Sphene settings page where the
-/// preference lives.</summary>
+/// <summary>
+/// Once-per-session consent window when BypassEmote's live mode diverges from the configured preference -
+/// explains EmoteSwap and offers reverting, adopting or opening settings.
+/// </summary>
 public sealed class BypassEmoteModePromptUi : WindowMediatorSubscriberBase
 {
     private const int ModeDirectPlay = 0;

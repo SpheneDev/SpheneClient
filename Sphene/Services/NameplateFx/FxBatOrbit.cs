@@ -4,12 +4,8 @@ using System.Numerics;
 namespace Sphene.Services;
 
 /// <summary>
-/// A flapping bat weaves around the name band on a lemniscate (figure-8):
-/// it dips below the letters in front, slips over them on the upper arcs and
-/// threads the name plane four times per lap. Every element - head and both
-/// trail ghosts - carries its own depth, so a ghost can still be cut by the
-/// plate's letters on <see cref="NameplateFxLayer.BehindText"/> while the head
-/// is already back in front.
+/// A flapping bat weaves around the name band on a lemniscate - below the letters in front, over them on upper arcs,
+/// threading the plane four times per lap; ghosts carry own depth.
 /// </summary>
 internal sealed class FxBatOrbit : INameplateFx
 {
@@ -28,9 +24,8 @@ internal sealed class FxBatOrbit : INameplateFx
         var cx = (n.X + n.Z) * 0.5f;
         var cy = (n.Y + n.W) * 0.5f;
         var rx = (n.Z - n.X) * 0.5f + 16f * ctx.Scale;
-        // keep the lobes inside the text band so the weave visibly threads
-        // the letters - a wide orbit spends its whole front half below the
-        // name where "in front" occludes nothing
+        // Keep the lobes inside the text band so the weave visibly threads the letters -
+        // a wide orbit spends its front half below the name where "in front" occludes nothing.
         var ry = (n.W - n.Y) * 0.5f + 2f * ctx.Scale;
         var t = ctx.Time * 1.35f + ctx.Plate * 1.37f;
 
@@ -41,8 +36,7 @@ internal sealed class FxBatOrbit : INameplateFx
             var depth = MathF.Sin(gt * 2f);
             var pos = new Vector2(cx + MathF.Sin(gt) * rx, cy + depth * ry);
             var sc = (0.58f + 0.42f * ((depth + 1f) * 0.5f)) * ctx.Scale * (1f - g * 0.2f);
-            // dim near the plane crossing so the layer swap reads as slipping
-            // between letters instead of popping on top of them
+            // Dim near the plane crossing so the layer swap reads as slipping between letters instead of popping on top.
             var cross = 0.68f + 0.32f * Math.Clamp(MathF.Abs(depth) * 3f, 0f, 1f);
             var alphaByte = g == 0
                 ? depth >= 0f ? 255f : 170f

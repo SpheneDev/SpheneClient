@@ -14,9 +14,8 @@ using Sphene.UI.Design;
 namespace Sphene.UI.Syncshell;
 
 /// <summary>
-/// Standalone photo viewer popped out of a syncshell community gallery · the
-/// same lightbox chrome as the in-page overlay, with the image filling the
-/// window. Opened via <see cref="OpenSyncshellImageViewerMessage"/>.
+/// Standalone photo viewer popped out of a syncshell community gallery - the same lightbox chrome as the in-page overlay,
+/// with the image filling the window. Opened via OpenSyncshellImageViewerMessage.
 /// </summary>
 public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
 {
@@ -69,18 +68,11 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
         Flags = ImGuiWindowFlags.NoCollapse;
     }
 
-    // The viewer chrome (backdrop, close circle, nav) is self-contained · no
-    // chrome band on top.
     protected override bool ChromeHasTitleBar => false;
 
     /// <summary>
-    /// The theme sets WindowBorderSize 0, which also kills ImGui's native
-    /// edge-resize hit zones - and items drawn over the corner
-    /// (##viewer-img, filmstrip) win any item-based grip by submission
-    /// order. A hairline border restores the native zones: they are
-    /// hit-tested inside Begin before any item exists, so nothing can
-    /// block them. The border color stays fully transparent so the
-    /// window looks unchanged.
+    /// WindowBorderSize 0 kills ImGui's native resize zones and corner items win grips by submission order -
+    /// a fully transparent hairline border restores the zones (hit-tested in Begin before items exist).
     /// </summary>
     public override void PreDraw()
     {
@@ -98,10 +90,6 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
 
     protected override void DrawInternal()
     {
-        // No PageHeader here: the viewer paints its own close into the same
-        // top-right zone the "?" help dock occupies, and first-submitted-wins
-        // makes those hits ambiguous. The window title already names the
-        // gallery; the help text adds nothing inside a dedicated viewer.
         ApplyCompletedFullImageResolution();
         if (_images.Count == 0)
         {
@@ -126,17 +114,16 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
             _logger.LogDebug("[CommUi] viewer close via keepOpen (popout)");
             IsOpen = false;
         }
-        // Themed resize grip over the native hit zone - the chrome hides the
-        // stock grip color, so without the stamp the corner still drags but
-        // shows nothing.
+        // Themed resize grip over the native hit zone - the chrome hides the stock grip color,
+        // so without the stamp the corner still drags but shows nothing.
         SpheneUI.Chrome.GripCorner(ImGui.GetWindowPos() + ImGui.GetWindowSize(),
             _gripHeld, _gripAnim, out _gripHeld, out _gripAnim);
     }
 
     /// <summary>
-    /// Starts the one-shot full-resolution lookup for the visible community
-    /// photo. The feed intentionally ships compact thumbnails; applying the
-    /// result happens in Draw so no window state is mutated off-thread.
+    /// Starts the one-shot full-resolution lookup for the visible community photo -
+    /// the feed intentionally ships compact thumbnails;
+    /// applying the result happens in Draw so no window state mutates off-thread.
     /// </summary>
     private void EnsureFullImageResolution(int index)
     {
@@ -158,8 +145,8 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
         var current = _images[index];
         if (!string.IsNullOrEmpty(current.ImageMediaHash))
         {
-            // Hash-backed media already resolves through the content-addressed
-            // file cache; only legacy base64 rows need the hub-side original.
+            // Hash-backed media already resolves through the content-addressed file cache. Only legacy base64 rows need the hub-side
+            // original.
             return;
         }
 
@@ -257,11 +244,8 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Optimistic like toggle · profile popouts arrive with an "own:{uid}"/
-    /// "friend:{uid}" viewer key in the gid slot, community popouts carry the
-    /// real group gid - that routes to the matching hub call. The list is a
-    /// popout-local copy, so patching it only affects this window; the host
-    /// list refreshes on its own.
+    /// Optimistic like toggle - popouts carry an "own:{uid}"/"friend:{uid}" key or the real group gid;
+    /// the popout-local list is patched in place.
     /// </summary>
     private async Task ToggleImageLike(int index)
     {

@@ -8,28 +8,12 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Fully custom overlay scrollbar. Theme scopes push
-    /// <see cref="ImGuiStyleVar.ScrollbarSize"/> as 0 so ImGui's native
-    /// scrollbar is invisible and inert, then <see cref="Scrollbar.Resolve"/>
-    /// collects the covered windows and queues the real thing for
-    /// <see cref="Flush"/>: a thin rail spanning the whole content height
-    /// plus a fixed-length pill (≈ two button rows) that only widens while
-    /// hovered or dragged. Input is handled manually - pill dragging writes
-    /// <c>ImGuiWindow.Scroll</c> directly, track clicks page the view.
-    /// <para>
-    /// Flush runs after the host's <c>ImGui.End</c> and appends the strips
-    /// to each covered window's root draw list. That makes painting over
-    /// foreign windows structurally impossible - the strip composites at
-    /// the host's z-position, so any window above the host covers it, the
-    /// same guarantee a native (window-draw-list) scrollbar has. An earlier
-    /// revision drew on the viewport foreground list and had to guess
-    /// occlusion from mid-frame sort state - foreign windows could slip
-    /// past and get painted over.
-    /// </para>
+    /// Custom overlay scrollbar - theme pushes ScrollbarSize 0; Resolve collects covered windows,
+    /// Flush paints rail+pill after the host's End on the host draw list. Manual input: drags write Scroll,
+    /// track clicks page.
     /// </summary>
     internal static unsafe class Scrollbar
     {
-        /// <summary>Idle width as a fraction of the themed (expanded) size.</summary>
         private const float IdleFraction = 0.34f;
 
         /// <summary>Absolute floor for the idle pill width, independent of theme.</summary>
@@ -38,19 +22,14 @@ public static partial class SpheneUI
         /// <summary>Width of the background rail; never expands.</summary>
         private const float RailWidth = 3f;
 
-        /// <summary>Ease speed of the expand animation (1/s).</summary>
         private const float ExpandSpeed = 10f;
 
-        /// <summary>Shrink speed of the collapse animation (1/s).</summary>
         private const float CollapseSpeed = 8f;
 
-        /// <summary>Fixed pill length expressed in button-row heights.</summary>
         private const float PillRowFactor = 2f;
 
-        /// <summary>Maximum window-parent hops when resolving popup ownership.</summary>
         private const int MaxBeginStackDepth = 8;
 
-        /// <summary>Page step as a fraction of the visible span on track clicks.</summary>
         private const float PageStepFraction = 0.85f;
 
         /// <summary>Per host window id → 0..1 eased expand state.</summary>
@@ -59,29 +38,21 @@ public static partial class SpheneUI
         /// <summary>Reusable scratch list of windows owned by the host.</summary>
         private static readonly List<ImGuiWindowPtr> Covered = new(64);
 
-        /// <summary>Active drag: window id the drag belongs to (0 = none).</summary>
         private static uint _dragWindowId;
 
-        /// <summary>Active drag: which axis (0 = Y, 1 = X).</summary>
         private static int _dragAxis;
 
-        /// <summary>Active drag: pointer offset inside the pill at grab time.</summary>
         private static float _dragGrabOffset;
 
-        /// <summary>Frame of the last pill grab, drag or track page. The strip
-        /// writes <c>ImGuiWindow.Scroll</c> directly and bypasses
-        /// <c>ScrollTarget</c>, so scroll-follow logic cannot see the user's
-        /// steering through ImGui - it yields to this stamp instead.</summary>
+        /// <summary>
+        /// Frame of the last pill grab/drag/track page - the strip bypasses ScrollTarget,
+        /// so scroll-follow logic yields to this stamp instead.
+        /// </summary>
         internal static int LastInteractionFrame { get; private set; } = -1;
 
         /// <summary>
-        /// Called inside a theme scope while the host window is current (or
-        /// resolvable through <paramref name="hostWindowName"/> for scopes
-        /// created in PreDraw): eases the pill width, runs the manual
-        /// drag/page input and queues the rail + pill rendering for every
-        /// covered scrollbar - the actual painting happens in
-        /// <see cref="Flush"/> once the host window has ended.
-        /// Returns 0 - the native scrollbar stays fully suppressed.
+        /// Called inside a theme scope while the host window is current: eases the pill, runs input,
+        /// queues rail+pill per covered scrollbar - Flush paints after the host ends. Returns 0 (native stays suppressed).
         /// </summary>
         public static float Resolve(float expandedSize, string? hostWindowName = null)
         {
@@ -101,9 +72,6 @@ public static partial class SpheneUI
             }
 
             CollectCovered(host, ctx);
-            // The themed ScrollbarSize can be a wide gutter value - the grab
-            // pill expands only to a button-like width, never to the raw
-            // theme size.
             var expandedCap = MathF.Min(expandedSize, ImGui.GetFrameHeight() * 0.55f);
             var hot = UpdateInput(ctx, expandedSize);
             var t = ExpandT.GetValueOrDefault(host.ID);
@@ -121,9 +89,6 @@ public static partial class SpheneUI
             var size = MathF.Max(MinIdleSize, expandedSize * IdleFraction)
                 + ((expandedCap - MathF.Max(MinIdleSize, expandedSize * IdleFraction)) * t);
 
-            // Queue this host's strips - colors are captured now, while the
-            // theme scope's style vars are still pushed; Flush runs in
-            // PostDraw after they were popped.
             if (!Pending.TryGetValue(host.ID, out var p))
             {
                 p = new PendingHost();
@@ -141,12 +106,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Appends the host's queued strips to each covered window's root
-        /// draw list. Must run after the host's <c>ImGui.End</c> - at that
-        /// point every child draw list is merged, so appended primitives
-        /// land on top of the window's own content while still compositing
-        /// at the window's z-position. Foreign windows rendered above the
-        /// host therefore always cover the strips.
+        /// Appends the host's queued strips to each covered window's root draw list -
+        /// must run after the host's ImGui.End so appended primitives land on top of the window's content while compositing at
+        /// its z-position.
         /// </summary>
         public static void Flush(string hostWindowName)
         {
@@ -194,13 +156,9 @@ public static partial class SpheneUI
             public readonly List<ImGuiWindowPtr> Windows = new(16);
         }
 
-        /// <summary>Queued hosts awaiting their PostDraw flush.</summary>
         private static readonly Dictionary<uint, PendingHost> Pending = new();
 
-        /// <summary>
-        /// Drops queued hosts that stopped drawing - a closed or crashed
-        /// window can leave a pending entry that would never flush.
-        /// </summary>
+        /// <summary>Drops queued hosts that stopped drawing - a closed/crashed window can leave a pending entry that would never flush.</summary>
         private static void PrunePending()
         {
             if ((ImGui.GetFrameCount() & 0x3F) != 0)
@@ -224,9 +182,8 @@ public static partial class SpheneUI
         private static readonly List<uint> _pruneScratch = new(8);
 
         /// <summary>
-        /// Fills <see cref="Covered"/> with every window that belongs to the
-        /// host: the host itself, child descendants, and popups/tooltips
-        /// whose begin-stack parent chain leads back into the host tree.
+        /// Fills Covered with every window belonging to the host: itself, child descendants,
+        /// and popups/tooltips whose begin-stack parent chain leads back into the host tree.
         /// </summary>
         private static void CollectCovered(ImGuiWindowPtr host, ImGuiContextPtr ctx)
         {
@@ -249,11 +206,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Popups and tooltips are root windows - their only link to the
-        /// owning tree is the window that was in the begin stack when they
-        /// were opened. Walk that chain; popup-of-popup nests keep working.
-        /// </summary>
+        /// <summary>Popups/tooltips are root windows - their only link to the owning tree is the begin-stack window at open time; walk that chain.</summary>
         private static bool BelongsViaBeginStack(ImGuiWindowPtr w, ImGuiWindowPtr host)
         {
             var p = w.ParentWindowInBeginStack;
@@ -268,10 +221,7 @@ public static partial class SpheneUI
             return false;
         }
 
-        /// <summary>
-        /// Manual scrollbar input. Returns true while any covered strip is
-        /// hovered or being dragged, so the host pill eases open.
-        /// </summary>
+        /// <summary>Manual scrollbar input - true while any covered strip is hovered or dragged so the host pill eases open.</summary>
         private static bool UpdateInput(ImGuiContextPtr ctx, float expandedSize)
         {
             var io = ImGui.GetIO();
@@ -279,8 +229,6 @@ public static partial class SpheneUI
             var hotZone = expandedSize + 2f;
             var hot = false;
 
-            // Continue an active drag first - it wins over hover tests and
-            // keeps working while the pointer has left the window.
             if (_dragWindowId != 0)
             {
                 var dragWin = ImGuiP.FindWindowByID(_dragWindowId);
@@ -295,8 +243,7 @@ public static partial class SpheneUI
                     hot = true;
                 }
             }
-            // The strip is not an ImGui item, so a click inside it also arms
-            // the native window-move. Reclaim the pointer for our drag.
+            // The strip is not an ImGui item, so a click inside it also arms the native window-move - reclaim the pointer.
             if (_dragWindowId != 0 && !ctx.MovingWindow.IsNull)
             {
                 ctx.MovingWindow = ImGuiWindowPtr.Null;
@@ -324,11 +271,7 @@ public static partial class SpheneUI
             return hot;
         }
 
-        /// <summary>
-        /// Hit-test + click handling for one axis of one window. The strip
-        /// counts as hot only when its own window is the hovered window -
-        /// strips occluded by another window do not wake up.
-        /// </summary>
+        /// <summary>Hit-test + click handling for one axis of one window - a strip counts as hot only when its own window is the hovered window.</summary>
         private static bool ProcessAxis(ImGuiContextPtr ctx, ImGuiWindowPtr w,
             ImGuiAxis axis, Vector2 mouse, float hotZone, bool clicked)
         {
@@ -488,16 +431,11 @@ public static partial class SpheneUI
             var u32 = ImGui.GetColorU32(color);
             var rMinV = vert ? new Vector2(rMin, cMin) : new Vector2(cMin, rMin);
             var rMaxV = vert ? new Vector2(rMax, cMax) : new Vector2(cMax, rMax);
-            // Rail and pill share one color - the strip reads as a single
-            // line that swells into the grab, so the junction stays invisible.
             drawList.AddRectFilled(rMinV, rMaxV, u32, RailWidth * 0.5f);
-            // Only the exposed side rounds - the pill stays flush against the
-            // window edge it rides on.
             var flags = vert ? ImDrawFlags.RoundCornersLeft : ImDrawFlags.RoundCornersTop;
             drawList.AddRectFilled(pillMin, pillMax, u32, size * 0.5f, flags);
             // Concave fillets where the widened pill peels out of the rail -
-            // only while the pill is meaningfully wider than the rail: a
-            // sub-pixel wedge degenerates into jaggies at idle width.
+            // skipped at idle width where the wedge degenerates into jaggies.
             var fillet = MathF.Min((size - RailWidth) * 0.5f, MathF.Min(pillLen * 0.5f, 8f));
             if (fillet > 1.25f)
             {
@@ -519,13 +457,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Fills a concave quarter-arc wedge between the rail's edge and the
-        /// pill's edge at a junction: arc from <paramref name="railDir"/> *
-        /// radius (on the rail edge, away from the pill) to
-        /// <paramref name="outDir"/> * radius (on the pill edge). The region
-        /// between the arc and the junction is emitted as a triangle fan -
-        /// a single path is degenerate there (both arc endpoints are tangent
-        /// cusps) and produces fill artifacts.
+        /// Fills a concave quarter-arc wedge between the rail's edge and the pill's edge at a junction;
+        /// the region between arc and junction is emitted as a triangle fan (a single path is degenerate there).
         /// </summary>
         private static void DrawFillet(ImDrawListPtr drawList, Vector2 junction,
             Vector2 railDir, Vector2 outDir, float radius, uint color)
@@ -549,7 +482,6 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>Whether the pointer currently rests on this window's strip.</summary>
         private static bool InStrip(ImGuiWindowPtr w, bool vert)
         {
             var mouse = ImGui.GetIO().MousePos;

@@ -14,14 +14,8 @@ using Sphene.SpheneConfiguration;
 namespace Sphene.Services.Gifs;
 
 /// <summary>
-/// KLIPY backend for private-chat GIFs. Dedicated HttpClient (no Sphene
-/// auth headers), <c>*.klipy.com</c> host allowlist for media downloads,
-/// bounded byte reads, a negative cache so failures never hot-loop, and
-/// <c>Retry-After</c>-aware rate limiting - test keys cap at 100 req/h
-/// until a production key is approved. The key comes from the connected
-/// server's <c>ServerInfo</c>; a local config key is the dev fallback.
-/// Media bytes stay in memory only: KLIPY terms forbid retaining copies,
-/// only search-result thumbnails may be kept client-side.
+/// KLIPY backend - dedicated HttpClient, *.klipy.com allowlist, bounded reads, negative cache,
+/// Retry-After-aware. Key from ServerInfo; media stays in memory.
 /// </summary>
 public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifProvider, IHostedService
 {
@@ -31,21 +25,16 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
     private const int NegativeCacheSeconds = 600;
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
 
-    // file-group preference: md (~300px) fits the 320px bubble best, sm as
-    // the 220px fallback, hd only when nothing smaller exists (size-capped).
+    // File-group preference: md (~300px) fits the 320px bubble best, sm as fallback, hd only when nothing smaller exists.
     private static readonly string[] MediaPreference = ["md", "sm", "hd", "xs"];
     private static readonly string[] PreviewPreference = ["sm", "xs", "md"];
-    // per-catalog rendition formats in fallback order - stickers are
-    // usually static or animated webp, gifs are gif-first
+    // Per-catalog rendition formats in fallback order - stickers are usually static/animated webp, gifs are gif-first.
     private static readonly string[] GifFormats = ["gif", "webp"];
     private static readonly string[] StickerFormats = ["webp", "gif", "jpg", "png"];
 
     private const int MaxPersistedMeta = 512;
     private const string MetaFileName = "gif-meta.json";
-    /// <summary>Session-scoped media byte budget - KLIPY terms forbid
-    /// retaining media on disk, so recently fetched GIFs/previews live in
-    /// an LRU that is dropped with the process. Re-opened conversations
-    /// never refetch the network for media already shown this session.</summary>
+    /// <summary>Session-scoped media byte budget - KLIPY terms forbid disk persistence, so fetched bytes live in an LRU dropped with the process.</summary>
     private const long MaxCachedMediaBytes = 48L * 1024 * 1024;
 
     private readonly HttpClient _http = new() { Timeout = RequestTimeout };
@@ -95,9 +84,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
     public string AttributionText => "Powered by KLIPY";
 
     /// <inheritdoc cref="IGifProvider.IsConfigured"/>
-    /// Server grants the capability (<c>ServerInfo.GifEnabled</c>) AND a key
-    /// is available - the server's master switch is never bypassed by the
-    /// local dev/test key.
+    /// Server grants the capability AND a key is available - the local dev key never bypasses the server's master switch.
     public bool IsConfigured => _serverGifAllowed && ActiveKey.Length > 0;
 
     /// <inheritdoc cref="IGifProvider.ConsentGiven"/>
@@ -117,11 +104,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
             ? _serverApiKey!
             : _configService.Current.GifApiKey ?? string.Empty;
 
-    /// <summary>
-    /// KLIPY personalizes results per opaque customer id. A stable random
-    /// per-installation id keeps that personalization without exposing the
-    /// user's Sphene identity to the provider.
-    /// </summary>
+    /// <summary>KLIPY personalizes per opaque customer id - a stable random per-installation id keeps personalization without leaking identity.</summary>
     private string CustomerId
     {
         get
@@ -139,8 +122,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        // Warm the persisted metadata cache off the draw path - the first
-        // lazy load would otherwise do file IO inside a UI call.
+        // Warm the persisted metadata cache off the draw path - the first lazy load would otherwise do file IO inside a UI call.
         _ = Task.Run(EnsureMetaLoaded, CancellationToken.None);
         return Task.CompletedTask;
     }
@@ -187,8 +169,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
     /// <inheritdoc cref="IGifProvider.GetByIdAsync"/>
     public async Task<GifItem?> GetByIdAsync(string id, CancellationToken ct)
     {
-        // in-memory hits (search-parse, prior lookups) never touch the disk
-        // load - the file read only pays for true misses, once
+        // In-memory hits never touch the disk load - the file read only pays for true misses, once.
         if (_meta.TryGetValue(id, out var cached))
         {
             return cached;
@@ -202,15 +183,13 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
         {
             return null;
         }
-        // A gif slug misses on the sticker catalog and vice versa, so both
-        // catalogs are tried; stickers ride the type "gif" wire payload
-        // and resolve through this same path.
+        // A gif slug misses on the sticker catalog and vice versa, so both catalogs are tried. Stickers ride the type "gif"
+        // payload and resolve through this same path.
         var item = await FetchItemAsync("gifs", id, ct).ConfigureAwait(false)
             ?? await FetchItemAsync("stickers", id, ct).ConfigureAwait(false);
         if (item == null)
         {
-            // only both-catalog misses mark negative - a gif miss must not
-            // poison the sticker lookup of the same slug
+            // Only both-catalog misses mark negative - a gif miss must not poison the sticker lookup of the same slug.
             MarkNegative(id);
         }
         return item;
@@ -271,7 +250,6 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
         {
             try
             {
-                // spec: POST /{key}/{catalog}/share/{slug} with customer_id body
                 var catalog = item.IsSticker ? "stickers" : "gifs";
                 var url = $"{ApiBase}/{Uri.EscapeDataString(ActiveKey)}/{catalog}/share/{Uri.EscapeDataString(item.Id)}";
                 using var req = new HttpRequestMessage(HttpMethod.Post, url);
@@ -291,9 +269,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
         });
     }
 
-    /// <summary>Page URL for a catalog ("gifs"/"stickers") endpoint. The
-    /// gif catalog is pinned to gif files via format_filter; stickers
-    /// accept their native formats (webp/jpg/png/gif).</summary>
+    /// <summary>Page URL for a catalog endpoint - the gif catalog is pinned to gif files via format_filter; stickers accept their native formats.</summary>
     private string PageUrl(string catalog, string endpoint, int page)
         => $"{ApiBase}/{Uri.EscapeDataString(ActiveKey)}/{catalog}/{endpoint}"
             + $"?page={page + 1}&per_page={PageSize}"
@@ -302,28 +278,19 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
                 ? "&format_filter=gif" : string.Empty);
 
     /// <summary>
-    /// Media bytes are consent-gated only - no API key needed. KLIPY media
-    /// URLs are already-public CDN links, so a user whose beta access was
-    /// revoked can still read existing chat history without regaining
-    /// search/create capability.
+    /// Media bytes are consent-gated only - no API key needed; KLIPY media URLs are public CDN links,
+    /// so a revoked user can still read existing history.
     /// </summary>
     private Task<byte[]?> FetchBytesAsync(string? mediaUrl, string cacheKey,
         GifApiMetrics.Kind kind, CancellationToken ct)
     {
-        // negative marks are scoped to the fetch target: a failed preview
-        // fetch must not poison the media fetch (or meta lookup) of the
-        // same item for the whole cooldown
-        // session-scoped byte cache: re-opening a chat or the picker never
-        // refetches the network (KLIPY terms forbid disk persistence, so
-        // the cache stays memory-only). Hits win over negative marks - a
-        // later failed lookup/fetch must not hide bytes already fetched.
+        // Negative marks are scoped to the fetch target - a failed preview fetch must not poison the media fetch.
+        // Session byte cache: re-opening never refetches (memory-only per KLIPY terms). Hits win over negative marks.
         if (_byteCache.TryGetValue(cacheKey, out var cached))
         {
             return Task.FromResult<byte[]?>(cached);
         }
-        // negative marks are scoped to the fetch target: a failed preview
-        // fetch must not poison the media fetch (or meta lookup) of the
-        // same item for the whole cooldown
+        // Negative marks are scoped to the fetch target - a failed preview fetch must not poison the media fetch of the same item.
         if (IsNegative(cacheKey) || !ConsentGiven || mediaUrl == null)
         {
             return Task.FromResult<byte[]?>(null);
@@ -363,8 +330,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
             _metrics.Record(kind, failed: bytes == null);
             if (bytes == null)
             {
-                // oversize aborts land here - without the negative mark the
-                // bubble would refetch every frame it is visible
+                // Oversize aborts land here - without the negative mark the bubble would refetch every frame.
                 MarkNegative(id);
             }
             else
@@ -460,9 +426,8 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
             using var doc = JsonDocument.Parse(bytes);
             var items = new List<GifItem>();
             var hasMore = false;
-            // v1 envelope: { result, data: { data: [items], has_next, ... } }
-            // a 200 whose body we can't itemize must leave a debug trail -
-            // a shape change otherwise surfaces as an unexplained empty grid
+            // v1 envelope: { result, data: { data: [items], has_next } } -
+            // a 200 we cannot itemize must leave a debug trail or a shape change surfaces as an unexplained empty grid.
             if (TryItemsArray(doc.RootElement, out var results))
             {
                 foreach (var el in results.EnumerateArray())
@@ -492,8 +457,6 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
             }
             _metrics.Record(kind);
             FlushMeta();
-            // Preserve provider ordering verbatim - KLIPY terms forbid
-            // reordering or filtering the returned result composition.
             return new GifPage(items, hasMore);
         }
         catch (OperationCanceledException)
@@ -512,8 +475,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
         }
     }
 
-    /// <summary>Unwraps the v1 envelope <c>{result, data:{data:[...]}}</c>;
-    /// tolerates a bare <c>data:[...]</c> body too (items lookup shape).</summary>
+    /// <summary>Unwraps the v1 envelope {result, data:{data:[...]}}; tolerates a bare data:[...] body too.</summary>
     private static bool TryItemsArray(JsonElement root, out JsonElement results)
     {
         if (root.TryGetProperty("data", out var data)
@@ -569,10 +531,8 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
     }
 
     /// <summary>
-    /// Parses one v1 item ({slug, title, file:{hd|md|sm|xs:{gif:{url,width,
-    /// height,size}}}}). The media rendition is the preferred size group
-    /// whose declared byte size fits the download bound; the preview
-    /// prefers the small animated thumbnail.
+    /// Parses one v1 item - the media rendition is the preferred size group whose declared byte size fits the download bound;
+    /// the preview prefers the small animated thumbnail.
     /// </summary>
     private static GifItem? ParseItem(JsonElement el, bool sticker)
     {
@@ -590,8 +550,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
                 return null;
             }
             var formats = sticker ? StickerFormats : GifFormats;
-            // media dims ride the sealed payload (bounded at 512) - a group
-            // larger than that is unsendable, so it can't be the media pick
+            // Media dims ride the sealed payload (bounded at 512) - a larger group is unsendable, so it cannot be the media pick.
             var media = PickFile(file, MediaPreference, formats, maxDim: 512);
             if (media == null || media.Value.W <= 0 || media.Value.H <= 0)
             {
@@ -666,9 +625,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
     private void MarkNegative(string id)
         => _negative[id] = DateTime.UtcNow.AddSeconds(NegativeCacheSeconds);
 
-    /// <summary>Stores fetched bytes in the session LRU and evicts the
-    /// oldest entries once the budget is exceeded. Eviction is approximate
-    /// under races - the budget is a bound, not a contract.</summary>
+    /// <summary>Stores fetched bytes in the session LRU and evicts the oldest past the budget - approximate under races; a bound, not a contract.</summary>
     private void CacheBytes(string key, byte[] bytes)
     {
         if (!_byteCache.TryAdd(key, bytes))
@@ -685,12 +642,9 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
         }
     }
 
-    // -- Persisted metadata cache -------------------------------------------
-    // Provider refs (id + media URLs + dims) survive restarts, so received
-    // GIF history stays renderable after beta revocation or a lapsed
-    // session - KLIPY terms allow retaining result metadata, only media
-    // bytes are forbidden to persist. Bounded to MaxPersistedMeta entries,
-    // recency-ordered.
+    // ---- Persisted metadata cache ----
+    // Provider refs survive restarts so received GIF history stays renderable - KLIPY terms allow retaining metadata,
+    // only media bytes are forbidden. Bounded to MaxPersistedMeta entries, recency-ordered.
 
     private string? MetaFilePath
         => _stateDir == null ? null : Path.Combine(_stateDir, MetaFileName);
@@ -787,8 +741,6 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
             }
             try
             {
-                // Recency-first: walk the first-seen queue backwards, keep
-                // the newest unique ids up to the bound, prune the rest.
                 var keep = new HashSet<string>(StringComparer.Ordinal);
                 var ordered = _metaOrder.ToArray();
                 for (var i = ordered.Length - 1; i >= 0 && keep.Count < MaxPersistedMeta; i--)
@@ -808,8 +760,7 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
                         }
                     }
                 }
-                // Rebound the order queue to the kept ids (oldest -> newest)
-                // so it cannot grow past the persisted bound mid-session.
+                // Rebind the order queue to the kept ids so it cannot grow past the persisted bound mid-session.
                 var dedup = new List<string>(keep.Count);
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 for (var i = ordered.Length - 1; i >= 0; i--)

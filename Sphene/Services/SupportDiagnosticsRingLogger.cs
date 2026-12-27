@@ -2,8 +2,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Sphene.Services;
 
-/// <summary>Per-category logger created by <see cref="SupportDiagnosticsRingProvider"/>.
-/// Mirrors admitted statements into the ring; never throws, never influences sibling providers.</summary>
+/// <summary>
+/// Per-category logger created by SupportDiagnosticsRingProvider - mirrors admitted statements into the ring;
+/// never throws, never influences sibling providers.
+/// </summary>
 internal sealed class SupportDiagnosticsRingLogger : ILogger
 {
     private const string OriginalFormatKey = "{OriginalFormat}";
@@ -19,16 +21,14 @@ internal sealed class SupportDiagnosticsRingLogger : ILogger
 
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-    /// <summary>Always enabled: the ring does its own ingress filtering and must never
-    /// influence the composite enabled-check of sibling providers.</summary>
+    /// <summary>Always enabled: the ring does its own ingress filtering and must never influence the composite enabled-check of sibling providers.</summary>
     public bool IsEnabled(LogLevel logLevel) => true;
 
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
         try
         {
-            // Trace is the hottest level in this codebase and is never admitted - reject it
-            // before paying for template extraction.
+            // Trace is the hottest level and is never admitted - reject it before paying for template extraction.
             if (logLevel == LogLevel.Trace)
             {
                 _ring.RecordTraceDrop();
@@ -49,11 +49,10 @@ internal sealed class SupportDiagnosticsRingLogger : ILogger
         }
     }
 
-    /// <summary>FNV-1a over the structured argument values, so two occurrences of the same
-    /// template can be told apart without paying for full message formatting. Returns 0 when
-    /// no structured arguments exist - the ring then falls back to pure template capping.
-    /// Argument ToString cost is accepted here: debug-level volume is moderate and the file
-    /// sink downstream formats the same content anyway.</summary>
+    /// <summary>
+    /// FNV-1a over structured argument values to distinguish template occurrences without formatting -
+    /// 0 when no args (pure template capping).
+    /// </summary>
     private static ulong ComputeInstanceKey<TState>(TState state)
     {
         if (state is not IReadOnlyList<KeyValuePair<string, object?>> pairs || pairs.Count == 0)
@@ -86,9 +85,10 @@ internal sealed class SupportDiagnosticsRingLogger : ILogger
         return any ? hash : 0;
     }
 
-    /// <summary>Extracts the original message template ("Hello {Name}") from the log state
-    /// so the signature is stable across varying parameter values. Falls back to a prefix
-    /// of the rendered state for non-templated calls.</summary>
+    /// <summary>
+    /// Extracts the original message template ("Hello {Name}") from the log state so the signature is stable across parameter
+    /// values - falls back to a prefix of the rendered state for non-templated calls.
+    /// </summary>
     private static string ExtractTemplate<TState>(TState state)
     {
         if (state is IReadOnlyList<KeyValuePair<string, object?>> pairs && pairs.Count > 0)

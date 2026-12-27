@@ -9,9 +9,8 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// An immutable spacing token on the design grid. Implicitly converts to
-    /// the UI-scaled pixel value · helpers receive tokens, never raw floats,
-    /// so off-grid spacing cannot sneak in through the public API.
+    /// An immutable spacing token on the design grid -
+    /// implicitly converts to the UI-scaled pixel value so off-grid spacing cannot sneak in through the public API.
     /// </summary>
     public readonly struct Space : IEquatable<Space>
     {
@@ -55,10 +54,8 @@ public static partial class SpheneUI
     }
 
     /// <summary>
-    /// Fixed spacing scale · the only legal gaps, paddings and indents in the
-    /// design system. Base values are unscaled; <see cref="Space"/> applies
-    /// <see cref="ImGuiHelpers.GlobalScale"/> automatically. Use the semantic
-    /// aliases for layout code and the raw steps only when no alias fits.
+    /// Fixed spacing scale - the only legal gaps, paddings and indents in the design system.
+    /// Space applies ImGuiHelpers.GlobalScale automatically; prefer semantic aliases over raw steps.
     /// </summary>
     public static class Spacing
     {
@@ -78,11 +75,7 @@ public static partial class SpheneUI
         /// <summary>Horizontal gap between elements sharing one row (SameLine).</summary>
         public static Space Inline => X4;
 
-        /// <summary>
-        /// The semantic aliases below remap to a neighbor grid step under
-        /// <see cref="Density"/> · Compact tightens, Comfortable relaxes.
-        /// Raw steps (X1..X32) never move, so the grid stays intact.
-        /// </summary>
+        /// <summary>The semantic aliases below remap to a neighbor grid step under Density - raw steps (X1..X32) never move.</summary>
 
         /// <summary>Vertical gap between consecutive rows/controls.</summary>
         public static Space Row => Density.Current switch
@@ -100,8 +93,7 @@ public static partial class SpheneUI
             _ => X12,
         };
 
-        /// <summary>Gap between sibling cards on a page - the former
-        /// Balanced value, so side-by-side cards keep their air in Compact.</summary>
+        /// <summary>Gap between sibling cards - the former Balanced value, so side-by-side cards keep their air in Compact.</summary>
         public static Space CardGap => Density.Current switch
         {
             DensityProfile.Compact => X4,
@@ -117,9 +109,7 @@ public static partial class SpheneUI
             _ => X16,
         };
 
-        /// <summary>Horizontal inner padding of cards - the former Balanced
-        /// value in Compact so card content (e.g. the Overview stat row)
-        /// does not start flush against the card's left edge.</summary>
+        /// <summary>Horizontal inner padding of cards - the former Balanced value so card content does not start flush against the edge.</summary>
         public static Space CardPaddingX => Density.Current switch
         {
             DensityProfile.Compact => X8,
@@ -162,21 +152,16 @@ public static partial class SpheneUI
         /// <summary>Gap between title bar buttons.</summary>
         public static Space TitleButtonGap => X4;
 
-        /// <summary>
-        /// Escape hatch for a non-grid value · always records a lint hit.
-        /// Prefer adding a new step or semantic alias instead.
-        /// </summary>
+        /// <summary>Escape hatch for a non-grid value - always records a lint hit; prefer adding a step or alias instead.</summary>
         public static Space Custom(float value) => new(value, custom: true);
     }
 
     /// <summary>
-    /// The static Sphene palette · crystalline blues, ethereal purples and
-    /// golden accents plus network/status colors. These are constants, not
-    /// theme-resolved; prefer <see cref="Colors"/> in controls.
+    /// The static Sphene palette - crystalline blues, ethereal purples, golden accents plus status colors. Constants,
+    /// not theme-resolved; prefer Colors in controls.
     /// </summary>
     public static class Palette
     {
-        // Primary Sphene Colors - Crystalline Blues and Purples
         public static readonly Vector4 CrystalBlue = new(0.4f, 0.7f, 1.0f, 1.0f);          // #66B3FF
         public static readonly Vector4 DeepCrystal = new(0.2f, 0.4f, 0.8f, 1.0f);          // #3366CC
         public static readonly Vector4 EtherealPurple = new(0.6f, 0.4f, 0.9f, 1.0f);       // #9966E6
@@ -184,13 +169,11 @@ public static partial class SpheneUI
         public static readonly Vector4 SpheneViolet = new(0.545f, 0.361f, 0.965f, 1.0f);   // #8B5CF6
         public static readonly Vector4 SpheneMagenta = new(0.659f, 0.333f, 0.969f, 1.0f);  // #A855F7
 
-        // Accent Colors - Golden and Light Tones
         public static readonly Vector4 SpheneGold = new(1.0f, 0.8f, 0.3f, 1.0f);           // #FFCC4D
         public static readonly Vector4 LuminousGold = new(1.0f, 0.9f, 0.6f, 1.0f);         // #FFE699
         public static readonly Vector4 CrystalWhite = new(0.95f, 0.98f, 1.0f, 1.0f);       // #F2FAFF
         public static readonly Vector4 EtherGlow = new(0.8f, 0.9f, 1.0f, 1.0f);            // #CCE6FF
 
-        // Status Colors - Network themed
         public static readonly Vector4 NetworkActive = new(0.3f, 0.8f, 0.5f, 1.0f);        // #4DCC80
         public static readonly Vector4 NetworkConnected = NetworkActive;
         public static readonly Vector4 NetworkDisconnected = new(0.9f, 0.3f, 0.4f, 1.0f);  // #E64D66
@@ -200,7 +183,6 @@ public static partial class SpheneUI
         public static readonly Vector4 TransmissionActive = CrystalBlue;
         public static readonly Vector4 ReceptionActive = EtherealPurple;
 
-        // UI Element Colors
         public static readonly Vector4 BackgroundDark = new(0.1f, 0.12f, 0.18f, 0.0f);     // rgb(26, 31, 46)
         public static readonly Vector4 BackgroundMid = new(0.04f, 0.0f, 0.12f, 0.8f);      // rgba(50, 47, 87, 0.81)
         public static readonly Vector4 BorderColor = new(0.3f, 0.4f, 0.6f, 1.0f);          // #4D6699
@@ -208,12 +190,10 @@ public static partial class SpheneUI
         public static readonly Vector4 TextSecondary = new(0.7f, 0.8f, 0.9f, 1.0f);        // #B3CCE6
         public static readonly Vector4 UITextSecondary = TextSecondary;
 
-        // Hover and Selection States
         public static readonly Vector4 HoverBlue = new(0.5f, 0.7f, 0.9f, 0.3f);
         public static readonly Vector4 SelectionBlue = new(0.4f, 0.6f, 0.8f, 0.5f);
         public static readonly Vector4 ActiveTab = new(0.3f, 0.5f, 0.8f, 1.0f);
 
-        // Aliases historically exposed as SpheneUI.Palette
         public static readonly Vector4 PrimaryDark = BackgroundMid;
         public static readonly Vector4 SecondaryDark = BackgroundMid;
         public static readonly Vector4 AccentBlue = DeepCrystal;
@@ -255,11 +235,7 @@ public static partial class SpheneUI
         public static Vector4 LerpColor(Vector4 from, Vector4 to, float t)
             => Vector4.Lerp(from, to, Math.Clamp(t, 0f, 1f));
 
-        /// <summary>
-        /// Picks the more readable text color for a colored background by WCAG
-        /// contrast ratio: white or a darkened shade of the background itself
-        /// (keeps the text hue in harmony with the accent).
-        /// </summary>
+        /// <summary>Picks the more readable text color for a colored background by WCAG contrast ratio - white or a darkened shade of the background.</summary>
         public static Vector4 ContrastTextColor(Vector4 background)
         {
             var dark = LerpColor(background, new Vector4(0.04f, 0.05f, 0.09f, 1f), 0.85f);
@@ -286,15 +262,10 @@ public static partial class SpheneUI
         }
     }
 
-    /// <summary>
-    /// Semantic colors resolved against <see cref="SpheneTheme.Current"/>  · 
-    /// never raw ImGui style. Controls and helpers use these; a theme tweak
-    /// re-themes every control at once.
-    /// </summary>
+    /// <summary>Semantic colors resolved against SpheneTheme.Current - never raw ImGui style; a theme tweak re-themes every control at once.</summary>
     public static partial class Colors
     {
-        /// <summary>Primary accent (links, active states, selected marks) ·
-        /// theme-resolved, overrideable via <see cref="SpheneUI.AccentScope"/>.</summary>
+        /// <summary>Primary accent (links, active states, selected marks) - theme-resolved, overrideable via SpheneUI.AccentScope.</summary>
         public static Vector4 Accent => _accentOverrides.Count > 0
             ? _accentOverrides[^1]
             : Theme.Current.AccentCyan;
@@ -312,11 +283,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Two-stop gradient ramp derived from an accent: a darker
-        /// violet-shadowed low stop and a lightened high stop. Every
-        /// gradient fill in the design system (primary buttons, active nav
-        /// pills, toggle tracks, solid badges) samples this ramp so the look
-        /// follows the theme instead of a hardcoded color pair.
+        /// Two-stop gradient ramp derived from an accent -
+        /// every gradient fill in the design system samples this ramp so the look follows the theme.
         /// </summary>
         public static (Vector4 Deep, Vector4 Hi) AccentRamp(Vector4 accent)
             => (ColorUtils.LerpColor(accent, new Vector4(0.14f, 0.04f, 0.32f, 1f), 0.34f),
@@ -371,21 +339,13 @@ public static partial class SpheneUI
         public static Vector4 Success => ImGuiColors.HealerGreen;
     }
 
-    /// <summary>
-    /// Geometry tokens · control heights, corner radii and reserved space.
-    /// Helpers read these instead of hardcoding numbers or trusting ImGui's
-    /// global style.
-    /// </summary>
+    /// <summary>Geometry tokens - control heights, corner radii and reserved space; helpers read these instead of hardcoding numbers.</summary>
     public static class Metrics
     {
         /// <summary>Standard height of value controls (sliders, inputs, swatches).</summary>
         public static float ControlHeight => ImGui.GetFrameHeight();
 
-        /// <summary>
-        /// Height of one <see cref="Rows"/> row inside a
-        /// <see cref="Layout.RowGroup"/> · density-aware (24/28/32 base)
-        /// so settings rows compress on small windows.
-        /// </summary>
+        /// <summary>Height of one Rows row inside a Layout.RowGroup - density-aware so settings rows compress on small windows.</summary>
         public static float RowHeight => MathF.Max(
             (Density.Current switch
             {
@@ -395,11 +355,7 @@ public static partial class SpheneUI
             }) * SpheneUI.Scale,
             ImGui.GetFrameHeight() + 6f * SpheneUI.Scale);
 
-        /// <summary>
-        /// Default minimum cell width for <see cref="Layout.CardGrid{T}"/>  · 
-        /// below this a column collapses into the next lower column count.
-        /// Density-aware so card grids fit narrower columns on small windows.
-        /// </summary>
+        /// <summary>Default minimum cell width for Layout.CardGrid - below this a column collapses into the next lower count; density-aware.</summary>
         public static float GridMinCell => Density.Current switch
         {
             DensityProfile.Compact => 180f,
@@ -412,22 +368,18 @@ public static partial class SpheneUI
             ?? ImGui.GetFrameHeight() * ControlRadiusFactor;
 
         /// <summary>
-        /// Corner radius of push buttons · the theme's frame rounding, so
-        /// every button (menus, pages, settings) matches the title-bar
-        /// buttons. Resolves to the compact token inside CompactUI scopes.
+        /// Corner radius of push buttons - the theme's frame rounding so every button matches the title-bar buttons;
+        /// compact token inside CompactUI scopes.
         /// </summary>
         public static float ButtonRadius => _controlRoundingOverride
             ?? (SpheneUI.ThemeScopeTracker.InCompactScope
                 ? Theme.Current.CompactFrameRounding
                 : Theme.Current.FrameRounding);
 
-        /// <summary>Scoped override for <see cref="ControlRadius"/> and
-        /// <see cref="ButtonRadius"/> - container hosts use it to give
-        /// grouped controls rounded corners instead of pill silhouettes.</summary>
+        /// <summary>Scoped override for ControlRadius and ButtonRadius - gives grouped controls rounded corners instead of pill silhouettes.</summary>
         private static float? _controlRoundingOverride;
 
-        /// <summary>Overrides control/button corner radius inside the
-        /// returned scope; restores the previous value on dispose.</summary>
+        /// <summary>Overrides control/button corner radius inside the returned scope.</summary>
         public static IDisposable PushControlRounding(float radius)
         {
             var previous = _controlRoundingOverride;
@@ -442,11 +394,7 @@ public static partial class SpheneUI
             private static void Restore(float? value) => _controlRoundingOverride = value;
         }
 
-        /// <summary>
-        /// Frame border thickness of push buttons · the theme's frame border,
-        /// so buttons carry no outline unless the theme defines one.
-        /// Resolves to the compact token inside CompactUI scopes.
-        /// </summary>
+        /// <summary>Frame border thickness of push buttons - the theme's frame border; compact token inside CompactUI scopes.</summary>
         public static float ButtonBorderSize => SpheneUI.ThemeScopeTracker.InCompactScope
             ? Theme.Current.CompactFrameBorderSize
             : Theme.Current.FrameBorderSize;
@@ -494,16 +442,10 @@ public static partial class SpheneUI
         /// <summary>Horizontal gap between controls sharing one row.</summary>
         public static float Gap => ImGui.GetStyle().ItemSpacing.X;
 
-        /// <summary>
-        /// Width reserved at the right edge of a settings row for a trailing
-        /// help/menu icon column.
-        /// </summary>
+        /// <summary>Width reserved at the right edge of a settings row for a trailing help/menu icon column.</summary>
         public static float TrailingIconReserve => ImGui.GetTextLineHeight() + Gap;
 
-        /// <summary>
-        /// Vertical inset from a framed control's top edge to its text/glyph  · 
-        /// the same offset <c>AlignTextToFramePadding</c> applies.
-        /// </summary>
+        /// <summary>Vertical inset from a framed control's top edge to its text/glyph - the same offset AlignTextToFramePadding applies.</summary>
         public static float FrameTextInsetY => ImGui.GetStyle().FramePadding.Y;
 
         /// <summary>Corner rounding for helper popups (palettes, kebab menus).</summary>

@@ -9,23 +9,12 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Bordered pick lists: a slim titled box with scroll fades and padded rows
-    /// in the shared selection language · the current row reads as a framed
-    /// button chip (rounded accent outline + soft fill), never an edge-to-edge
-    /// block. Replaces raw ImGui.ListBox; the box stays bounded to its own
-    /// width so it composes inside SameLine groups and table cells.
+    /// Bordered pick lists: titled box, scroll fades, padded rows; selection renders as a framed accent chip,
+    /// never an edge-to-edge block. Replaces raw ImGui.ListBox.
     /// </summary>
     public static class Lists
     {
-        /// <summary>
-        /// Opens a pick list box. <paramref name="title"/> draws a muted label
-        /// above the box. <paramref name="width"/> defaults to the remaining
-        /// cell/region width; <paramref name="height"/> defaults to
-        /// <see cref="Layout.FillToViewBottomHeight"/>. <paramref name="border"/>
-        /// draws the framed box · false keeps a slim padded scroll region for
-        /// rails that should float on the page. Emit rows with
-        /// <see cref="Item"/> or <see cref="EmptyHint"/>.
-        /// </summary>
+        /// <summary>Opens a pick list box - title label, default width/height, optional framed border. Emit rows with Item or EmptyHint.</summary>
         public static ListScope Begin(string id, float width = -1f, float height = -1f,
             string? title = null, bool border = true)
         {
@@ -41,12 +30,9 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Padded full-width row. Returns true when clicked. Hover and
-        /// selection render as an inset rounded frame in the accent color  · 
-        /// button-like, not an edge-to-edge fill. Overlong labels ellipsize and
-        /// keep the full text in a tooltip; <paramref name="icon"/> draws a
-        /// glyph before the label, <paramref name="tooltip"/> overrides the
-        /// hover text.
+        /// Padded full-width row - true on click;
+        /// hover/selection = inset rounded accent frame. Overlong labels ellipsize with tooltip;
+        /// icon/tooltip parameters optional.
         /// </summary>
         public static bool Item(string id, string label, bool selected = false,
             Vector4? accent = null, bool muted = false,

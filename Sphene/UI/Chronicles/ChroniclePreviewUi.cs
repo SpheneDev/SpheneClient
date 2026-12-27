@@ -13,12 +13,9 @@ using System.Numerics;
 namespace Sphene.UI.Chronicles;
 
 /// <summary>
-/// The Chronicle editor's Live Preview popout - renders the draft through the
-/// same <see cref="ChronicleReaderView"/> the profile detail page uses, so the
-/// visitor presentation cannot diverge from what will be published. The
-/// window is movable/resizable, reflects unsaved edits every frame, and is
-/// fully inert: no server writes, no comment/reaction affordances, and
-/// opening or closing it never mutates the draft.
+/// The editor's Live Preview popout -
+/// renders the draft through ChronicleReaderView so preview and published output cannot diverge; inert,
+/// reflects edits every frame.
 /// </summary>
 public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
 {
@@ -26,8 +23,7 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
     private const float InitialHeightUnscaled = 640f;
 
     private readonly SpheneProfileManager _spheneProfileManager;
-    /// <summary>Widget instance - not a service; the preview binds it only so
-    /// the reader surface can draw (ops stay null, nothing interactive).</summary>
+    /// <summary>Widget instance - not a service; the preview binds it only so the reader surface can draw (ops stay null, nothing interactive).</summary>
     private readonly CommentThreadView _comments = new();
     private ChronicleComposer? _composer;
     private string _authorUid = string.Empty;
@@ -42,10 +38,8 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
         : base(logger, mediator, "Chronicle Preview###ChroniclePreview", performanceCollectorService)
     {
         _spheneProfileManager = spheneProfileManager;
-        // MinContentWidth measures text through ImGui, which is only legal on
-        // the render thread - this constructor can run on a thread pool
-        // thread during plugin install, so constraints and size are applied
-        // on the first PreDraw instead.
+        // MinContentWidth measures text through ImGui, which is only legal on the render thread -
+        // this ctor can run on a pool thread, so constraints and size apply on the first PreDraw.
         SizeCondition = ImGuiCond.FirstUseEver;
         Flags = ImGuiWindowFlags.NoCollapse;
         Mediator.Subscribe<OpenChroniclePreviewMessage>(this, msg =>
@@ -63,9 +57,10 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
 
     protected override string? ChromeTrailingText => "Draft preview - nothing is saved";
 
-    /// <summary>Locks the width to the content column; the height range tracks
-    /// the live work area - same fixed-width/resizable-height contract as the
-    /// community window.</summary>
+    /// <summary>
+    /// Locks the width to the content column; the height range tracks the live work area -
+    /// same fixed-width/resizable-height contract as the community window.
+    /// </summary>
     public override void PreDraw()
     {
         base.PreDraw();
@@ -108,12 +103,8 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
             {
                 bytes = [];
             }
-            // stable key - the content-aware media cache swaps changed
-            // avatar bytes in the background instead of flickering
             _avatarWrap = bytes.Length == 0 ? null
                 : SpheneUI.Media.Texture($"chronicle-preview:{_authorUid}", () => bytes);
-            // Same card surface the published entries render inside, so
-            // card geometry, fills and bounds match the list exactly.
             SpheneUI.Layout.Surface(() =>
             {
                 ChronicleReaderView.Draw(composer.BuildPreviewDto(), _authorUid,
@@ -125,8 +116,8 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
         }
         catch (Exception ex)
         {
-            // Log the real stack once per signature, then draw the fault
-            // in-window - a rethrow would spam "failed to draw" every frame.
+            // Log the real stack once per signature, then draw the fault in-window -
+            // a rethrow would spam "failed to draw" every frame.
             var sig = ex.GetType().Name + ":" + ex.Message;
             if (!string.Equals(sig, _lastFaultSignature, StringComparison.Ordinal))
             {

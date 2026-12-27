@@ -45,16 +45,11 @@ internal sealed class StableResourceUnionStore
         }
     }
 
-    // Authoritative reconciliation from live penumbra resolution: unlike observation-time
-    // conflict handling (which freezes the first resolution because concurrent observers can
-    // race), a direct collection resolution is not racy and must win. Entries resolving
-    // pass-through are removed so mod removals propagate instead of replaying stale memory -
-    // but only after sustained evidence: a single pass-through sample can be a transient
-    // resolution artifact (proven in live logs: one muting mod flipped in and out of the union
-    // every few seconds, flapping the sender data hash and churning every receiver). Requiring
-    // several consecutive pass-through sightings keeps genuine mod removals fast while
-    // transient flips never destroy correct entries. Modded evidence - a resolution update or
-    // any fresh observation - resets the streak and is counted as flap evidence for diagnostics.
+    // Authoritative reconciliation from live penumbra resolution: a direct collection resolution is not racy and must win.
+    // Pass-through entries are removed only after several consecutive sightings -
+    // a single pass-through sample can be a transient resolution artifact (observed:
+    // a muting mod flapped in/out of the union every few seconds, churning every receiver).
+    // Modded evidence resets the streak and is counted as flap evidence.
     public int ReconcileResolutions(string contextKey, IReadOnlyDictionary<string, string> resolutionUpdates, IReadOnlyCollection<string> passThroughGamePaths, DateTime observedUtc)
     {
         if (string.IsNullOrWhiteSpace(contextKey)) return 0;
@@ -132,9 +127,9 @@ internal sealed class StableResourceUnionStore
     {
         if (!context.PassThroughStreaks.TryGetValue(normalizedGamePath, out var streak) || streak == 0) return;
         context.PassThroughStreaks.Remove(normalizedGamePath);
-        // a broken streak is direct flap evidence: the resolution oscillated between pass-through
-        // and modded. counting the breaks surfaces chronic oscillation even when the streak never
-        // reaches the drop threshold.
+        // A broken streak is direct flap evidence:
+        // the resolution oscillated between pass-through and modded. Counting breaks surfaces chronic oscillation even below the
+        // drop threshold.
         context.PassThroughFlapResets.TryGetValue(normalizedGamePath, out var resets);
         context.PassThroughFlapResets[normalizedGamePath] = resets + 1;
     }

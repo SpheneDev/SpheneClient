@@ -3,16 +3,10 @@ using Sphene.API.Dto.User;
 
 namespace Sphene.UI.Chronicles;
 
-/// <summary>
-/// Draft bag for the dedicated Chronicle editor - title, body, cover hash,
-/// publishing options and the post being edited. Lives on the hub page so the
-/// Live Preview window can bind the same instance: edits mirror immediately
-/// and nothing is written to the server until Save runs.
-/// </summary>
+/// <summary>Draft bag for the Chronicle editor - lives on the hub page so Live Preview binds the same instance; nothing is written until Save.</summary>
 public sealed class ChronicleComposer
 {
-    /// <summary>The editor mode is visible - flips the Chronicles tab from
-    /// list/detail into the authoring workspace.</summary>
+    /// <summary>The editor mode is visible - flips the Chronicles tab from list/detail into the authoring workspace.</summary>
     public bool Open { get; private set; }
 
     /// <summary>Id of the post being edited; 0 for a new Chronicle.</summary>
@@ -79,8 +73,7 @@ public sealed class ChronicleComposer
         Close();
     }
 
-    /// <summary>Draft DTO for the Live Preview - overlays unsaved fields onto
-    /// the persisted shape; server-owned values keep the seeded state.</summary>
+    /// <summary>Draft DTO for the Live Preview - overlays unsaved fields onto the persisted shape; server-owned values keep the seeded state.</summary>
     public UserProfileBlogPostDto BuildPreviewDto() => new(EditId, Title,
         Body, Pinned, CreatedAt ?? DateTime.UtcNow, DateTime.UtcNow,
         Draft ? (int)ContentPublishStatus.Draft : (int)ContentPublishStatus.Published,

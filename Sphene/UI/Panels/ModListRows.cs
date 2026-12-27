@@ -7,13 +7,7 @@ using Sphene.UI.Design;
 
 namespace Sphene.UI.Panels;
 
-/// <summary>
-/// Shared rich list-row renderer for the Mod Sharing surfaces: hover/accent fx,
-/// a rounded thumbnail (image or themed icon placeholder), an ellipsized title
-/// line and a muted meta line below it. Prepared so mod artwork, authors and
-/// versions can flow in as soon as they are known · callers only pass what they
-/// have and the row degrades gracefully.
-/// </summary>
+/// <summary>Shared rich list-row renderer for Mod Sharing: hover fx, rounded thumbnail, ellipsized title, muted meta line.</summary>
 internal static class ModListRows
 {
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
@@ -25,17 +19,7 @@ internal static class ModListRows
     /// <summary>Square thumbnail size inside the row.</summary>
     public static float ThumbSize => 38f * SpheneUI.Scale;
 
-    /// <summary>
-    /// Draws one list row at the cursor and advances past it. Trailing widgets
-    /// (checkboxes, badges, buttons) are drawn by the caller afterwards at
-    /// <see cref="Result.TrailingPos"/> · widgets submitted later win input over
-    /// the row's invisible button inside their own rect. After trailing content,
-    /// restore the cursor with <see cref="Result.RowEnd"/>.
-    /// <paramref name="trailingReserve"/> shrinks the text zone so ellipsized
-    /// text never collides with the trailing content.
-    /// <paramref name="checkIndicator"/> draws a selection square at the
-    /// trailing edge · use for whole-row toggle semantics (click anywhere).
-    /// </summary>
+    /// <summary>Draws one list row and advances past it - trailing widgets win input in their rect; restore via Result.RowEnd.</summary>
     public static Result Draw(string id, string title, string? meta,
         IDalamudTextureWrap? thumb, FontAwesomeIcon placeholderIcon,
         bool selected, Vector4 accent, float trailingReserve = 0f,
@@ -53,9 +37,8 @@ internal static class ModListRows
         var rowId = ImGui.GetID($"##modrow{id}");
         if (enabled)
         {
-            // The row button must not cover the trailing reserve - submitted
-            // first it would claim the hover id and swallow every click
-            // meant for caller-drawn trailing widgets (checkboxes, actions).
+            // The row button must not cover the trailing reserve -
+            // submitted first it would claim the hover id and swallow clicks meant for caller-drawn trailing widgets.
             ImGui.InvisibleButton($"##modrow{id}",
                 new Vector2(MathF.Max(0f, width - trailingReserve), rowH));
             clicked = ImGui.IsItemClicked(ImGuiMouseButton.Left);

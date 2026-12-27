@@ -11,34 +11,17 @@ using Sphene.UI.Syncshell;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Photo lightbox shared by the in-page community overlay and the standalone
-/// popout window: dim backdrop, letterboxed image, side chevrons, filmstrip,
-/// counter and caption. Navigation: chevrons, mouse wheel, left/right arrows.
+/// Photo lightbox shared by the in-page community overlay and the standalone popout window: dim backdrop,
+/// letterboxed image, chevrons, filmstrip, counter, caption. Navigation: chevrons, wheel, arrows.
 /// </summary>
 internal static class SyncshellImageViewer
 {
-    /// <summary>
-    /// Draws the viewer inside the current window region.
-    /// </summary>
+    /// <summary>Draws the viewer inside the current window region.</summary>
     /// <param name="images">The navigable image list (album-filtered or full gallery).</param>
     /// <param name="index">Current position.</param>
     /// <param name="closeOnBackdrop">Overlay mode: a click on the dim closes the viewer.</param>
     /// <param name="onPopOut">When set, a popout affordance opens the standalone viewer window.</param>
-    /// <param name="standalone">Popout window mode: the close button renders in
-    /// the standard titlebar icon-button style instead of the lightbox circle.</param>
-    /// <param name="openT">0..1 eased open progress · the lightbox scales and
-    /// fades in from a slightly smaller photo instead of appearing instantly.</param>
-    /// <param name="onLike">Fired when the like heart is clicked · the caller
-    /// performs the toggle and patches the image list.</param>
-    /// <param name="editOpen">The edit drawer below the caption is expanded  · 
-    /// the photo shrinks to make room for the caller's controls.</param>
-    /// <param name="onEditToggle">When set, a pen affordance joins the top
-    /// chrome and flips <paramref name="editOpen"/>.</param>
-    /// <param name="drawEditor">Renders the caller's edit controls into the
-    /// drawer strip · receives the image, the strip origin and its width.</param>
-    /// <param name="editHeight">Drawer height while <paramref name="editOpen"/>  · 
-    /// callers pass a taller strip when their editor needs a second row.</param>
-    /// <returns>False when the viewer asked to close this frame.</returns>
+    /// <param name="standalone">Popout mode: close renders in the titlebar icon style instead of the lightbox circle.</param>
     public static bool Draw(IReadOnlyList<SyncshellGalleryImageDto> images, int index,
         string texturePrefix, string gid, bool closeOnBackdrop,
         Action<int> setIndex, Action onClose, Action? onPopOut, bool standalone = false,
@@ -60,7 +43,6 @@ internal static class SyncshellImageViewer
         var pad = 14f * scale;
         var open = true;
 
-        // Open ease · cubic ease-out so the photo "lands" instead of popping.
         var ease = 1f - MathF.Pow(1f - Math.Clamp(openT, 0f, 1f), 3f);
 
         var img = images[index];
@@ -72,8 +54,6 @@ internal static class SyncshellImageViewer
         var areaMin = winMin + new Vector2(pad, pad + topH);
         var areaMax = winMax - new Vector2(pad, pad + stripH + capH + editH);
 
-        // Photo frame · the image eases from ~94% scale with a slight downward
-        // drift into its letterboxed area, corners rounded like a photo card.
         var center = (areaMin + areaMax) * 0.5f;
         var grow = 0.94f + 0.06f * ease;
         var drift = (1f - ease) * 14f * scale;
@@ -85,16 +65,12 @@ internal static class SyncshellImageViewer
             SyncshellCommunityView.ResolveBytes(img.ImageMediaHash, img.ImageBase64));
         var winRounding = ImGui.GetStyle().WindowRounding;
 
-        // The window draw list clips to the content region · lift it to the
-        // full window rect or every fill stops WindowPadding short of the
-        // frame and the themed surface/blur peeks through the side slivers.
         ImGui.PushClipRect(winMin, winMax, false);
         try
         {
-            // Backdrop · the photo's own colors bleed through cover-fitted
-            // copies at rising zoom levels (defocus ghosting reads as blur),
-            // dimmed under a themed veil. The base stays translucent so the
-            // themed window blur behind still frosts through.
+            // Backdrop -
+            // the photo's own colors bleed through cover-fitted copies at rising zoom (defocus ghosting), dimmed under a themed
+            // veil. The base stays translucent so the window blur still frosts through.
             dl.AddRectFilled(winMin, winMax, SpheneUI.ColorUtils.ToU32(
                 new Vector4(0f, 0f, 0f, 0.76f * ease)), winRounding);
             if (wrap != null)
@@ -113,8 +89,6 @@ internal static class SyncshellImageViewer
             dl.AddRectFilled(winMin, winMax, SpheneUI.ColorUtils.ToU32(
                 SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.Surface, 0.42f * ease)), winRounding);
 
-            // Chrome gradients · they ground the counter, close button,
-            // caption and filmstrip against bright photos without hard strips.
             var chromeTop = new Vector4(0f, 0f, 0f, 0.5f * ease);
             var chromeNone = chromeTop with { W = 0f };
             SpheneUI.Media.FillRoundedGradient(dl, winMin, new Vector2(winMax.X, areaMin.Y),
@@ -124,9 +98,6 @@ internal static class SyncshellImageViewer
                 chromeNone, chromeNone, chromeTop, chromeTop,
                 winRounding, ImDrawFlags.RoundCornersBottom);
 
-            // The popout owns a real window · it gets the hairline frame the
-            // borderless chrome skips (theme WindowBorderSize is 0). The
-            // in-page overlay floats above content instead and stays frameless.
             if (standalone)
             {
                 dl.AddRect(winMin, winMax, SpheneUI.ColorUtils.ToU32(
@@ -136,16 +107,11 @@ internal static class SyncshellImageViewer
         }
         finally
         {
-            // A leaked clip rect clips every later draw to the stale viewer
-            // rect - the page renders "invisible" and clicks die under the
-            // ghost window until ImGui resets on a window move.
+            // A leaked clip rect clips every later draw to the stale viewer rect -
+            // the page renders "invisible" until ImGui resets on a window move.
             ImGui.PopClipRect();
         }
 
-        // The photo draws FIRST · every chrome element after it stays visible
-        // no matter how the image letterboxes (a wide shot previously covered
-        // the like heart and the nav chevrons drawn before it). A soft shadow
-        // lifts it off the ambient backdrop.
         if (wrap != null)
         {
             SpheneUI.Fx.SoftShadow(dl, imgMin, imgMax, 10f * scale, 1.4f * ease);
@@ -153,8 +119,7 @@ internal static class SyncshellImageViewer
                 tint: new Vector4(1f, 1f, 1f, ease), rounding: 10f * scale);
         }
 
-        // ImGui hit order is first-submitted-wins: the controls sitting on the
-        // photo claim their clicks before the swallow zone and the backdrop.
+        // ImGui hit order is first-submitted-wins: controls on the photo claim clicks before the swallow zone and backdrop.
         var chevR = 18f * scale;
         var midY = (areaMin.Y + areaMax.Y) * 0.5f;
         CircleButton(dl, new Vector2(areaMin.X + chevR + 4f * scale, midY), chevR,
@@ -164,9 +129,6 @@ internal static class SyncshellImageViewer
             FontAwesomeIcon.ChevronRight, "##viewer-next", "Next photo",
             images.Count > 1, () => setIndex((index + 1) % images.Count));
 
-        // Top-right affordances: close, then popout left of it. In the
-        // standalone window the close renders as the standard titlebar
-        // icon button · the circle style belongs to the lightbox overlay.
         var topY = winMin.Y + pad + 14f * scale;
         var xr = 14f * scale;
         var right = winMax.X - pad - xr;
@@ -199,12 +161,11 @@ internal static class SyncshellImageViewer
             }
         }
 
-        // Swallow zone over the photo · clicks on the image itself do nothing.
+        // Swallow zone over the photo - clicks on the image itself do nothing.
         ImGui.SetCursorScreenPos(areaMin);
         ImGui.InvisibleButton("##viewer-img", areaMax - areaMin);
 
-        // Keyboard + wheel navigation · gated on this window having focus and
-        // no text field holding input (arrows move the caret while editing).
+        // Keyboard + wheel navigation - gated on window focus and no text field holding input.
         var typing = ImGui.GetIO().WantTextInput;
         if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows))
         {
@@ -219,15 +180,11 @@ internal static class SyncshellImageViewer
             if (wheel < 0f) setIndex((index + 1) % images.Count);
         }
 
-        // Counter, top-left.
         dl.PushClipRect(winMin + new Vector2(pad, pad), new Vector2(right - xr, winMin.Y + pad + topH), true);
         dl.AddText(new Vector2(winMin.X + pad, topY - ImGui.GetTextLineHeight() * 0.5f),
             ImGui.GetColorU32(ImGuiCol.Text), $"{index + 1} / {images.Count}");
         dl.PopClipRect();
 
-        // Bottom bar · its own section between photo and filmstrip: the
-        // caption sits centered, the like heart plus count dock right. Nothing
-        // overlays the photo itself, so every aspect ratio reads the same.
         var capY = areaMax.Y + 6f * scale;
         var likeReserve = 0f;
         if (onLike != null)
@@ -258,8 +215,6 @@ internal static class SyncshellImageViewer
             dl.PopClipRect();
         }
 
-        // Edit drawer · a surface card between caption and filmstrip where the
-        // caller renders its controls; the photo area already shrank for it.
         if (showEditor && drawEditor != null)
         {
             var editMin = new Vector2(winMin.X + pad, capY + capH);
@@ -272,7 +227,6 @@ internal static class SyncshellImageViewer
                 editMax.X - editMin.X - 20f * scale);
         }
 
-        // Filmstrip · window of thumbs centred on the current image.
         var stripY = capY + capH + editH;
         var thumb = 44f * scale;
         var gap = 6f * scale;
@@ -305,7 +259,6 @@ internal static class SyncshellImageViewer
                 : SpheneUI.Colors.Border with { W = 0.3f }), 6f * scale);
         }
 
-        // Backdrop close zone · submitted last so it only owns empty space.
         if (closeOnBackdrop)
         {
             ImGui.SetCursorScreenPos(winMin);

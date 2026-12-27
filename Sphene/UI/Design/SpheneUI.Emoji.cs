@@ -12,13 +12,8 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Color-emoji rendering on top of the Noto Emoji texture atlas.
-    /// The Dalamud font chain carries no emoji glyphs and stb_truetype
-    /// cannot rasterize CBDT color fonts, so every emoji sequence is
-    /// segmented by <see cref="EmojiCore"/> and drawn as an atlas sprite
-    /// inline with ordinary text. Unknown/unsupported sequences demote
-    /// (strip skin tones, then reduce to the first codepoint) to the
-    /// nearest drawable emoji instead of rendering tofu.
+    /// Color-emoji rendering over the Noto Emoji atlas - sequences segment via EmojiCore and draw as atlas sprites inline;
+    /// unknown sequences demote instead of tofu.
     /// </summary>
     public static class Emoji
     {
@@ -203,7 +198,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>Cache-owned atlas wrap (re-decodes from the embedded PNG on eviction).</summary>
+        /// <summary>Cache-owned atlas wrap - re-decodes from the embedded PNG on eviction.</summary>
         private static IDalamudTextureWrap? Atlas()
         {
             if (!EnsureIndex())
@@ -213,7 +208,7 @@ public static partial class SpheneUI
             return Media.Texture(AtlasKey, AtlasPng);
         }
 
-        /// <summary>Atlas texture handle for <see cref="Media.SpriteInRect"/> callers; default until decoded.</summary>
+        /// <summary>Atlas texture handle for Media.SpriteInRect callers; default until decoded.</summary>
         public static ImTextureID AtlasHandle => Atlas()?.Handle ?? default;
 
         /// <summary>Sprite UVs for a packed atlas key (no demotion).</summary>
@@ -228,10 +223,7 @@ public static partial class SpheneUI
             return true;
         }
 
-        /// <summary>
-        /// Sprite UVs for an emoji sequence: exact atlas key, then demotion
-        /// (drop skin tones, then reduce to the leading codepoint).
-        /// </summary>
+        /// <summary>Sprite UVs for an emoji sequence - exact atlas key, then demotion (drop tones, then leading codepoint).</summary>
         public static bool TrySprite(string sequence, out Vector2 uv0, out Vector2 uv1)
         {
             if (TrySpriteForKey(EmojiCore.ToAtlasKey(sequence), out uv0, out uv1))
@@ -271,16 +263,14 @@ public static partial class SpheneUI
             uv1 = new Vector2((col + 1) * idx.Cell / w, (row + 1) * idx.Cell / h);
         }
 
-        /// <summary>Segmentation using the catalog's base-codepoint set -
-        /// for inline writers (markdown) that interleave atoms themselves.</summary>
+        /// <summary>Segmentation using the catalog's base-codepoint set - for inline writers that interleave atoms themselves.</summary>
         internal static List<EmojiCore.Run> Segment(string text)
         {
             EnsureIndex();
             return EmojiCore.Segment(text, _index?.Bases);
         }
 
-        /// <summary>Draws one emoji sprite at an explicit position; falls
-        /// back to font text when the sequence has no sprite.</summary>
+        /// <summary>Draws one emoji sprite at an explicit position; falls back to font text when the sequence has no sprite.</summary>
         public static void SpriteAt(ImDrawListPtr drawList, Vector2 pos, float size,
             string sequence, float alpha = 1f)
         {
@@ -326,12 +316,7 @@ public static partial class SpheneUI
             return newline >= 0 ? text[..newline] : text;
         }
 
-        /// <summary>
-        /// Ellipsizes the first line of <paramref name="text"/> for mixed
-        /// text/emoji rendering. Unlike <see cref="Text.Ellipsize"/> this
-        /// measures emoji by their atlas slot instead of ImGui's missing-glyph
-        /// fallback and never splits a surrogate pair or emoji cluster.
-        /// </summary>
+        /// <summary>Ellipsizes the first line of text for mixed text/emoji rendering - measures emoji by their atlas slot and never splits a cluster.</summary>
         public static string Ellipsize(string text, float maxWidth)
         {
             if (string.IsNullOrEmpty(text))
@@ -349,9 +334,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Measures one unwrapped mixed text/emoji line using the same emoji
-        /// slot widths as <see cref="DrawLineAt"/>. Use this for fixed row
-        /// hit-testing instead of ambient-font <c>CalcTextSize</c>.
+        /// Measures one unwrapped mixed text/emoji line using the same slot widths as DrawLineAt -
+        /// for fixed row hit-testing instead of CalcTextSize.
         /// </summary>
         public static Vector2 MeasureLine(string text)
         {
@@ -373,11 +357,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Draws one unwrapped mixed text/emoji line into a draw list at an
-        /// explicit origin. Emoji sequences render as atlas sprites; ordinary
-        /// text keeps the font path and color. The caller owns horizontal
-        /// bounds - pair this with <see cref="Ellipsize"/> or use
-        /// <see cref="DrawEllipsizedLineAt"/> inside fixed-width rows.
+        /// Draws one unwrapped mixed text/emoji line into a draw list at an explicit origin - sprites for emoji,
+        /// font path for text; the caller owns horizontal bounds.
         /// </summary>
         public static void DrawLineAt(ImDrawListPtr drawList, Vector2 pos,
             string text, Vector4 color, float alpha = 1f)
@@ -416,11 +397,7 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>
-        /// Ellipsizes and draws one fixed-width mixed text/emoji line. This is
-        /// the draw-list counterpart of <see cref="Text.Ellipsize"/> for rows
-        /// whose content can contain color emoji.
-        /// </summary>
+        /// <summary>Ellipsizes and draws one fixed-width mixed text/emoji line - the draw-list counterpart of Text.Ellipsize.</summary>
         public static void DrawEllipsizedLineAt(ImDrawListPtr drawList, Vector2 pos,
             string text, float maxWidth, Vector4 color, float alpha = 1f)
         {
@@ -428,16 +405,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Redraws the full visible line of a single-line input whose native
-        /// text was rendered transparent by the caller: text runs via
-        /// AddText, emoji sequences via atlas sprites (unmappable sequences
-        /// fall back to the font glyph), plus a mirrored blinking caret
-        /// because the native caret rides the hidden Text color. Emoji take
-        /// a slot of <see cref="EmojiSize"/> so neighboring text never sits
-        /// under a sprite. <paramref name="value"/> is the buffer view - every
-        /// emoji already occupies one BMP placeholder char the queue's codec
-        /// resolves back to its sequence. The queue's caret offset mirrors
-        /// ImGui's horizontal scroll so the drawn layout tracks the widget's own.
+        /// Redraws the visible line of a single-line input whose native text was rendered transparent:
+        /// text + sprite emoji + mirrored caret; value is the buffer view with one BMP placeholder per emoji.
         /// </summary>
         public static void InputOverlay(string value, EmojiEditQueue queue)
         {
@@ -459,14 +428,13 @@ public static partial class SpheneUI
             var lineH = ImGui.GetTextLineHeight();
             var emojiW = EmojiSize;
 
-            // buffer view is BMP-only, so the ImWchar caret is a char index
+            // Buffer view is BMP-only, so the ImWchar caret is a char index.
             var caretChar = queue.CaretCharOffset >= 0
                 ? Math.Min(queue.CaretCharOffset, value.Length) : -1;
             var caretW = caretChar >= 0
                 ? MeasurePrefix(value, runs, caretChar, emojiW) : 0f;
 
-            // mirror ImGui's single-line scroll: the caret stays inside the
-            // inner rect, moving the offset as little as possible.
+            // Mirror ImGui's single-line scroll: keep the caret inside the inner rect, moving the offset as little as possible.
             var scroll = queue.ScrollEst;
             if (ImGui.IsItemActive() && caretChar >= 0)
             {
@@ -493,8 +461,7 @@ public static partial class SpheneUI
             foreach (var run in runs)
             {
                 var sub = value.Substring(run.Start, run.Length);
-                // a 1-char placeholder run resolves to its real sequence for
-                // the sprite lookup; anything else draws as the literal run
+                // A 1-char placeholder run resolves to its real sequence for the sprite lookup. Anything else draws as the literal run.
                 var spriteSeq = run.Kind == EmojiCore.RunKind.Emoji
                     && run.Length == 1
                     && codec.TryResolve(sub[0], out var resolved)
@@ -527,11 +494,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Multiline variant of <see cref="InputOverlay"/> for the composer:
-        /// the buffer already carries real newline lines (hard + soft-wrap),
-        /// so each line maps 1:1 onto the widget's own layout. Scroll offset
-        /// is the native child scroll when the callback could read it,
-        /// else the caret-visibility mirror kept on the queue.
+        /// Multiline InputOverlay variant - the buffer already carries real newline lines (hard + soft-wrap),
+        /// each mapping 1:1 onto the widget's layout.
         /// </summary>
         public static void InputOverlayLines(string value, EmojiEditQueue queue)
         {
@@ -544,7 +508,6 @@ public static partial class SpheneUI
             var style = ImGui.GetStyle();
             var itemMin = ImGui.GetItemRectMin();
             var itemMax = ImGui.GetItemRectMax();
-            // the multiline's inner child insets text by FramePadding
             var padX = style.FramePadding.X;
             var padY = style.FramePadding.Y;
             var textOrigin = new Vector2(itemMin.X + padX, itemMin.Y + padY);
@@ -555,8 +518,6 @@ public static partial class SpheneUI
 
             var caretChar = queue.CaretCharOffset >= 0
                 ? Math.Min(queue.CaretCharOffset, value.Length) : -1;
-            // caret line + column, plus the caret line's own text for
-            // the caret-x measure
             var caretLine = 0;
             var caretLineStart = 0;
             if (caretChar >= 0)
@@ -653,8 +614,10 @@ public static partial class SpheneUI
             ImGui.PopClipRect();
         }
 
-        /// <summary>Paints the encoded multiline field inside its native child. Using the same
-        /// glyph advances as InputText keeps the sprites aligned with mouse selection and the caret.</summary>
+        /// <summary>
+        /// Paints the encoded multiline field inside its native child -
+        /// matching InputText glyph advances keeps sprites aligned with selection and caret.
+        /// </summary>
         internal static void DrawEditorText(uint id, string view, EmojiTextCodec codec, uint textColor)
         {
             ref var children = ref ImGuiP.GetCurrentWindow().DC.ChildWindows;
@@ -723,8 +686,7 @@ public static partial class SpheneUI
             dl.PopClipRect();
         }
 
-        /// <summary>Render width of everything before <paramref name="charEnd"/>,
-        /// matching the overlay's own slot math (emoji occupy <paramref name="emojiW"/>).</summary>
+        /// <summary>Render width of everything before charEnd, matching the overlay's slot math.</summary>
         private static float MeasurePrefix(string value, List<EmojiCore.Run> runs,
             int charEnd, float emojiW)
         {
@@ -758,9 +720,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Emoji-aware wrapped text: standard text color, wraps at the
-        /// remaining content width like <see cref="Text.Plain"/> under a
-        /// pushed wrap bound. Advances the cursor past the whole block.
+        /// Emoji-aware wrapped text - wraps at the remaining content width like Text.Plain under a pushed wrap bound;
+        /// advances the cursor past the block.
         /// </summary>
         public static void Plain(string text, Vector4? color = null, float alpha = 1f)
         {
@@ -798,9 +759,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Emoji-aware measure+draw into the window draw list at an explicit
-        /// origin (bubble/chat code that positions rows itself). Returns the
-        /// consumed height.
+        /// Emoji-aware measure+draw into the window draw list at an explicit origin -
+        /// for bubble/chat code that positions rows itself; returns consumed height.
         /// </summary>
         public static float DrawAt(ImDrawListPtr drawList, Vector2 origin, string text,
             float wrapWidth, Vector4 color, float alpha = 1f)
@@ -837,7 +797,7 @@ public static partial class SpheneUI
                     }
                     else
                     {
-                        // sequence with no sprite (e.g. country flag): honest font fallback
+                        // Sequence with no sprite (e.g. country flag): honest font fallback.
                         drawList.AddText(p, textCol, atom.Text);
                     }
                 }

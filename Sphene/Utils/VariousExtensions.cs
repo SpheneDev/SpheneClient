@@ -141,10 +141,8 @@ public static class VariousExtensions
                             }
                             else if (!listsAreEqual)
                             {
-                                // the file sets differ but only in playback-resolved leaf entries
-                                // (scd/avfx/atex) or not at all - log the noise shape once per
-                                // application so sender-side flapping stays attributable without
-                                // ever redrawing the object for it.
+                                // File sets differ only in playback-resolved leaf entries (scd/avfx/atex) or not at all -
+                                // log the noise shape once per application so sender-side flapping stays attributable without redrawing.
                                 logger.LogDebug("[BASE-{appbase}] File replacements differ without redraw-relevant subparts for {object}/{kind} | {diffDetail}", applicationBase,
                                     cachedPlayer, objectKind,
                                     DescribeReplacementDiff(
@@ -255,10 +253,8 @@ public static class VariousExtensions
 
     private static bool HasResidentNonModelPath(FileReplacementData replacement)
     {
-        // runtime-resolved leaf types (scd/avfx/atex/pap/tmb) resolve when the sound, vfx or
-        // animation actually plays and re-request through natural playback triggers - their
-        // presence or absence never requires an object redraw. only structural non-model
-        // resources held by the object itself (sklb/phyt and friends) count.
+        // Runtime-resolved leaf types (scd/avfx/atex/pap/tmb) resolve when the sound, vfx or animation actually plays -
+        // never redraw-relevant. Only structural non-model resources held by the object itself count.
         foreach (var gamePath in replacement.GamePaths)
         {
             if (gamePath.EndsWith("mdl", StringComparison.OrdinalIgnoreCase)

@@ -12,12 +12,8 @@ using System.Collections.Concurrent;
 namespace Sphene.Services;
 
 /// <summary>
-/// Session-scoped DM history between the user and their friends. Wire rows
-/// arrive as <see cref="ChatMessageDto"/>; the service resolves each into a
-/// <see cref="ChatEntry"/> - plaintext rows pass through, sealed rows are
-/// opened locally via <see cref="ChatCryptoService"/>. Sends always go out
-/// sealed; there is no plaintext fallback. Legacy plaintext rows are migrated
-/// to sealed storage incrementally when both participants have device keys.
+/// Session-scoped DM history - wire rows resolve into ChatEntry (plaintext passes, sealed opens via ChatCryptoService).
+/// Sends always seal.
 /// </summary>
 public class ChatService : DisposableMediatorSubscriberBase, IHostedService
 {
@@ -27,23 +23,18 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
     private readonly ChatCryptoService _crypto;
     private readonly SpheneConfigService _configService;
     private readonly GameSoundManager _gameSoundManager;
-    // Mediator callbacks and background tasks mutate this while Draw reads
-    // per frame - the dictionary must be concurrent and each list guarded
-    // by its own lock.
+    // Mediator callbacks and background tasks mutate this while Draw reads per frame - concurrent dictionary, per-list locks.
     private readonly ConcurrentDictionary<string, List<ChatEntry>> _history
         = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _loading
         = new(StringComparer.Ordinal);
-    /// <summary>Conversations whose first page was fetched this session -
-    /// distinct from <see cref="_history"/> membership, which live pushes
-    /// also create.</summary>
+    /// <summary>Conversations whose first page was fetched this session - distinct from _history membership, which live pushes also create.</summary>
     private readonly ConcurrentDictionary<string, byte> _loaded
         = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _migrating
         = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _cts = new();
-    // mediator callbacks mutate this on the queue thread while Draw reads it
-    // per frame per row - a concurrent set keeps the badge lookup safe
+    // Mutated on the queue thread while Draw reads it per frame - a concurrent set keeps the badge lookup safe.
     private readonly ConcurrentDictionary<string, byte> _unread
         = new(StringComparer.Ordinal);
     private string? _openConversation;
@@ -58,14 +49,8 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         _crypto = crypto;
         _configService = configService;
         _gameSoundManager = gameSoundManager;
-        // Live pushes only reach connected clients - messages that arrived
-        // while this client was offline sit in server history. Refreshing
-        // loaded conversations picks them up. ConnectedMessage covers full
-        // reconnects/server restarts that auto-reconnect never fires for.
         Mediator.Subscribe<HubReconnectedMessage>(this, _ => RefreshLoadedConversations());
         Mediator.Subscribe<ConnectedMessage>(this, _ => RefreshLoadedConversations());
-        // Server-pushed receipts: the peer's client acknowledged delivery /
-        // read of our own messages - flip the ticks on our sent rows.
         Mediator.Subscribe<ChatPeerDeliveredMessage>(this,
             msg => UpdateOwnReceipts(msg.User.UID, delivered: true, read: false));
         Mediator.Subscribe<ChatPeerReadMessage>(this,
@@ -87,21 +72,14 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
             var firstUnread = false;
             if (fromOther)
             {
-                // Delivery receipt: the row reached this client - the
-                // sender's tick flips to "delivered" even while the chat
-                // stays unread.
                 _ = _apiController.UserMarkChatDelivered(
                     new UserDto(new UserData(other)));
                 if (ConversationIsOnScreen(other))
                 {
-                    // the conversation is on screen - keep the server's read
-                    // state in step instead of letting unread pile up behind it
                     _ = _apiController.UserMarkChatRead(new UserDto(new UserData(other)));
                 }
                 else
                 {
-                    // Set the flag BEFORE publishing the ready message - the
-                    // inbox handler reads HasUnread to decide its row.
                     firstUnread = _unread.TryAdd(other, 1);
                 }
             }
@@ -112,8 +90,6 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
             Mediator.Publish(new ChatMessageReadyMessage(other, entry));
             if (firstUnread && _configService.Current.ChatToastNotificationsEnabled)
             {
-                // first unread for this conversation - surface it once; the
-                // inbox row (stable chat:{uid} entry) carries the rest
                 var name = dto.Sender.DisplayName ?? dto.Sender.Alias ?? "Someone";
                 Mediator.Publish(new NotificationMessage("New message",
                     $"{name} sent you a message",
@@ -122,8 +98,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
                     SuppressNotificationSound: true));
             }
         });
-        // Device keys restored from the account key backup can open rows
-        // that resolved as undecryptable before - retry them in place.
+        // Device keys restored from the account key backup can open rows that resolved as undecryptable before - retry in place.
         Mediator.Subscribe<ChatKeysRestoredMessage>(this,
             _ => ReResolveUndecryptable());
     }
@@ -137,14 +112,13 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
 
     public bool HasUnread(string uid) => _unread.ContainsKey(uid);
 
-    /// <summary>True once the conversation's first history page was fetched
-    /// this session - the chat intro waits on this so the reveal shows the
-    /// settled scroll position instead of a visible jump when the page
-    /// lands.</summary>
+    /// <summary>
+    /// True once the conversation's first history page was fetched this session -
+    /// the chat intro waits on this so the reveal shows the settled scroll position.
+    /// </summary>
     public bool IsLoaded(string uid) => _loaded.ContainsKey(uid);
 
-    /// <summary>Snapshot for Draw - the live list is mutated on other
-    /// threads, so callers get a stable copy.</summary>
+    /// <summary>Snapshot for Draw - the live list is mutated on other threads.</summary>
     public IReadOnlyList<ChatEntry> History(string uid)
     {
         if (!_history.TryGetValue(uid, out var list)) return [];
@@ -154,10 +128,10 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         }
     }
 
-    /// <summary>Pulls the first history page for a conversation once per
-    /// session - tracked separately from <see cref="_history"/> so a live
-    /// push landing before the first open does not suppress the fetch -
-    /// then kicks the resumable plaintext→sealed migration.</summary>
+    /// <summary>
+    /// Pulls the first history page once per session (tracked separately so a live push does not suppress the fetch),
+    /// then kicks the resumable plaintext-to-sealed migration.
+    /// </summary>
     public void EnsureHistory(string uid)
     {
         if (_loaded.ContainsKey(uid) || !_loading.TryAdd(uid, 0))
@@ -168,8 +142,6 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         {
             try
             {
-                // A disconnected fetch returns an empty page - must not mark
-                // the conversation loaded or the real fetch never happens.
                 if (_cts.IsCancellationRequested || !_apiController.IsConnected)
                 {
                     return;
@@ -193,8 +165,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         });
     }
 
-    /// <summary>Flips the tick state on our own-sent rows of a conversation
-    /// when a delivery or read receipt arrives. Read implies delivered.</summary>
+    /// <summary>Flips the tick state on our own-sent rows when a delivery/read receipt arrives; read implies delivered.</summary>
     private void UpdateOwnReceipts(string otherUid, bool delivered, bool read)
     {
         if (!_history.TryGetValue(otherUid, out var list))
@@ -224,8 +195,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         }
     }
 
-    /// <summary>Acks delivery for fetched rows that carry no delivered flag
-    /// yet - history retrieval IS the receipt (the row reached this client).</summary>
+    /// <summary>Acks delivery for fetched rows lacking the flag - history retrieval IS the receipt.</summary>
     private void AcknowledgeDelivered(string uid, List<ChatMessageDto> page)
     {
         var own = _apiController.UID ?? string.Empty;
@@ -241,8 +211,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         }
     }
 
-    /// <summary>Merges a fetched (ascending) page into the conversation list:
-    /// live pushes that raced the fetch and are not in the page are kept.</summary>
+    /// <summary>Merges a fetched page into the conversation list - live pushes that raced the fetch are kept.</summary>
     private void MergePage(string uid, List<ChatMessageDto> page)
     {
         var resolved = page.Select(Resolve).ToList();
@@ -267,13 +236,10 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         }
     }
 
-    /// <summary>Server-authoritative unread resync. Messages delivered while
-    /// offline only exist in history - without this the client would not
-    /// know they are there until each conversation is opened by hand.
-    /// Reconciles the local flags (also drops them when another device read
-    /// the messages) and republishes the newest row of each freshly
-    /// discovered conversation through the live-push path, so the inbox row
-    /// and the friend-list pip look identical to a message just arrived.</summary>
+    /// <summary>
+    /// Server-authoritative unread resync -
+    /// reconciles local flags (drops them when another device read) and republishes the newest row per conversation.
+    /// </summary>
     private async Task SyncUnreadAsync()
     {
         try
@@ -311,9 +277,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         }
     }
 
-    /// <summary>Fetches the newest row of a newly discovered unread
-    /// conversation and republishes it - the inbox row gets its real
-    /// decrypted preview instead of a placeholder.</summary>
+    /// <summary>Fetches the newest row of a discovered unread conversation and republishes it - the live-push path also triggers the toast.</summary>
     private async Task PublishUnreadPreviewAsync(string uid)
     {
         var page = await _apiController.UserGetChatHistory(
@@ -331,17 +295,18 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         Mediator.Publish(new ChatMessageReadyMessage(uid, entry));
     }
 
-    /// <summary>Marks the conversation as on screen: clears the local unread
-    /// flag, tells the server the history is read (once per open, not per
-    /// frame) and notifies unread surfaces so they can dismiss their row.</summary>
+    /// <summary>
+    /// Marks the conversation as on screen: clears unread,
+    /// tells the server the history is read (once per open) and notifies unread surfaces.
+    /// </summary>
     public void MarkOpen(string uid, bool focused = true)
     {
         var openChanged = !string.Equals(_openConversation, uid,
             StringComparison.Ordinal);
         _openConversation = uid;
         _openConversationFocused = focused;
-        // Called every frame while the chat tab renders; when the user
-        // navigates away the mark goes stale and unread accrues again.
+        // Called every frame while the chat tab renders. When the user navigates away the mark goes stale and unread accrues
+        // again.
         _openMarkedAt = DateTime.UtcNow;
         var hadUnread = _unread.TryRemove(uid, out _);
         if (!openChanged && !hadUnread)
@@ -358,31 +323,26 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         _openConversationFocused = false;
     }
 
-    /// <summary>Incoming-chat sound rule: own messages stay silent; the
-    /// default rule also keeps a focused open conversation silent. Hidden and
-    /// unfocused conversations both count as unattended.</summary>
+    /// <summary>Incoming-chat sound rule: own messages stay silent; the default rule also keeps a focused open conversation silent.</summary>
     private bool ShouldPlayIncomingSound(string uid)
         => ChatNotificationSoundPolicy.ShouldPlay(ConversationIsFocused(uid));
 
     private bool ConversationIsFocused(string uid)
         => ConversationIsOnScreen(uid) && _openConversationFocused;
 
-    /// <summary>True while the conversation's chat tab is actually being
-    /// rendered - marks are re-stamped per frame and expire quickly.</summary>
+    /// <summary>True while the conversation's chat tab is actually rendered - marks are re-stamped per frame and expire quickly.</summary>
     private bool ConversationIsOnScreen(string uid)
         => string.Equals(uid, _openConversation, StringComparison.Ordinal)
             && DateTime.UtcNow - _openMarkedAt < TimeSpan.FromMilliseconds(250);
 
-    /// <summary>Encrypts and sends a DM. There is intentionally no plaintext
-    /// fallback - a failure returns <see cref="ChatSealFailure"/> for the UI.</summary>
+    /// <summary>Encrypts and sends a DM - no plaintext fallback; a failure returns ChatSealFailure for the UI.</summary>
     public async Task<ChatSealFailure> Send(string uid, string text)
     {
         if (!_apiController.IsConnected) return ChatSealFailure.NotConnected;
         var own = _apiController.UID ?? string.Empty;
         if (own.Length == 0) return ChatSealFailure.NoSelfDevices;
         var messageId = Guid.NewGuid();
-        // Sealed and stored timestamps must be bit-identical: the value is
-        // bound into the AEAD metadata and the DB keeps microsecond precision.
+        // Sealed and stored timestamps must be bit-identical - the value is bound into the AEAD metadata.
         var sentAtUtc = Services.E2ee.ChatEnvelope.NormalizeTimestamp(DateTime.UtcNow);
         var seal = await _crypto.SealAsync(own, uid, own, uid, text, messageId,
             ChatMessageKind.SealedNative, sentAtUtc).ConfigureAwait(false);
@@ -396,15 +356,15 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         return ChatSealFailure.None;
     }
 
-    /// <summary>Sends a GIF as typed content inside the sealed envelope -
-    /// identical transport to <see cref="Send"/>, only the plaintext
-    /// body carries the provider reference instead of message text.</summary>
+    /// <summary>
+    /// Sends a GIF as typed content inside the sealed envelope - identical transport to Send,
+    /// only the body carries the provider reference.
+    /// </summary>
     public Task<ChatSealFailure> SendGif(string uid, string provider,
         string providerItemId, int width, int height)
         => Send(uid, Services.E2ee.ChatContentCodec.Gif(provider, providerItemId, width, height));
 
-    /// <summary>Whether the peer currently has publishable devices - drives
-    /// the composer hint. Null = not yet resolved (triggers a fetch).</summary>
+    /// <summary>Whether the peer currently has publishable devices - drives the composer hint; null = not yet resolved.</summary>
     public async Task<bool> CanSealForAsync(string uid)
     {
         var own = _apiController.UID ?? string.Empty;
@@ -416,8 +376,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
     /// <summary>Peer key material changed after first sight - UI banner.</summary>
     public bool PeerKeyChanged(string uid) => _crypto.PeerKeyChanged(uid);
 
-    /// <summary>Pairwise safety number for out-of-band verification; null
-    /// while either side's keys are unknown.</summary>
+    /// <summary>Pairwise safety number for out-of-band verification; null while either side's keys are unknown.</summary>
     public Task<string?> SafetyNumberFor(string uid)
         => _crypto.ComputeSafetyNumberAsync(_apiController.UID ?? string.Empty, uid);
 
@@ -427,9 +386,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
     /// <summary>Clears the peer key-change flag after the user acknowledged it.</summary>
     public void DismissPeerKeyChange(string uid) => _crypto.DismissPeerKeyChange(uid);
 
-    /// <summary>Refetches the first history page of an already-loaded
-    /// conversation and replaces the local view - deduplicates live pushes
-    /// that also exist in the page by message id.</summary>
+    /// <summary>Refetches the first history page of a loaded conversation and replaces the local view.</summary>
     private void RefreshConversationInBackground(string uid)
     {
         if (!_loading.TryAdd(uid, 0)) return;
@@ -446,8 +403,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
                 page.Reverse();
                 if (!_history.ContainsKey(uid)) return;
                 AcknowledgeDelivered(uid, page);
-                // Keep live rows that are not in the page (newest arrivals
-                // racing the fetch) and re-resolve the page's entries.
+                // Keep live rows not in the page (newest arrivals racing the fetch) and re-resolve the page's entries.
                 MergePage(uid, page);
             }
             catch (Exception ex)
@@ -461,8 +417,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         });
     }
 
-    /// <summary>Resolves a wire row into a display entry. Plaintext rows keep
-    /// their text; sealed rows are opened with the matching local device key.</summary>
+    /// <summary>Resolves a wire row into a display entry - plaintext keeps its text; sealed opens with the matching local device key.</summary>
     private ChatEntry Resolve(ChatMessageDto dto)
     {
         if (dto.Kind == ChatMessageKind.Plaintext)
@@ -474,8 +429,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
             : new(dto, null, ChatEntryState.Undecryptable);
     }
 
-    /// <summary>Retries every undecryptable entry across loaded conversations -
-    /// runs after device keys were restored from the account key backup.</summary>
+    /// <summary>Retries every undecryptable entry across loaded conversations - runs after device keys were restored from the key backup.</summary>
     private void ReResolveUndecryptable()
     {
         foreach (var (_, list) in _history)
@@ -497,10 +451,8 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
     }
 
     /// <summary>
-    /// Resumable client-side migration: re-seals legacy plaintext rows for
-    /// BOTH participants' devices and asks the server to atomically replace
-    /// them. Rows stay untouched (and readable) whenever either side lacks
-    /// published keys or the seal/replace fails.
+    /// Resumable migration: re-seals legacy plaintext rows for both participants' devices;
+    /// rows stay untouched whenever a side lacks keys or sealing fails.
     /// </summary>
     private void MigrateConversationInBackground(string otherUid)
     {
@@ -511,9 +463,6 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
             {
                 var own = _apiController.UID ?? string.Empty;
                 if (!_history.TryGetValue(otherUid, out var list)) return;
-                // Drain in batches - any failure (missing peer keys, seal or
-                // replace error) stops the pass and leaves remaining rows
-                // for the next conversation open.
                 var draining = true;
                 while (draining && !_cts.IsCancellationRequested)
                 {
@@ -532,8 +481,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         });
     }
 
-    /// <summary>Migrates up to <see cref="MigrationBatchSize"/> plaintext
-    /// rows. Returns false when nothing migrated - caller stops draining.</summary>
+    /// <summary>Migrates up to MigrationBatchSize plaintext rows; false when nothing migrated - caller stops draining.</summary>
     private async Task<bool> MigrateBatchAsync(string own, string otherUid,
         List<ChatEntry> list)
     {
@@ -563,7 +511,6 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
             if (!migrated) return false;
             lock (list)
             {
-                // Swap the local entry: keep the text, adopt sealed kind.
                 var index = list.IndexOf(entry);
                 if (index >= 0)
                 {

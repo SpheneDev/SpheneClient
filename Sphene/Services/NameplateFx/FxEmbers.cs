@@ -4,8 +4,8 @@ using System.Numerics;
 namespace Sphene.Services;
 
 /// <summary>
-/// Warm ember motes drifting upward from the name band, dimming as they rise
-/// and fade out - like heat sparks off the nameplate. Front layer.
+/// Warm ember motes drifting upward from the name band, dimming as they rise and fade out -
+/// like heat sparks off the nameplate. Front layer.
 /// </summary>
 internal sealed class FxEmbers : INameplateFx
 {

@@ -55,11 +55,10 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
             Reset();
         });
 
-        // Speculative warm upload: the transient resource detection sees exactly which
-        // files an emote actually loads at execution time (the only moment this is knowable,
-        // since mod packages can contain arbitrarily many unrelated files). Starting the
-        // upload here overlaps it with the multi-second scan/debounce/build chain, so the
-        // later character-data push finds the files already server-side and is instant.
+        // Speculative warm upload:
+        // transient resource detection sees exactly which files an emote loads at execution time (the only knowable
+        // moment). Starting the upload here overlaps it with the multi-second scan/debounce/build chain so the later push finds
+        // the files already server-side.
         Mediator.Subscribe<TransientFilesDetectedMessage>(this, (msg) =>
         {
             try
@@ -91,8 +90,6 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
         {
             try
             {
-                // short batching window: emote file bursts arrive within milliseconds, and a
-                // single FilesSend handshake for the whole batch is cheaper than one per file
                 await Task.Delay(TimeSpan.FromMilliseconds(500), token).ConfigureAwait(false);
                 var paths = _speculativeUploadPaths.Keys.ToList();
                 _speculativeUploadPaths.Clear();
@@ -283,7 +280,6 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
 
     public async Task<CharacterData> UploadFiles(CharacterData data, List<UserData> visiblePlayers)
     {
-        // Skip upload if file transfer orchestrator is not yet initialized (early startup phase)
         if (!_orchestrator.IsInitialized)
         {
             Logger.LogDebug("Skipping UploadFiles - FileTransferOrchestrator not yet initialized (startup phase)");
@@ -337,24 +333,20 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
         {
         Logger.LogDebug("Resharing file {hash} to {recipient}", hash, recipientUid);
 
-        // 1. Try to tell server to send it
         var filesToUpload = await FilesSend([hash], [recipientUid], ct,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { hash, modFolderName } },
             [modInfo]).ConfigureAwait(false);
 
-        // 2. If server has it (returns empty list), we are done.
         if (filesToUpload.Count == 0)
         {
             return true;
         }
 
-        // 3. If server needs it, check if we have it locally
         if (filesToUpload.Exists(f => f.IsForbidden))
         {
             throw new InvalidOperationException("File is forbidden on server.");
         }
 
-        // We only expect one file here
         var fileToUpload = filesToUpload[0];
 
         var localCache = _fileDbManager.GetFileCacheByHash(fileToUpload.Hash);
@@ -364,7 +356,6 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
             return false;
         }
 
-        // 4. We have it locally, upload it.
         progress.Report("File missing on server, uploading from local cache...");
 
         var addedUploadItem = false;

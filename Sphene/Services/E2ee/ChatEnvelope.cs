@@ -4,14 +4,7 @@ using System.Text;
 
 namespace Sphene.Services.E2ee;
 
-/// <summary>
-/// Versioned wire envelope for one device-addressed chat copy:
-///   byte 0      : version (0x01)
-///   byte 1..65  : DHKEM encapsulated key (uncompressed P-256 point)
-///   byte 66..   : AES-256-GCM ciphertext || 16-byte tag
-/// Routing/provenance metadata is bound via AEAD associated data - swapping a
-/// copy onto another row, conversation or device breaks authentication.
-/// </summary>
+/// <summary>Versioned wire envelope for one device-addressed copy: 0x01 | DHKEM enc (uncompressed P-256) | AES-256-GCM ciphertext.</summary>
 internal static class ChatEnvelope
 {
     public const byte Version = 0x01;
@@ -20,10 +13,10 @@ internal static class ChatEnvelope
 
     public static int MinimumLength => HeaderLength + SpheneHpke.TagLength;
 
-    /// <summary>Truncates to microsecond precision - the resolution durable
-    /// storage (PostgreSQL timestamptz) actually preserves. Sealing with a
-    /// normalized timestamp makes the persisted value bit-identical to the
-    /// sealed one.</summary>
+    /// <summary>
+    /// Truncates to microseconds - the resolution timestamptz preserves;
+    /// sealing with a normalized timestamp makes the persisted value bit-identical.
+    /// </summary>
     public static DateTime NormalizeTimestamp(DateTime utc)
         => new(utc.Ticks - utc.Ticks % TimeSpan.TicksPerMicrosecond,
             DateTimeKind.Utc);
@@ -43,12 +36,10 @@ internal static class ChatEnvelope
         return blob;
     }
 
-    /// <summary>Opens a blob addressed to <paramref name="forDeviceKey"/>.
-    /// Throws <see cref="CryptographicException"/> on any authentication
-    /// failure - callers map it to the undecryptable display state.
-    /// <paramref name="legacyTickAad"/> retries with the raw-tick timestamp
-    /// encoding used by the pre-precision-fix build so rows sealed by that
-    /// build stay readable.</summary>
+    /// <summary>
+    /// Opens a blob addressed to forDeviceKey -
+    /// throws CryptographicException on auth failure. legacyTickAad retries the pre-precision-fix timestamp encoding.
+    /// </summary>
     public static string Open(byte[] blob, ECDiffieHellman forDeviceKey,
         byte[] sealerPublicKey, EnvelopeContext context, bool legacyTickAad = false)
     {
@@ -65,10 +56,10 @@ internal static class ChatEnvelope
         return text;
     }
 
-    /// <summary>Candidate timestamps for rows sealed by the pre-precision-fix
-    /// build: its AAD bound raw 100ns ticks, but the DB kept microseconds, so
-    /// the sealed value differs from the stored one by &lt; 1µs either way
-    /// (truncation or rounding). Bounded window - covers every sub-µs delta.</summary>
+    /// <summary>
+    /// Candidate timestamps for pre-precision-fix rows: AAD bound raw ticks, DB kept microseconds -
+    /// bounded window covering every sub-µs delta.
+    /// </summary>
     public static IEnumerable<DateTime> LegacySentAtCandidates(DateTime stored)
     {
         for (var d = -9; d <= 9; d++)
@@ -77,9 +68,10 @@ internal static class ChatEnvelope
         }
     }
 
-    /// <summary>Opens a blob, falling back to the legacy raw-tick AAD across
-    /// the ±9-tick window when the canonical µs AAD fails. Recovers rows
-    /// sealed by the pre-precision-fix build without guessing keys.</summary>
+    /// <summary>
+    /// Opens a blob, falling back to the legacy raw-tick AAD across the +/-9-tick window when the canonical us AAD fails -
+    /// recovers rows sealed by the pre-precision-fix build.
+    /// </summary>
     public static bool TryOpenRecovered(byte[] blob, ECDiffieHellman forDeviceKey,
         byte[] sealerPublicKey, EnvelopeContext context, out string text)
     {
@@ -90,7 +82,7 @@ internal static class ChatEnvelope
         }
         catch (CryptographicException)
         {
-            // fall through to the legacy-candidate recovery below
+            // Fall through to the legacy-candidate recovery below.
         }
         foreach (var candidate in LegacySentAtCandidates(context.SentAtUtc))
         {
@@ -103,17 +95,14 @@ internal static class ChatEnvelope
             }
             catch (CryptographicException)
             {
-                // next candidate
+                // Next candidate.
             }
         }
         text = string.Empty;
         return false;
     }
 
-    /// <summary>
-    /// Identity context bound into every seal/open. All fields must match
-    /// between sealer and opener or the AEAD tag fails.
-    /// </summary>
+    /// <summary>Identity context bound into every seal/open - all fields must match between sealer and opener or the AEAD tag fails.</summary>
     public sealed record EnvelopeContext(
         Guid MessageId,
         ChatMessageKind Kind,
@@ -124,16 +113,13 @@ internal static class ChatEnvelope
         string SealerDeviceId,
         DateTime SentAtUtc)
     {
-        /// <summary>Canonical binary AAD: version | kind | msgId | len-prefixed
-        /// utf8 fields | sentAt microseconds (big-endian). The timestamp is
-        /// quantized to microseconds: PostgreSQL timestamptz stores µs while
-        /// DateTime ticks are 100ns, so binding raw ticks makes every
-        /// DB-round-tripped envelope undecryptable.</summary>
+        /// <summary>Canonical binary AAD: version | sealer static key | recipient device id | message id | µs-quantized sentAt ticks.</summary>
         public byte[] ToAad() => BuildAad(microseconds: true);
 
-        /// <summary>AAD with raw 100ns ticks - the encoding used by the build
-        /// before the timestamp-precision fix. Only used to keep rows sealed
-        /// by that build openable; never sealed anew.</summary>
+        /// <summary>
+        /// AAD with raw 100ns ticks - the encoding used by the build before the timestamp-precision fix;
+        /// only used to keep that build's rows openable, never sealed anew.
+        /// </summary>
         public byte[] ToAadRawTicks() => BuildAad(microseconds: false);
 
         private byte[] BuildAad(bool microseconds)

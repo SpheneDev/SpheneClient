@@ -1,9 +1,8 @@
 namespace Sphene.WebAPI.SignalR.Utils;
 
 /// <summary>
-/// Direction-aware version compatibility between this client and the connected server.
-/// Distinguishes who must act: the user (client too old) or the server maintainer
-/// (server too old for this client).
+/// Direction-aware version compatibility between this client and the connected server - distinguishes who must act:
+/// the user (client too old) or the server maintainer (server too old).
 /// </summary>
 public enum ClientVersionStatus
 {

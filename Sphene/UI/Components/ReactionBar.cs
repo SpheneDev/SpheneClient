@@ -8,20 +8,12 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Compact reaction bar - one chip per emoji already cast on the target,
-/// ordered by count, plus an add-affordance opening the shared chat emoji
-/// picker: any catalog emoji is a valid reaction, none are predefined. The
-/// viewer's own emojis render accent-tinted; clicking a chip toggles the
-/// viewer's own row via <c>onSet(emoji, set)</c> - the API stays idempotent
-/// Set/Remove. Summaries from pre-emoji servers translate their int kinds
-/// through <see cref="ReactionEmojiMap"/>, so one rendering path covers
-/// both generations and migrated reactions display as the emojis they
-/// were mapped to.
+/// Compact reaction bar - count-ordered chips plus add-affordance; clicks toggle via onSet (idempotent).
+/// Old-server int kinds translate through ReactionEmojiMap.
 /// </summary>
 public static class ReactionBar
 {
-    /// <summary>Counts keyed by emoji glyph - prefers the server's emoji
-    /// projection, falls back to translating legacy int kinds.</summary>
+    /// <summary>Counts keyed by emoji glyph - prefers the server's emoji projection, falls back to translating legacy int kinds.</summary>
     public static IReadOnlyDictionary<string, int> EmojiCountsOf(ReactionSummaryDto? summary)
     {
         if (summary == null) return new Dictionary<string, int>(StringComparer.Ordinal);
@@ -51,13 +43,11 @@ public static class ReactionBar
         return translated;
     }
 
-    /// <summary>Inline reaction strip for one target - the shared capsule
-    /// visuals (same as feed rows): an optional stats capsule (likes /
-    /// comments / views, thumb toggles the viewer's like) followed by the
-    /// reactions capsule with clamped chips and the smiley+plus add button.
-    /// When the stats capsule renders, thumbs-up reactions fold into it and
-    /// leave the emoji chips - the like/emoji separation matches the feed.
-    /// Summary may be null while loading - the pills still render.</summary>
+    /// <summary>
+    /// Inline reaction strip - optional stats capsule (likes/comments/views,
+    /// thumb toggles) plus the reactions capsule with clamped chips and add button; thumbs fold into stats.
+    /// Summary may be null while loading.
+    /// </summary>
     public static void DrawInline(ReactionTargetKind targetKind, long targetId,
         ReactionSummaryDto? summary, Action<string, bool> onSet,
         int? commentCount = null, int? viewCount = null, Action? onComments = null)
@@ -75,8 +65,6 @@ public static class ReactionBar
         var maxW = ImGui.GetContentRegionAvail().X;
         var pillGap = 8f * scale;
 
-        // stats segments mirror the feed: thumb always (the like toggle),
-        // comment count always, views only once anyone actually viewed
         var segments = new List<ReactionPillBar.StatsSegment>();
         if (withStats)
         {
@@ -105,8 +93,6 @@ public static class ReactionBar
             }
         }
 
-        // overlay sized to the drawn strip exactly - a full-width overlay
-        // would push the same-line followers (composer entry) off the card
         var statsW = withStats && segments.Count > 0
             ? ReactionPillBar.MeasureStatsWidth(lineH, scale, segments) : 0f;
         var rxnMaxW = MathF.Max(60f * scale, maxW - statsW
@@ -172,8 +158,7 @@ public static class ReactionBar
         ImGui.PopID();
     }
 
-    /// <summary>Chips ordered most-reacted first as the shared tuple shape
-    /// the pill helper renders.</summary>
+    /// <summary>Chips ordered most-reacted first as the shared tuple shape the pill helper renders.</summary>
     private static List<(string Emoji, int Count, bool ByMe)> OrderedChips(
         ReactionSummaryDto? summary, bool excludeLikes = false)
     {
@@ -193,9 +178,10 @@ public static class ReactionBar
         return list;
     }
 
-    /// <summary>Passive pill of already-cast reactions - nothing is
-    /// clickable, no add affordance. For surfaces where the viewer must not
-    /// react (e.g. their own comment).</summary>
+    /// <summary>
+    /// Passive pill of already-cast reactions - nothing clickable, no add affordance;
+    /// for surfaces where the viewer must not react (e.g. their own comment).
+    /// </summary>
     public static void DrawReadOnly(ReactionTargetKind targetKind, long targetId,
         ReactionSummaryDto? summary)
     {

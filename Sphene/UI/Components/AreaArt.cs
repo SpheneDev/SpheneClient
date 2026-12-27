@@ -7,11 +7,9 @@ using Sphene.UI.Design;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Resolves region artwork for area-bound locations. Users drop images into
-/// ConfigDirectory/area-art/ - the filename slug (lowercase, non-alphanumeric
-/// folded to single dashes) only needs to appear inside the location slug,
-/// so "shirogane-ward-3.png" covers "shirogane-ward-3-plot-14" and every
-/// property in that ward, while "shirogane.png" covers the whole district.
+/// Resolves region artwork for area-bound locations -
+/// images in ConfigDirectory/area-art/ match when the filename slug appears inside the location slug
+/// ("shirogane-ward-3.png" covers that ward's properties).
 /// </summary>
 public static class AreaArt
 {
@@ -67,10 +65,7 @@ public static class AreaArt
         return "territory-" + territoryId;
     }
 
-    /// <summary>
-    /// Loosely matches the slug against files in area-art/ · the longest file
-    /// slug contained in (or containing) the location slug wins.
-    /// </summary>
+    /// <summary>Loosely matches the slug against files in area-art/ - the longest file slug contained in (or containing) the location slug wins.</summary>
     public static IDalamudTextureWrap? Wrap(string? locationSlug)
     {
         if (string.IsNullOrWhiteSpace(locationSlug) || string.IsNullOrEmpty(ConfigDir))

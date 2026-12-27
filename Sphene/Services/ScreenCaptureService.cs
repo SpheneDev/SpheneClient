@@ -8,13 +8,8 @@ using KernelDevice = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device;
 namespace Sphene.Services;
 
 /// <summary>
-/// Grabs a display-space rectangle out of the game's back buffer through the
-/// swap chain's own ID3D11 objects: the region is copied into a one-off
-/// staging texture and read back synchronously. Must run on the render thread
-/// (a UiBuilder.Draw callback) - the copy then lands before this frame's
-/// ImGui submission, so the capture is the clean scene without plugin chrome.
-/// Unsupported states (missing device, unknown back buffer format) return
-/// false and leave the caller to fail gracefully.
+/// Grabs a display-space rectangle from the game's back buffer via the swap chain's ID3D11 objects.
+/// Runs on the render thread (UiBuilder.Draw) for a chrome-free capture.
 /// </summary>
 public sealed unsafe class ScreenCaptureService
 {
@@ -31,12 +26,8 @@ public sealed unsafe class ScreenCaptureService
     }
 
     /// <summary>
-    /// Copies the pixels inside the absolute main-viewport rect [min, max)
-    /// into a freshly allocated RGBA32 buffer. Coordinates are the same
-    /// screen-space values ImGui reports (viewport.Pos + offset); they are
-    /// normalized and scaled when the back buffer resolution differs from the
-    /// display resolution. Returns false when the region is empty or capture
-    /// is unavailable.
+    /// Copies the pixels in viewport rect [min, max) into a fresh RGBA32 buffer - ImGui screen-space,
+    /// rescaled when buffer and display differ; false on empty/unavailable.
     /// </summary>
     public bool TryCapture(Vector2 displayMin, Vector2 displayMax,
         out byte[] rgbaPixels, out int width, out int height)
@@ -62,10 +53,8 @@ public sealed unsafe class ScreenCaptureService
 
             var iid = TerraFX.Interop.Windows.IID.IID_ID3D11Texture2D;
             void* surface = null;
-            // Flip-model swap chains rotate through several back buffers, so a
-            // fixed index can read a stale or already-discarded frame (black
-            // or hours-old content). The capture executes mid-render, when the
-            // swap chain's current buffer is exactly the frame being composed.
+            // Flip-model swap chains rotate back buffers, so a fixed index can read a stale frame -
+            // capturing mid-render hits exactly the frame being composed.
             var backBufferIndex = 0u;
             if (OperatingSystem.IsWindowsVersionAtLeast(10))
             {

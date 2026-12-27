@@ -20,15 +20,8 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Image studio: a two-stage window. The pick stage offers two sources  · 
-/// a snipping-tool style screen capture (drag a region straight off the game,
-/// optionally aspect-locked to the upload format and with the game HUD
-/// hidden) and an embedded file browser with a folder tree and lazy
-/// thumbnails · then the edit stage shows the image on a canvas with a
-/// draggable crop locked to the upload target's format, plus brightness/
-/// saturation/vignette adjustments over a live preview. Opened via
-/// <see cref="OpenPhotoStudioMessage"/>; only the rendered
-/// <see cref="ImageUploadProcessor.Prepared"/> payload is handed back.
+/// Image studio in two stages: pick (screen capture with aspect lock + HUD hide,
+/// or file browser) then edit (crop canvas + adjustments). Only the Prepared payload is handed back.
 /// </summary>
 public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
 {
@@ -46,7 +39,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         AnnouncementBanner,
     }
 
-    /// <summary>Per-kind edit spec.</summary>
     private readonly record struct KindSpec(float Aspect, int TargetWidth, int MaxBytes,
         bool UseWebp, int MinRecommendedWidth, string Title, string Noun);
 
@@ -66,7 +58,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         BottomRight,
     }
 
-    /// <summary>One folder or image file in the browser listing.</summary>
     private sealed class DirEntry
     {
         public required string Path;
@@ -74,7 +65,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         public bool IsDir;
     }
 
-    /// <summary>Decoded thumbnail + source metadata for a browser tile.</summary>
     private sealed class Thumb
     {
         public required byte[] Png;
@@ -93,7 +83,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         public List<FolderNode>? Children;
     }
 
-    /// <summary>Async decode result tagged with the bytes it belongs to.</summary>
     private sealed class PendingPreview
     {
         public Image<Rgba32>? Image;
@@ -101,7 +90,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         public byte[]? ForBytes;
     }
 
-    /// <summary>A selectable crop preset · aspect 0 means free-form.</summary>
     private readonly record struct CropPreset(string Name, float Aspect, FontAwesomeIcon Icon);
 
     private static readonly CropPreset[] CropPresets =
@@ -124,16 +112,13 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
     private const double PreviewRegenInterval = 0.066;
     private const float CanvasZoomMax = 12f;
 
-    // Pick stage layout (unscaled)
     private const float TileWidth = 112f;
     private const float TileThumbHeight = 84f;
     private const float TreePanelWidth = 200f;
 
-    // Edit stage layout (unscaled)
     private const float SidebarWidth = 236f;
     private const float PresetRowHeight = 30f;
 
-    // Capture overlay (unscaled)
     private const float SnipPillPadX = 12f;
     private const float SnipPillPadY = 6f;
     private const float SnipPillGap = 8f;
@@ -163,7 +148,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
     private readonly WindowSystem _windowSystem;
     private readonly List<IWindow> _hiddenWindows = [];
 
-    // ── Edit-stage state ────────────────────────────────────────────────
     private Stage _stage = Stage.Pick;
     private CropKind _kind;
     private KindSpec _spec;
@@ -207,7 +191,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
     private bool _loadFailed;
     private Action? _pendingOpen;
 
-    // ── Pick-stage browser state ────────────────────────────────────────
     private string _browseDir = string.Empty;
     private string _pathEdit = string.Empty;
     private List<DirEntry>? _entries;
@@ -222,7 +205,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
     private readonly ConcurrentDictionary<string, byte> _thumbBusy =
         new(StringComparer.OrdinalIgnoreCase);
 
-    // ── Capture overlay state ───────────────────────────────────────────
     private bool _captureOverlay;
     private Vector4 _snip = Vector4.Zero;   // x, y, w, h in display px
     private Vector4 _snipBarRect = Vector4.Zero; // top bar rect, screen px · swallows clicks
@@ -306,7 +288,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         return CropPresets.Length - 1;
     }
 
-    /// <summary>Entry point for the mediator message · null path opens the pick stage.</summary>
+    /// <summary>Entry point for the mediator message - null path opens the pick stage.</summary>
     private void OpenStudio(string? filePath, PhotoStudioTarget target,
         Action<ImageUploadProcessor.Prepared> onPrepared)
     {
@@ -324,7 +306,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         BeginLoadFile(filePath);
     }
 
-    // ─────────────────────────── Pick stage ─────────────────────────────
 
     private void EnterPick(string dir)
     {
@@ -381,7 +362,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         ImGui.SetCursorScreenPos(new Vector2(lineMin.X, lineMin.Y + lineH));
     }
 
-    // ─────────────────────────── Browser ────────────────────────────────
 
     /// <summary>Starts an async directory listing; stale results are dropped by version.</summary>
     private void NavigateTo(string dir)
@@ -441,8 +421,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
 
     private static string DefaultBrowseDir()
     {
-        // FFXIV screenshots live under "My Games" next to the game's user data  · 
-        // the most likely place an image pick is headed.
         var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         var shots = Path.Combine(docs, "My Games", "FINAL FANTASY XIV - A Realm Reborn",
             "screenshots");
@@ -503,7 +481,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
 
     private void DrawBrowser(float scale)
     {
-        // Navigation row: up + editable path + refresh.
         var parent = Directory.GetParent(_browseDir)?.FullName;
         if (SpheneUI.Controls.IconButton("##nav-up", FontAwesomeIcon.ChevronUp,
                 enabled: parent != null) && parent != null)
@@ -530,8 +507,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
 
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
 
-        // Body: folder tree | image grid | preview pane · the classic
-        // three-column file browser. Footer is reserved below.
         var footerH = ImGui.GetFrameHeightWithSpacing()
             + SpheneUI.Spacing.X4.Scaled + SpheneUI.Spacing.X8.Scaled;
         var bodyH = MathF.Max(120f, ImGui.GetContentRegionAvail().Y - footerH);
@@ -545,7 +520,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         previewW = MathF.Max(140f * scale, avail - treeW - gap * 2f - gridW);
         var bodyMin = ImGui.GetCursorScreenPos();
 
-        // Tree panel: tonal surface background + scrollable nodes.
         var dl = ImGui.GetWindowDrawList();
         dl.AddRectFilled(bodyMin, bodyMin + new Vector2(treeW, bodyH),
             SpheneUI.ColorUtils.ToU32(SpheneUI.Layout.NavRailBandColor()),
@@ -557,7 +531,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.EndScrollArea();
         }
 
-        // Grid panel in the middle.
         ImGui.SetCursorScreenPos(bodyMin + new Vector2(treeW + gap, 0f));
         if (SpheneUI.Layout.BeginScrollArea("##photo-browse",
                 new Vector2(gridW, bodyH), border: false, noPadding: true))
@@ -566,7 +539,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.EndScrollArea();
         }
 
-        // Preview pane on the right · click tiles to preview, confirm there.
         ImGui.SetCursorScreenPos(bodyMin
             + new Vector2(treeW + gap + gridW + gap, 0f));
         DrawPreviewPane(new Vector2(previewW, bodyH), scale);
@@ -715,9 +687,8 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         DrawBrowseGrid(scale);
     }
 
-    // ─────────────────────────── Folder tree ────────────────────────────
 
-    /// <summary>Builds the fixed tree roots · only folders that exist.</summary>
+    /// <summary>Builds the fixed tree roots - only folders that exist.</summary>
     private static List<FolderNode> BuildTreeRoots()
     {
         var roots = new List<FolderNode>();
@@ -747,19 +718,17 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         {
             roots.Add(new FolderNode { Path = home, Name = "Home" });
         }
-        // Drive roots are merged asynchronously via MergeDriveRoots -
-        // DriveInfo.IsReady probes can stall ~30s on sleeping USB or dead
-        // network drives and froze the first open of the studio.
+        // Drive roots merge asynchronously - DriveInfo.IsReady can stall ~30s on sleeping drives and froze the first studio open.
         return roots;
     }
 
     private Task<List<FolderNode>>? _driveRootsTask;
     private bool _drivesMerged;
 
-    /// <summary>Probes drive letters off-thread · merged into the tree once
-    /// ready so a stalling drive can never hitch the UI. Runs exactly once -
-    /// without the <see cref="_drivesMerged"/> guard every completed probe
-    /// would re-append the same drives forever.</summary>
+    /// <summary>
+    /// Probes drive letters off-thread, merged once ready so a stalling drive never hitches the UI;
+    /// the _drivesMerged guard stops re-appending forever.
+    /// </summary>
     private void MergeDriveRoots()
     {
         if (_drivesMerged)
@@ -790,7 +759,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             }
             catch (Exception)
             {
-                // best-effort · the known roots still work without drives
+                // Best-effort - the known roots still work without drives.
             }
             return drives;
         });
@@ -802,9 +771,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Enumerates a node's subfolders once · off the UI thread.
-    /// Called from Draw - a slow or unresponsive directory must never
-    /// hitch rendering, children just appear a frame or two later.</summary>
+    /// <summary>Enumerates a node's subfolders once, off the UI thread - called from Draw, a slow directory must never hitch rendering.</summary>
     private static void EnsureChildren(FolderNode node)
     {
         if (node.Queried)
@@ -815,7 +782,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         _ = Task.Run(() => LoadChildren(node));
     }
 
-    /// <summary>Blocking variant for the background expansion walk.</summary>
     private static void EnsureChildrenSync(FolderNode node)
     {
         if (node.Queried)
@@ -851,7 +817,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Expands the tree chain that leads to <paramref name="dir"/>.</summary>
     private void ExpandTreeTo(string dir)
     {
         if (_treeRoots == null || string.IsNullOrEmpty(dir))
@@ -875,8 +840,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             return;
         }
 
-        // the segment walk enumerates every directory on the path - run it
-        // on a background thread so deep/slow trees never stall Draw.
+        // The segment walk enumerates every directory on the path - run it on a background thread.
         _ = Task.Run(() =>
         {
             var node = root;
@@ -920,7 +884,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         return next == Path.DirectorySeparatorChar || next == Path.AltDirectorySeparatorChar;
     }
 
-    /// <summary>Draws every tree node · recursion handles expansion.</summary>
     private void DrawFolderTree(float scale)
     {
         _treeRoots ??= BuildTreeRoots();
@@ -939,7 +902,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>One tree row: chevron, folder icon, name · children below when open.</summary>
+    /// <summary>One tree row: chevron, folder icon, name; children below when open.</summary>
     private bool DrawFolderNode(FolderNode node, int depth, float scale)
     {
         EnsureChildren(node);
@@ -1036,15 +999,13 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         return false;
     }
 
-    /// <summary>The scrollable tile grid · folders first, then newest images.</summary>
+    /// <summary>The scrollable tile grid - folders first, then newest images.</summary>
     private void DrawBrowseGrid(float scale)
     {
         if (_entries == null || _entries.Count == 0)
         {
             return;
         }
-        // Tiles stretch between a min and max width so every row fills the
-        // grid exactly · no dead strip between the last tile and the pane.
         var gap = SpheneUI.Spacing.X8.Scaled;
         var avail = ImGui.GetContentRegionAvail().X;
         var minTileW = TileWidth * scale;
@@ -1225,7 +1186,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             : "...";
     }
 
-    /// <summary>Drops the picked file and frees its preview texture.</summary>
     private void ClearSelection()
     {
         if (_selectedPath != null)
@@ -1236,7 +1196,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         _selectionBytes = null;
     }
 
-    /// <summary>Opens the preview view for a tile · bytes prefetch off-thread.</summary>
+    /// <summary>Opens the preview view for a tile - bytes prefetch off-thread.</summary>
     private void SelectFile(string path)
     {
         ClearSelection();
@@ -1249,7 +1209,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
         catch (Exception)
         {
-            // metadata is nice-to-have · the preview shows what it has
+            // Metadata is nice-to-have - the preview shows what it has.
         }
         _ = Task.Run(() =>
         {
@@ -1268,7 +1228,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         });
     }
 
-    // ─────────────────────────── Edit stage ─────────────────────────────
 
     private void BeginLoadFile(string filePath)
     {
@@ -1377,8 +1336,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         _pendingPreview = null;
         _previewSrc?.Dispose();
         _previewSrc = null;
-        // DrawEdit drains pending decodes via the stale list; the last shown
-        // texture can be evicted right away.
+        // DrawEdit drains pending decodes via the stale list. The last shown texture evicts right away.
         if (!string.IsNullOrEmpty(_previewKey)
             && !string.Equals(_previewKey, _previewShownKey, StringComparison.Ordinal))
         {
@@ -1427,16 +1385,14 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             Math.Max(1, (int)MathF.Round(first.Height * f))));
     }
 
-    /// <summary>Regenerates the adjusted preview PNG · runs only when sliders moved.</summary>
+    /// <summary>Regenerates the adjusted preview PNG - runs only when sliders moved.</summary>
     private void RegenPreview()
     {
         if (_previewSrc == null)
         {
             return;
         }
-        // The superseded pending decode is tracked instead of evicted on the
-        // spot · DrawEdit drains the list once each texture has materialized,
-        // so a mid-flight decode is never orphaned.
+        // Superseded pending decodes are tracked and drained once materialized - never orphaned mid-flight.
         if (!string.IsNullOrEmpty(_previewKey)
             && !string.Equals(_previewKey, _previewShownKey, StringComparison.Ordinal))
         {
@@ -1461,8 +1417,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
                 ctx.Saturate(satF);
             }
         });
-        // The vignette lives in crop space · identical to the export, where
-        // it runs after the frame is cropped.
         if (_vig > 0.5f)
         {
             ApplyVignette(work, _vig / 100f, _crop);
@@ -1485,7 +1439,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
 
     private void DrawEdit()
     {
-        // Async hand-offs first · callbacks run on the UI thread.
+        // Async hand-offs first - callbacks run on the UI thread.
         if (_pendingOpen is { } pendingOpen)
         {
             _pendingOpen = null;
@@ -1542,12 +1496,11 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             }
             else
             {
-                // a newer load superseded this decode · free it quietly
+                // A newer load superseded this decode - free it quietly.
                 arrived.Image?.Dispose();
             }
         }
-        // Regen is throttled · cloning + PNG-encodes are synchronous, so a
-        // dragged slider must not fire a full rebuild every frame.
+        // Regen is throttled - cloning + PNG-encodes are synchronous.
         if (_previewDirty && _previewSrc != null
             && ImGui.GetTime() - _lastPreviewRegen > PreviewRegenInterval)
         {
@@ -1565,9 +1518,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             return;
         }
 
-        // A fresh adjustment decodes asynchronously · keep drawing the last
-        // resolved preview until it lands, or the whole editor (including the
-        // held slider) would drop out mid-drag.
         IDalamudTextureWrap? wrap;
         if (_previewBytes != null)
         {
@@ -1591,8 +1541,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
                 ? SpheneUI.Media.Texture(TextureKey, _imageBytes)
                 : null;
         }
-        // Superseded decodes are evicted once they resolve · evicting an
-        // in-flight task would orphan its wrap.
+        // Superseded decodes evict once resolved - evicting in-flight would orphan the wrap.
         for (var i = _previewStaleKeys.Count - 1; i >= 0; i--)
         {
             var stale = _previewStaleKeys[i];
@@ -1608,8 +1557,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             return;
         }
 
-        // Body: canvas left, tool sidebar right · footer + bottom margin
-        // are reserved below.
         var footerH = frameH + ImGui.GetStyle().ItemSpacing.Y
             + SpheneUI.Spacing.X4.Scaled + SpheneUI.Spacing.X8.Scaled;
         var body = new Vector2(SpheneUI.Controls.BoundedAvailX(),
@@ -1707,9 +1654,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         var dispSize = new Vector2(dispW, dispH);
         var imgMin = canvasMin + (canvasSize - dispSize) * 0.5f;
 
-        // Zoom-to-crop is opt-in via the magnifier toggle. The transform
-        // eases toward its target every frame · no snapping · and freezes
-        // mid-drag so nothing swims under the cursor.
         var zooming = _zoomToCrop && (_crop.Z < 0.999f || _crop.W < 0.999f);
         var targetSize = dispSize;
         var targetMin = imgMin;
@@ -1754,11 +1698,8 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             dispSize = _zoomSize;
         }
 
-        // The zoom chip rides the crop's top-right corner so the control
-        // lives where the eye already is. It is submitted BEFORE the canvas
-        // button so it wins hover/activation over its rect, while its
-        // visuals go to the upper draw channel the image cannot paint over.
-        // Its rect also feeds the crop interaction as a drag swallow zone.
+        // The zoom chip rides the crop's top-right corner, submitted BEFORE the canvas button so it wins hover. Its visuals go to the upper draw channel.
+        // Its rect also feeds crop interaction as a drag swallow zone.
         var cropMin = imgMin + new Vector2(_crop.X * dispSize.X, _crop.Y * dispSize.Y);
         var cropMax = imgMin + new Vector2((_crop.X + _crop.Z) * dispSize.X,
             (_crop.Y + _crop.W) * dispSize.Y);
@@ -1787,7 +1728,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         dl.ChannelsSetCurrent(0);
 
         ImGui.SetCursorScreenPos(canvasMin);
-        // Claims the mouse so canvas drags crop instead of dragging the window.
         ImGui.InvisibleButton("##st-canvas", canvasSize);
 
         HandleCropInteraction(canvasMin, canvasSize, imgMin, dispSize, chipRect);
@@ -1867,7 +1807,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>Read-only card naming the format this upload requires.</summary>
     private void DrawFormatCard(float scale)
     {
         var locked = _aspect > 0f;
@@ -1915,8 +1854,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         var inline = SpheneUI.Spacing.Inline.Scaled;
         var confirmLabel = _applyBusy ? "Applying..." : "Use image";
 
-        // Exact widths for every control on the row · SegCore buttons carry an
-        // icon zone + chevron, so measuring via CalcTextSize would clip them.
+        // Exact widths for every control - SegCore buttons carry an icon zone + chevron, CalcTextSize would clip them.
         var cancelW = SpheneUI.Icons.TextButtonWidth(FontAwesomeIcon.Times, "Cancel");
         var confirmW = SpheneUI.Icons.TextButtonWidth(FontAwesomeIcon.Check, confirmLabel);
         var rightW = cancelW + spacing + confirmW;
@@ -1927,8 +1865,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         var rowH = ImGui.GetFrameHeight();
         var lineMin = ImGui.GetCursorScreenPos();
 
-        // Right cluster first · docked at the exact content bound so it can
-        // never slide past the card edge.
+        // Right cluster first - docked at the exact bound so it can never slide past the card edge.
         SpheneUI.Controls.DockToCardEdge(rightW);
         var dockMin = ImGui.GetCursorScreenPos();
         if (SpheneUI.Icons.TextButton(FontAwesomeIcon.Times, "Cancel"))
@@ -2040,11 +1977,8 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             });
     }
 
-    // ─────────────────────── Capture overlay ────────────────────────────
 
-    /// <summary>Hides the studio window (and every other open Sphene window)
-    /// and attaches the fullscreen snip overlay. The game HUD starts hidden  · 
-    /// the user can opt back in from the overlay bar.</summary>
+    /// <summary>Hides the studio (and every other Sphene window) and attaches the fullscreen snip overlay; the game HUD starts hidden.</summary>
     private void BeginCapture()
     {
         if (_captureOverlay)
@@ -2073,7 +2007,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         _pluginInterface.UiBuilder.Draw += DrawCaptureOverlay;
     }
 
-    /// <summary>Detaches the overlay and restores the game HUD if it was hidden.</summary>
+    /// <summary>Detaches the overlay and restores the game HUD if hidden.</summary>
     private void EndCapture()
     {
         if (!_captureOverlay)
@@ -2110,10 +2044,8 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Fullscreen snip overlay, drawn through UiBuilder.Draw on the main
-    /// viewport: a dim veil, an aspect-preset top bar, a draggable selection
-    /// with corner handles and capture/cancel pills. Runs outside the window
-    /// chrome · colors are theme-token based, not scope based.
+    /// Fullscreen snip overlay drawn through UiBuilder.Draw: dim veil, aspect-preset top bar,
+    /// draggable selection with handles and capture/cancel pills. Runs outside window chrome - theme-token colors.
     /// </summary>
     private unsafe void DrawCaptureOverlay()
     {
@@ -2135,7 +2067,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             var dl = ImGui.GetWindowDrawList();
             var scale = SpheneUI.Scale;
 
-            // Dim veil · split around the selection so the cut-out stays lit.
             var dim = SpheneUI.ColorUtils.ToU32(new Vector4(0f, 0f, 0f, 0.5f));
             var selMin = vpMin + new Vector2(_snip.X, _snip.Y);
             var selMax = selMin + new Vector2(_snip.Z, _snip.W);
@@ -2205,7 +2136,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         var barH = SnipBarHeight * scale;
         var accent = SpheneTheme.Current.AccentCyan;
 
-        // Measure first so the bar can be centered.
         var lockLabel = _spec.Aspect > 0f
             ? $"Lock {CropPresets[_preset].Name} {_spec.Aspect:0.#}:1"
             : null;
@@ -2276,7 +2206,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>One pill button in the overlay bar · returns true when clicked.</summary>
+    /// <summary>One pill button in the overlay bar.</summary>
     private static bool SnipPill(ImDrawListPtr dl, ref Vector2 pen, string id, string text,
         bool active, bool danger, float padX, float h)
     {
@@ -2333,8 +2263,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             ImGui.SetMouseCursor(ImGuiMouseCursor.Arrow);
         }
 
-        // Swallow clicks that land on the overlay's own controls · the bounds
-        // are computed from this frame's state so they can never go stale.
+        // Swallow clicks landing on the overlay's own controls - bounds computed from this frame's state.
         var inBar = mouse.X >= _snipBarRect.X && mouse.X <= _snipBarRect.X + _snipBarRect.Z
             && mouse.Y >= _snipBarRect.Y && mouse.Y <= _snipBarRect.Y + _snipBarRect.W;
         var inActions = hasSel && RectContains(SnipActionsBounds(vpMin, vpMax, scale), mouse);
@@ -2348,7 +2277,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             }
             else if (_snipDrag == DragMode.None)
             {
-                // fresh drag: anchor on the press point, grow via the bottom-right handle
                 _snip = new Vector4(m.X, m.Y, 0f, 0f);
                 _snipDrag = DragMode.BottomRight;
             }
@@ -2485,7 +2413,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         dl.AddText(tagMin + new Vector2(7f * scale, 4f * scale),
             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextPrimary), sizeText);
 
-        // Action pills under the selection (inside it when near the bottom edge).
         DrawSnipActions(dl, selMin, selMax, vpMin, vpMax, scale);
     }
 
@@ -2500,8 +2427,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         var bounds = SnipActionsBounds(vpMin, vpMax, scale);
         var pen = new Vector2(bounds.X + 4f * scale, bounds.Y + 4f * scale);
 
-        // HUD-hide changes take a frame to reach the back buffer · hold the
-        // capture briefly so the first shot never keeps the old HUD.
+        // HUD-hide takes a frame to reach the back buffer - hold the capture briefly.
         var settling = _snipHideUi
             && ImGui.GetTime() - _snipUiToggledAt < SnipUiSettleSeconds;
         using (var dis = ImRaii.Disabled(settling))
@@ -2521,10 +2447,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Where the capture/clear pills sit for the current selection · used for
-    /// both drawing and the drag swallow test so they can never disagree.
-    /// </summary>
+    /// <summary>Where the capture/clear pills sit for the current selection - shared by drawing and the swallow test so they never disagree.</summary>
     private Vector4 SnipActionsBounds(Vector2 vpMin, Vector2 vpMax, float scale)
     {
         var padX = SnipPillPadX * scale;
@@ -2550,7 +2473,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             totalW + 8f * scale, pillH + 8f * scale);
     }
 
-    /// <summary>Axis-aligned point-in-rect test for an x/y/w/h vector.</summary>
     private static bool RectContains(Vector4 rect, Vector2 p)
         => p.X >= rect.X && p.X <= rect.X + rect.Z
             && p.Y >= rect.Y && p.Y <= rect.Y + rect.W;
@@ -2587,7 +2509,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
     }
 
-    // ─────────────────────── Crop interaction ───────────────────────────
 
     private void HandleCropInteraction(Vector2 canvasMin, Vector2 canvasSize,
         Vector2 imgMin, Vector2 dispSize, Vector4 chipRect)
@@ -2620,7 +2541,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
                 }
                 else if (_drag == DragMode.None)
                 {
-                    // click outside: recenter the selection on the click point
                     _crop.X = Math.Clamp(m.X - _crop.Z * 0.5f, 0f, 1f - _crop.Z);
                     _crop.Y = Math.Clamp(m.Y - _crop.W * 0.5f, 0f, 1f - _crop.W);
                 }
@@ -2653,7 +2573,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
 
         if (_aspect <= 0f)
         {
-            // free-form: each corner drags its own edges, opposite corner fixed
             var anchorX = left ? _crop.X + _crop.Z : _crop.X;
             var anchorY = top ? _crop.Y + _crop.W : _crop.Y;
             var nx = Math.Clamp(m.X, left ? 0f : anchorX + minW, left ? anchorX - minW : 1f);
@@ -2665,11 +2584,10 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             return;
         }
 
-        // aspect-locked corner resize anchored on the opposite corner
+        // Aspect-locked corner resize anchored on the opposite corner.
         var anchor2X = left ? _crop.X + _crop.Z : _crop.X;
         var anchor2Y = top ? _crop.Y + _crop.W : _crop.Y;
 
-        // normalized units: w maps to image width, h to image height
         var widthForHeight = _aspect * _imageHeight / _imageWidth;
         var wByX = MathF.Abs(m.X - anchor2X);
         var wByY = MathF.Abs(m.Y - anchor2Y) * widthForHeight;
@@ -2716,13 +2634,11 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         var dim = SpheneUI.ColorUtils.ToU32(new Vector4(0f, 0f, 0f, 0.55f));
         var scale = SpheneUI.Scale;
 
-        // dim everything outside the selection
         drawList.AddRectFilled(imgMin, new Vector2(imgMax.X, cropMin.Y), dim);
         drawList.AddRectFilled(new Vector2(imgMin.X, cropMax.Y), imgMax, dim);
         drawList.AddRectFilled(new Vector2(imgMin.X, cropMin.Y), new Vector2(cropMin.X, cropMax.Y), dim);
         drawList.AddRectFilled(new Vector2(cropMax.X, cropMin.Y), new Vector2(imgMax.X, cropMax.Y), dim);
 
-        // rule-of-thirds guides
         var guide = SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(Vector4.One, 0.18f));
         for (var i = 1; i <= 2; i++)
         {
@@ -2736,8 +2652,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(SpheneTheme.Current.AccentCyan), 0f,
             ImDrawFlags.None, MathF.Max(1.5f, 1.5f * scale));
 
-        // row strips fade into the row background · mark the fading tail
-        // inside the selection so the picked area reads as displayed
         if (_kind == CropKind.RowImage)
         {
             var fadeFrom = cropMin.X
@@ -2758,7 +2672,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             drawList.PopClipRect();
         }
 
-        // corner handles
         var handleSize = 5f * scale;
         var handleColor = SpheneUI.ColorUtils.ToU32(Vector4.One);
         foreach (var corner in new[]
@@ -2771,7 +2684,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
                 handleColor, 2f * scale);
         }
 
-        // live pixel size of the crop · the exact output footprint
         if (_drag != DragMode.None || _applyBusy)
         {
             var pxW = (int)MathF.Round(_crop.Z * _imageWidth);
@@ -2791,10 +2703,8 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Adjusts the full frame (so the live preview matches the export), crops
-    /// in source pixels, downscales to the target and retries smaller when over
-    /// the byte limit. Multi-frame sources keep their animation · every frame
-    /// is adjusted and cropped and the result encodes as GIF.
+    /// Adjusts the full frame (preview matches export), crops in source pixels,
+    /// downscales to target and retries smaller when over the byte limit; multi-frame sources keep animation via GIF.
     /// </summary>
     private static byte[]? RenderCrop(byte[] imageBytes, Vector4 crop, KindSpec spec,
         float brightF, float satF, float vigF)
@@ -2814,8 +2724,6 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             var ph = Math.Clamp((int)MathF.Round(crop.W * image.Height), 1, image.Height - py);
             image.Mutate(x => x.Crop(new SixLabors.ImageSharp.Rectangle(px, py, pw, ph)));
 
-            // Vignette last · its falloff belongs to the output frame's edges,
-            // not the source's.
             if (vigF > 0.005f)
             {
                 ApplyVignette(image, vigF);
@@ -2856,14 +2764,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
     }
 
-    /// <summary>
-    /// Radial darken toward black · implemented per-pixel so the strength is
-    /// fully controllable and identical between preview and export. Applied to
-    /// every frame of animated sources. <paramref name="region"/> is an
-    /// optional normalized rect the falloff is centered on; pixels outside
-    /// stay untouched, so the preview can vignette the crop window while the
-    /// export vignettes the already-cropped frame.
-    /// </summary>
+    /// <summary>Radial darken toward black, per-pixel so preview and export match; region centers the falloff with pixels outside untouched.</summary>
     private static void ApplyVignette(Image<Rgba32> image, float strength,
         Vector4? region = null)
     {

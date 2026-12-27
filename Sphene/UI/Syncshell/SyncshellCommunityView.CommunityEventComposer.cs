@@ -7,8 +7,7 @@ namespace Sphene.UI.Syncshell;
 
 internal static partial class SyncshellCommunityView
 {
-    /// <summary>Residential districts offered by the address editor - matches
-    /// <see cref="EventDestinationValidator"/>'s territory map exactly.</summary>
+    /// <summary>Residential districts offered by the address editor - matches EventDestinationValidator's territory map.</summary>
     private static readonly (string Name, uint TerritoryId)[] DestinationDistricts =
     [
         ("Mist", 339u),
@@ -24,8 +23,7 @@ internal static partial class SyncshellCommunityView
         public bool Open;
         public long EditId;
         public string Title = string.Empty;
-        /// <summary>Structured schedule - the pickers write these; the save
-        /// path converts through <see cref="BuildStartUtc"/>/<see cref="BuildEndUtc"/>.</summary>
+        /// <summary>Structured schedule - the pickers write these; the save path converts via BuildStartUtc/BuildEndUtc.</summary>
         public int StartYear, StartMonth, StartDay, StartHour, StartMinute;
         /// <summary>False = open-ended event (no end time).</summary>
         public bool HasEnd;
@@ -35,60 +33,52 @@ internal static partial class SyncshellCommunityView
         public string Description = string.Empty;
         /// <summary>Empty = unlimited capacity; parses to MaxAttendees.</summary>
         public string MaxAttendees = string.Empty;
-        /// <summary><see cref="EventVisibility"/> int · Members by default.</summary>
+        /// <summary>EventVisibility int - Members by default.</summary>
         public int Visibility;
-        /// <summary><see cref="EventLifecycleStatus"/> int · Scheduled; staff can cancel.</summary>
+        /// <summary>EventLifecycleStatus int - Scheduled; staff can cancel.</summary>
         public int EventStatus;
-        /// <summary>Which instant a DST-ambiguous local time maps to -
-        /// 0 = earlier occurrence, 1 = later. Only meaningful while
-        /// <see cref="AmbiguousOffsets"/> reports a value.</summary>
+        /// <summary>Which instant a DST-ambiguous local time maps to - 0 earlier, 1 later; only meaningful while AmbiguousOffsets reports a value.</summary>
         public int AmbiguousChoice;
 
-        /// <summary><see cref="ContentPublishStatus"/> intent - staff pick, resolved server-side.</summary>
+        /// <summary>ContentPublishStatus intent - staff pick, resolved server-side.</summary>
         public int StatusIntent = (int)ContentPublishStatus.Published;
-        /// <summary>TimeZoneInfo.Id - always populated; OpenNew seeds the
-        /// system zone, OpenEdit keeps the event's stored zone.</summary>
+        /// <summary>TimeZoneInfo.Id - always populated; OpenNew seeds the system zone, OpenEdit keeps the stored zone.</summary>
         public string TimezoneId = string.Empty;
         /// <summary>Comma-separated minutes-before-start reminder offsets.</summary>
         public string Reminders = string.Empty;
         /// <summary>Recurrence preset index - 0 none, 1 daily, 2 weekly, 3 biweekly, 4 monthly.</summary>
         public int Recurrence;
-        /// <summary>Ordered organizer UIDs (first = creator) - filled by the
-        /// member picker, never typed by hand.</summary>
+        /// <summary>Ordered organizer UIDs (first = creator) - filled by the member picker.</summary>
         public List<string> OrganizerUids = [];
         /// <summary>When set the save targets one occurrence of a recurring series.</summary>
         public DateTime? OccurrenceStartUtc;
         /// <summary>Picked cover image - shipped through the media pipeline on save.</summary>
         public byte[]? CoverBytes;
         public string? CoverContentType;
-        /// <summary>Picked 16:9 preview image (800×450) for list/card contexts -
-        /// shipped through the media pipeline on save; distinct from the 3:1
-        /// detail banner in <see cref="CoverBytes"/>.</summary>
+        /// <summary>
+        /// Picked 16:9 preview image (800x450) for list/card contexts - shipped through the media pipeline;
+        /// distinct from the 3:1 banner in CoverBytes.
+        /// </summary>
         public byte[]? PreviewBytes;
         public string? PreviewContentType;
-        /// <summary>Persisted media references seeded on <see cref="OpenEdit"/> -
-        /// hash (or legacy base64) of the stored banner/preview so the editor
-        /// shows the real state after reopening. Null = no stored image.</summary>
+        /// <summary>
+        /// Persisted media references seeded on OpenEdit -
+        /// hash (or legacy base64) of the stored banner/preview so the editor shows real state; null = no stored image.
+        /// </summary>
         public string? ExistingCoverKey;
         public string? ExistingPreviewKey;
-        /// <summary>Explicit user removal - a save writes empty media refs so
-        /// the server clears the stored images (a null pick means "keep").</summary>
+        /// <summary>Explicit user removal - a save writes empty media refs so the server clears stored images (null pick = keep).</summary>
         public bool CoverCleared;
         public bool PreviewCleared;
         /// <summary>Save-as-draft affordance on member submissions.</summary>
         public bool SaveAsDraft;
 
-        // Structured travel destination · the machine-readable target next to
-        // the free-text Location label. 0 none · 1 syncshell property ·
-        // 2 custom housing address · 3 public location.
         public int DestKind;
-        /// <summary>Occurrence edits only: 0 inherit the series · 1 override ·
-        /// 2 explicitly no destination on this date.</summary>
+        /// <summary>Occurrence edits only: 0 inherit, 1 override, 2 explicitly no destination on this date.</summary>
         public int DestScope;
         /// <summary>Selected bound-property candidate index · -1 = pick required.</summary>
         public int DestPropertyIndex = -1;
-        /// <summary>Deduped properties resolved from the shell's bound areas -
-        /// loaded on demand via <see cref="SyncshellCommunityEdit.Travel"/>.</summary>
+        /// <summary>Deduped properties resolved from the shell's bound areas - loaded on demand via SyncshellCommunityEdit.Travel.</summary>
         public List<EventDestinationDto>? PropertyCandidates;
         public bool PropertyCandidatesLoading;
         public bool PropertyCandidatesLoaded;
@@ -104,11 +94,10 @@ internal static partial class SyncshellCommunityView
         public int DestTerritoryId;
         public string DestLabel = string.Empty;
 
-        /// <summary>Builds the destination to persist - null on DestKind 0 and
-        /// on occurrence "inherit"; the <see cref="EventDestinationKind.None"/>
-        /// sentinel on occurrence "clear". Result is pre-validated via
-        /// <see cref="EventDestinationValidator.Sanitize"/> - null on a
-        /// configured kind means "incomplete/invalid".</summary>
+        /// <summary>
+        /// Builds the destination to persist - null on DestKind 0 and occurrence "inherit"; the None sentinel on "clear".
+        /// Pre-validated via Sanitize - null on a configured kind means incomplete/invalid.
+        /// </summary>
         public EventDestinationDto? BuildDestination()
         {
             if (OccurrenceStartUtc.HasValue)
@@ -151,14 +140,13 @@ internal static partial class SyncshellCommunityView
             return EventDestinationValidator.Sanitize(dto);
         }
 
-        /// <summary>Seeds only the destination fields - the community
-        /// location settings editor borrows this class as a field bag.</summary>
+        /// <summary>Seeds only the destination fields - the community location settings editor borrows this class as a field bag.</summary>
         public void SeedDestinationFields(EventDestinationDto? d) => SeedDestination(d);
 
-        /// <summary>Seeds the destination fields from a stored DTO - a
-        /// housing snapshot always opens as "Custom housing address" so the
-        /// saved snapshot keeps meaning exactly what it was, independent of
-        /// today's bound areas.</summary>
+        /// <summary>
+        /// Seeds the destination fields from a stored DTO -
+        /// a housing snapshot always opens as "Custom housing address" so it keeps meaning exactly what it was.
+        /// </summary>
         private void SeedDestination(EventDestinationDto? d)
         {
             DestScope = 0;
@@ -191,9 +179,10 @@ internal static partial class SyncshellCommunityView
                 : 0;
         }
 
-        /// <summary>True while the configured destination can't be persisted -
-        /// a configured kind that fails validation, or a property pick with no
-        /// candidate selected.</summary>
+        /// <summary>
+        /// True while the configured destination cannot be persisted - a kind failing validation,
+        /// or a property pick with no candidate selected.
+        /// </summary>
         public bool DestinationInvalid()
         {
             if (OccurrenceStartUtc.HasValue && DestScope != 1) return false;
@@ -207,8 +196,7 @@ internal static partial class SyncshellCommunityView
             return BuildDestination() == null;
         }
 
-        /// <summary>The zone the pickers' wall-clock values are interpreted
-        /// in - falls back to the system zone on an unknown/empty id.</summary>
+        /// <summary>The zone the pickers' wall-clock values are interpreted in - falls back to the system zone on an unknown id.</summary>
         public TimeZoneInfo ResolvedTimeZone()
         {
             try
@@ -229,10 +217,10 @@ internal static partial class SyncshellCommunityView
             return TimeZoneInfo.Local;
         }
 
-        /// <summary>Picker wall-clock → UTC. DST-ambiguous local times map to
-        /// the occurrence the user picked via <see cref="AmbiguousChoice"/>
-        /// (earlier/later); nonexistent times must be caught by
-        /// <see cref="ScheduleProblem"/> before saving.</summary>
+        /// <summary>
+        /// Picker wall-clock to UTC - DST-ambiguous times map to the AmbiguousChoice occurrence;
+        /// nonexistent times must be caught by ScheduleProblem.
+        /// </summary>
         public DateTime BuildStartUtc()
             => ToUtc(StartYear, StartMonth, StartDay, StartHour, StartMinute);
 
@@ -240,9 +228,7 @@ internal static partial class SyncshellCommunityView
         public DateTime? BuildEndUtc()
             => !HasEnd ? null : ToUtc(EndYear, EndMonth, EndDay, EndHour, EndMinute);
 
-        /// <summary>UTC instants an ambiguous local start can mean -
-        /// earlier occurrence (larger offset) and later occurrence.
-        /// Null when the picked start is not ambiguous.</summary>
+        /// <summary>UTC instants an ambiguous local start can mean - earlier and later occurrence; null when not ambiguous.</summary>
         public (DateTime EarlierUtc, DateTime LaterUtc)? AmbiguousOffsets()
         {
             if (!ValidDate(StartYear, StartMonth, StartDay)) return null;
@@ -269,9 +255,7 @@ internal static partial class SyncshellCommunityView
             return TimeZoneInfo.ConvertTimeToUtc(local, tz);
         }
 
-        /// <summary>True when a zone id was entered/stored but doesn't
-        /// resolve on this machine - saving must not silently re-anchor the
-        /// event to the editor's system zone.</summary>
+        /// <summary>True when a stored zone id does not resolve on this machine - saving must not silently re-anchor the event.</summary>
         public bool TimezoneInvalid()
         {
             if (string.IsNullOrWhiteSpace(TimezoneId)) return false;
@@ -284,8 +268,7 @@ internal static partial class SyncshellCommunityView
             catch (InvalidTimeZoneException) { return true; }
         }
 
-        /// <summary>Blocking schedule problem, or null when the date/time
-        /// selection is saveable - surfaced both inline and in the inspector.</summary>
+        /// <summary>Blocking schedule problem, or null when the date/time selection is saveable - surfaced inline and in the inspector.</summary>
         public string? ScheduleProblem()
         {
             if (StartYear < 2000 || !ValidDate(StartYear, StartMonth, StartDay))
@@ -305,8 +288,6 @@ internal static partial class SyncshellCommunityView
             }
             if (tz.IsAmbiguousTime(start))
             {
-                // Not blocking - ConvertTimeToUtc picks the standard mapping -
-                // but the user should know which occurrence it lands on.
                 return null;
             }
             if (HasEnd)
@@ -329,8 +310,7 @@ internal static partial class SyncshellCommunityView
             return null;
         }
 
-        /// <summary>True while the entered start lands on a DST-ambiguous
-        /// local time - informational, not blocking.</summary>
+        /// <summary>True while the entered start lands on a DST-ambiguous local time - informational, not blocking.</summary>
         public bool ScheduleAmbiguous()
         {
             if (!ValidDate(StartYear, StartMonth, StartDay)) return false;
@@ -343,11 +323,10 @@ internal static partial class SyncshellCommunityView
             => y is >= 2000 and <= 9999 && m is >= 1 and <= 12
                 && d >= 1 && d <= DateTime.DaysInMonth(y, m);
 
-        /// <summary>Projects the draft into the attendee-facing DTO the
-        /// preview renders - same normalization as the save path (UTC
-        /// conversion through the selected zone, sanitized destination).
-        /// <paramref name="resolveUser"/> maps organizer UIDs to identity
-        /// projections so the preview shows names like the real card.</summary>
+        /// <summary>
+        /// Projects the draft into the attendee-facing DTO the preview renders - same normalization as the save path;
+        /// resolveUser maps organizer UIDs to identity projections.
+        /// </summary>
         public SyncshellEventDto BuildPreviewDto(Func<string, UserData?>? resolveUser = null)
         {
             var tz = ResolvedTimeZone();
@@ -412,7 +391,6 @@ internal static partial class SyncshellCommunityView
             Open = true;
             EditId = 0;
             Title = Location = Url = Description = string.Empty;
-            // Sensible default: next full hour, no end time, the viewer's zone.
             SeedSchedule(DateTime.UtcNow.AddHours(1).AddMinutes(-DateTime.UtcNow.Minute), null, null);
             MaxAttendees = string.Empty;
             Visibility = (int)EventVisibility.Members;
@@ -440,8 +418,7 @@ internal static partial class SyncshellCommunityView
             Open = true;
             EditId = ev.Id;
             Title = ev.Title;
-            // Keep the event's stored zone - never silently re-anchor it to
-            // the editor user's system zone.
+            // Keep the event's stored zone - never silently re-anchor it to the editor's system zone.
             SeedSchedule(ev.StartUtc, ev.EndUtc, ev.TimezoneId);
             Location = ev.Location ?? string.Empty;
             Url = ev.Url ?? string.Empty;
@@ -467,10 +444,10 @@ internal static partial class SyncshellCommunityView
             SeedDestination(ev.Destination);
         }
 
-        /// <summary>Opens the composer targeted at one series occurrence -
-        /// the save writes a per-date exception instead of the series. The
-        /// destination scope seeds from the occurrence's raw override:
-        /// absent = inherit, Kind.None = cleared, value = override.</summary>
+        /// <summary>
+        /// Opens the composer targeted at one series occurrence - the save writes a per-date exception;
+        /// the destination scope seeds from the occurrence's raw override (absent = inherit, None = cleared, value = override).
+        /// </summary>
         public void OpenOccurrence(SyncshellEventDto ev, SyncshellEventOccurrenceDto occ)
         {
             OpenEdit(ev);
@@ -492,7 +469,6 @@ internal static partial class SyncshellCommunityView
             }
         }
 
-        /// <summary>Maps a stored RRULE onto the preset combo index.</summary>
         private static int RecurrencePreset(string? rule)
         {
             if (string.IsNullOrWhiteSpace(rule)) return 0;

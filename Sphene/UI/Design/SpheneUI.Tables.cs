@@ -8,13 +8,8 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Themed data tables in the settings-card visual language: a rounded card
-    /// frame (same radius/border as AccentCard), a nested tonal header cap,
-    /// subtle striping and accent-aware row states. Scrollable tables hide the
-    /// native scrollbar and use <see cref="Chrome.ScrollFades"/> like every
-    /// other scroll region. Replaces raw BeginTable/TableHeadersRow plus
-    /// hand-rolled row highlights. Tables without <see cref="HeaderRow"/> are
-    /// treated as invisible layout plumbing and get no frame.
+    /// Themed data tables in the settings-card language - rounded frame, tonal header, striping;
+    /// scrollable tables hide the native scrollbar.
     /// </summary>
     public static class Tables
     {
@@ -23,11 +18,8 @@ public static partial class SpheneUI
         internal static void CloseScope(TableScope scope) => ActiveScope = scope.Previous;
 
         /// <summary>
-        /// Begins a themed table. Pushes a slim <see cref="ImGuiStyleVar.CellPadding"/>,
-        /// a tonal header background and a subtle alternating row tint before
-        /// opening the table; the inner scroll child gets a zero-width scrollbar
-        /// so scrolling is signalled by edge fades instead. Check
-        /// <see cref="TableScope.Success"/> before emitting cells.
+        /// Begins a themed table - pushes slim CellPadding, tonal header bg and alternating row tint;
+        /// the inner scroll child gets a zero-width scrollbar. Check TableScope.Success before emitting cells.
         /// </summary>
         public static TableScope Begin(string id, int columns, ImGuiTableFlags flags,
             Vector2 size = default, Vector4? accent = null)
@@ -35,36 +27,23 @@ public static partial class SpheneUI
             var scale = Scale;
             var acc = accent ?? Colors.Accent;
             var wantsScrollY = (flags & ImGuiTableFlags.ScrollY) != ImGuiTableFlags.None;
-            // The card frame replaces ImGui's square outer borders · keep the
-            // inner dividers callers asked for.
             flags &= ~(ImGuiTableFlags.BordersOuterH | ImGuiTableFlags.BordersOuterV);
-            // CellPaddingX is snapshotted at BeginTable · this is the ONLY
-            // place that controls the horizontal inset of header labels and
-            // body cells alike. Keep it generous: content never hugs the
-            // card frame's edge.
             ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(8f, 2.5f) * scale);
-            // Only windows created while this is pushed inherit it, so it hides
-            // exactly the table's inner scroll bar · mouse-wheel scrolling and
-            // programmatic scroll keep working like the design's scroll areas.
+            // Only windows created while pushed inherit it -
+            // hides exactly the table's inner scrollbar.Wheel/programmatic scroll keep working.
             if (wantsScrollY)
             {
                 ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarSize, 0f);
             }
-            // The header band is drawn by HeaderRow as a rounded cap · keep the
-            // native fill transparent so it does not shine through.
+            // The header band is drawn by HeaderRow - keep the native fill transparent.
             ImGui.PushStyleColor(ImGuiCol.TableHeaderBg, 0u);
             ImGui.PushStyleColor(ImGuiCol.TableRowBgAlt, ColorUtils.ToU32(
                 ColorUtils.WithAlpha(Vector4.One, 0.035f)));
-            // ScrollY tables switch the current window to the inner scroll
-            // child · header chrome painted later must go to THIS (outer)
-            // draw list or it scrolls away with the body.
             var outerDrawList = ImGui.GetWindowDrawList();
             var scope = new TableScope(ImGui.BeginTable(id, columns, flags, size));
             scope.OuterDrawList = outerDrawList;
             if (scope.Success)
             {
-                // Right after BeginTable the item rect is the table's outer
-                // rect · exact geometry for the header band and edge fades.
                 scope.TableMin = ImGui.GetItemRectMin();
                 scope.TableMax = ImGui.GetItemRectMax();
             }
@@ -75,20 +54,12 @@ public static partial class SpheneUI
             return scope;
         }
 
-        /// <summary>
-        /// Registers a column. Header labels render uppercase · the same quiet
-        /// caps treatment as the rail category labels · so pass plain title
-        /// case here and let the design own the casing.
-        /// </summary>
+        /// <summary>Registers a column - header labels render uppercase like the rail category labels; pass plain title case.</summary>
         public static void Column(string label,
             ImGuiTableColumnFlags flags = ImGuiTableColumnFlags.None, float width = 0f)
             => ImGui.TableSetupColumn(label.ToUpperInvariant(), flags, width);
 
-        /// <summary>
-        /// Column width that fits the (uppercased) header label plus room for
-        /// the sort arrow · use for compact fixed-width columns next to a
-        /// stretch column.
-        /// </summary>
+        /// <summary>Column width fitting the uppercased header label plus sort-arrow room - for compact fixed columns next to a stretch column.</summary>
         public static float HeaderFitWidth(string label, float extra = 0f)
             => ImGui.CalcTextSize(label.ToUpperInvariant()).X
                + ImGui.GetFontSize() + 16f * Scale + extra;
@@ -96,49 +67,30 @@ public static partial class SpheneUI
         /// <summary>Read-only access to the current sort specs for sortable tables.</summary>
         public static ImGuiTableSortSpecsPtr SortSpecs() => ImGui.TableGetSortSpecs();
 
-        /// <summary>
-        /// Freezes the header row and draws the designed header chrome: a
-        /// rounded tonal cap over the table width, quiet column ticks, an
-        /// accent seam at the header/body boundary and muted caps labels.
-        /// </summary>
+        /// <summary>Freezes the header row and draws the designed chrome: rounded tonal cap, quiet column ticks, accent seam, muted caps labels.</summary>
         public static void HeaderRow()
         {
             ImGui.TableSetupScrollFreeze(0, 1);
             var scale = Scale;
-            // Header chrome belongs to the outer window · for ScrollY tables
-            // the current draw list is the inner scroll child's and would
-            // scroll the band away with the body.
             var dl = ActiveScope?.OuterDrawList ?? ImGui.GetWindowDrawList();
             var acc = ActiveScope?.Accent ?? Colors.Accent;
-            // Extra vertical room for the header band · CellPaddingX was
-            // snapshotted at BeginTable (labels already sit off the frame),
-            // but the row height reads the style at call time, so this push
-            // only buys the band its taller silhouette.
             using var headerPad = ImRaii.PushStyle(ImGuiStyleVar.CellPadding,
                 new Vector2(8f, 4f) * scale);
-            // GetCursorScreenPos inside the scroll child is scroll-shifted
-            // (Pos + Cursor - Scroll), but the frozen header renders at the
-            // UNSCROLLED position and the child's Scroll persists across
-            // frames · without this the band floats above the table once the
-            // user has scrolled, and HeaderBottomY drags the fade up into
-            // the label row.
+            // Cursor pos inside the scroll child is scroll-shifted but the frozen header renders UNSCROLLED -
+            // without this the band floats above the table once scrolled.
             var y0 = ImGui.GetCursorScreenPos().Y
                 + (ActiveScope is { WantsScrollY: true } ? ImGui.GetScrollY() : 0f);
             var headerH = ImGui.GetTextLineHeight() + ImGui.GetStyle().CellPadding.Y * 2f;
             var minX = ActiveScope?.TableMin.X ?? ImGui.GetCursorScreenPos().X;
             var maxX = ActiveScope?.TableMax.X ?? minX + ImGui.GetContentRegionAvail().X;
-            // Inset by the frame border so the cap nests inside the card frame
-            // the scope draws on dispose · concentric rounding like card chrome.
             var frameInset = Chrome.CardBorderThickness;
             var bandMin = new Vector2(minX + frameInset, y0);
             var bandMax = new Vector2(maxX - frameInset, y0 + headerH);
 
-            // Rounded cap · top corners only, like a card header.
             dl.AddRectFilled(bandMin, bandMax,
                 ColorUtils.ToU32(ColorUtils.LerpColor(Layout.NavRailBandColor(), acc, 0.12f)),
                 MathF.Max(2f * scale, Layout.AccentCardRounding * scale - frameInset),
                 ImDrawFlags.RoundCornersTop);
-            // Accent seam closing the header · same language as card seams.
             var seamH = MathF.Max(1f, scale);
             dl.AddRectFilled(new Vector2(bandMin.X, bandMax.Y - seamH), bandMax,
                 ColorUtils.ToU32(ColorUtils.WithAlpha(acc, 0.35f)));
@@ -151,19 +103,13 @@ public static partial class SpheneUI
             if (ActiveScope is { } scope)
             {
                 scope.HeaderSeen = true;
-                // The band's bottom edge is the authoritative boundary for the
-                // top scroll fade · the scroll child's window pos (InnerTopY)
-                // can sit above it, letting the fade paint through the header.
+                // The band's bottom edge is the authoritative boundary for the top fade - the child's pos can sit above it.
                 scope.HeaderBottomY = bandMax.Y;
             }
             CaptureScroll();
         }
 
-        /// <summary>
-        /// Header labels lay out from the per-column WorkRect · refresh the
-        /// cell padding ImGui snapshotted at BeginTable so labels sit at the
-        /// design inset no matter which CellPadding was active then.
-        /// </summary>
+        /// <summary>Header labels lay out from the per-column WorkRect - refresh the snapshotted cell padding so labels sit at the design inset.</summary>
         private static unsafe void ApplyHeaderLabelInset(float padX)
         {
             var table = ImGui.GetCurrentContext().CurrentTable;
@@ -171,10 +117,7 @@ public static partial class SpheneUI
             table.Handle->CellPaddingX = padX;
         }
 
-        /// <summary>
-        /// Quiet vertical ticks between header columns · inset to the band's
-        /// middle so they read as separators, not borders.
-        /// </summary>
+        /// <summary>Quiet vertical ticks between header columns - inset to the band's middle.</summary>
         private static unsafe void DrawHeaderColumnSeparators(Vector2 bandMin, Vector2 bandMax)
         {
             var table = ImGui.GetCurrentContext().CurrentTable;
@@ -208,10 +151,7 @@ public static partial class SpheneUI
             CaptureScroll();
         }
 
-        /// <summary>
-        /// Advances to the next row, applies themed state tints and enters the
-        /// first column. Use for non-interactive rows.
-        /// </summary>
+        /// <summary>Advances to the next row, applies themed state tints and enters the first column - for non-interactive rows.</summary>
         public static void BeginRow(bool selected = false, bool flagged = false,
             Vector4? accent = null)
         {
@@ -222,12 +162,8 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Same as <see cref="BeginRow"/> but renders the row as a clickable
-        /// span-all-columns selectable with an invisible label, then paints
-        /// <paramref name="label"/> in the first column. Hover/selection render
-        /// as an inset rounded chip in the accent color · the same language as
-        /// <c>Lists.Item</c> · never a flat edge-to-edge fill. Returns true
-        /// when clicked.
+        /// BeginRow variant rendering the row as a clickable span-all-columns selectable, then paints label in the first column;
+        /// hover/selection render as an inset accent chip. Returns true when clicked.
         /// </summary>
         public static bool SelectableRow(string id, string label,
             bool selected = false, bool flagged = false, Vector4? accent = null)
@@ -238,28 +174,21 @@ public static partial class SpheneUI
         }
 
         /// <summary>
-        /// Same as <see cref="SelectableRow"/> but leaves the row unlabelled:
-        /// the whole row is the click target while the caller paints the cells
-        /// via <see cref="PathText"/>/<see cref="CellText"/>/<see cref="NextColumn"/>.
-        /// Use for click-to-select rows (single/Ctrl/Shift selection).
+        /// SelectableRow variant leaving the row unlabelled - the whole row is the click target while the caller paints cells;
+        /// for click-to-select rows.
         /// </summary>
         public static bool SelectableRowSpan(string id,
             bool selected = false, bool flagged = false, Vector4? accent = null)
             => SelectableRowCore(id, selected, flagged, accent);
 
-        /// <summary>
-        /// Row chrome shared by the selectable row helpers: an invisible
-        /// span-all-columns hit area followed by the rounded selection chip  · 
-        /// drawn BEFORE cell content so text sits on top of the fill.
-        /// </summary>
+        /// <summary>Row chrome shared by the selectable row helpers - invisible hit area followed by the selection chip, drawn before cell content.</summary>
         private static bool SelectableRowCore(string id, bool selected, bool flagged, Vector4? accent)
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             var acc = accent ?? Colors.Accent;
             var scale = Scale;
-            // The invisible selectable occupies the full row; remember the cell
-            // start so cell content can be drawn exactly on top of it.
+            // The invisible selectable occupies the full row - remember the cell start so content draws on top.
             var cellPos = ImGui.GetCursorScreenPos();
             var scope = ActiveScope;
             var tableMinX = scope?.TableMin.X ?? cellPos.X;
@@ -267,13 +196,10 @@ public static partial class SpheneUI
             using var pad = ImRaii.PushStyle(ImGuiStyleVar.FramePadding,
                 new Vector2(4f, 1f) * scale);
             using var style = Controls.PushValueControlStyle();
-            // Native selectable fills stay transparent · the chip below owns
-            // the visual state.
+            // Native selectable fills stay transparent - the chip owns the visual state.
             using var fills = ImRaii.PushColor(ImGuiCol.Header, 0u)
                 .Push(ImGuiCol.HeaderHovered, 0u)
                 .Push(ImGuiCol.HeaderActive, 0u);
-            // Explicit width so the hit area covers the whole row · some
-            // SpanAllColumns paths only stretch to the first column.
             var clicked = ImGui.Selectable($"##rowspan_{id}", false,
                 ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap,
                 new Vector2(MathF.Max(0f, tableMaxX - cellPos.X), 0f));
@@ -287,11 +213,6 @@ public static partial class SpheneUI
                 var chipMax = new Vector2(tableMaxX, rowMax.Y) - new Vector2(3f, 0.5f) * scale;
                 var radius = Metrics.SwatchRadius(rowMax.Y - rowMin.Y);
                 var col = flagged ? Colors.Danger : acc;
-                // Cell draw commands are clipped to the column · widen the clip
-                // to the table width so the chip can span every column, but keep
-                // the current clip's Y extent: that is the scroll viewport, and
-                // dropping it lets chips paint under the header / past the frame
-                // while scrolling.
                 var dl = ImGui.GetWindowDrawList();
                 var clipMinY = dl.GetClipRectMin().Y;
                 var clipMaxY = dl.GetClipRectMax().Y;
@@ -307,13 +228,9 @@ public static partial class SpheneUI
                     radius, ImDrawFlags.None, MathF.Max(1f, scale));
                 ImGui.PopClipRect();
             }
-            // Back to the first column AND the cell's content start · the
-            // selectable's ItemSize advanced the cursor, so text would
-            // otherwise paint on a phantom second line below the chip. The
-            // extra nudge gives the chip real interior padding: its fill
-            // starts ~1px off the table edge while cell text keeps the
-            // column padding plus this offset, so content never starts
-            // outside (or hugging) the chip frame.
+            // Back to the first column AND the cell's content start -
+            // the selectable's ItemSize advanced the cursor. The extra nudge gives the chip interior padding so text never hugs the
+            // frame.
             ImGui.TableSetColumnIndex(0);
             ImGui.SetCursorScreenPos(cellPos + new Vector2(5f * scale, 0f));
             Lint.CheckBounds(id);
@@ -321,18 +238,14 @@ public static partial class SpheneUI
             return clicked;
         }
 
-        /// <summary>Moves to the next column · use before custom cell content.</summary>
+        /// <summary>Moves to the next column - use before custom cell content.</summary>
         public static void NextColumn()
         {
             ImGui.TableNextColumn();
             CaptureScroll();
         }
 
-        /// <summary>
-        /// Next column + plain cell text. Text wider than the column is
-        /// truncated with an ellipsis and shown in full on hover · never
-        /// hard-clipped mid-glyph.
-        /// </summary>
+        /// <summary>Next column + plain cell text - overlong text truncates with ellipsis and shows full on hover.</summary>
         public static void Cell(string text)
         {
             ImGui.TableNextColumn();
@@ -341,10 +254,7 @@ public static partial class SpheneUI
             CaptureScroll();
         }
 
-        /// <summary>
-        /// Next column + muted cell text for secondary data · same ellipsis
-        /// and hover-tooltip guarantee as <see cref="Cell"/>.
-        /// </summary>
+        /// <summary>Next column + muted cell text for secondary data - same ellipsis/tooltip guarantee as Cell.</summary>
         public static void MutedCell(string text)
         {
             ImGui.TableNextColumn();
@@ -353,22 +263,14 @@ public static partial class SpheneUI
             CaptureScroll();
         }
 
-        /// <summary>
-        /// Next column + path text truncated from the LEFT · file paths share
-        /// the same leading directories, so the file name is the informative
-        /// part. The full path stays available through the tooltip.
-        /// </summary>
+        /// <summary>Next column + path text truncated from the LEFT - the file name is the informative part; full path via tooltip.</summary>
         public static void PathCell(string text, bool muted = true)
         {
             ImGui.TableNextColumn();
             PathText(text, muted);
         }
 
-        /// <summary>
-        /// Path text in the CURRENT column · same left-truncation and tooltip
-        /// as <see cref="PathCell"/>, without advancing the column. Use inside
-        /// <see cref="SelectableRowSpan"/> rows and other custom layouts.
-        /// </summary>
+        /// <summary>Path text in the CURRENT column - same left-truncation without advancing; for SelectableRowSpan rows and custom layouts.</summary>
         public static void PathText(string text, bool muted = true)
         {
             var avail = ImGui.GetContentRegionAvail().X;
@@ -396,11 +298,7 @@ public static partial class SpheneUI
             CaptureScroll();
         }
 
-        /// <summary>
-        /// Plain text in the CURRENT column with right-ellipsis and tooltip  · 
-        /// <see cref="Cell"/> without the column advance, for custom layouts
-        /// like <see cref="SelectableRowSpan"/> rows.
-        /// </summary>
+        /// <summary>Plain text in the CURRENT column with right-ellipsis and tooltip - Cell without the advance, for custom layouts.</summary>
         public static void CellText(string text, bool muted = false)
         {
             var shown = EllipsizeRight(text, ImGui.GetContentRegionAvail().X, out var cut);
@@ -428,10 +326,7 @@ public static partial class SpheneUI
             return text + "...";
         }
 
-        /// <summary>
-        /// Emits a quiet empty-state note centered across the whole table  · 
-        /// a regular cell would clip the text to its column width.
-        /// </summary>
+        /// <summary>Quiet empty-state note centered across the table - a regular cell would clip the text to its column.</summary>
         public static void EmptyRow(string message, float height = 0f)
         {
             var scale = Scale;
@@ -447,8 +342,6 @@ public static partial class SpheneUI
                 : ImGui.GetWindowSize().X;
             var textW = ImGui.CalcTextSize(message).X;
             var x = MathF.Max(pos.X, tableMinX + MathF.Max(0f, (tableW - textW) * 0.5f));
-            // The cell clip only covers column 0 · widen X to the table while
-            // keeping the viewport's Y clip so the note scrolls away correctly.
             var dl = ImGui.GetWindowDrawList();
             ImGui.PushClipRect(
                 new Vector2(tableMinX, dl.GetClipRectMin().Y),
@@ -460,15 +353,9 @@ public static partial class SpheneUI
             CaptureScroll();
         }
 
-        /// <summary>
-        /// Records the inner scroll child's position while inside a cell so the
-        /// scope can paint edge fades over the table body on <see cref="TableScope.Dispose"/>.
-        /// </summary>
+        /// <summary>Records the inner scroll child's position so the scope can paint edge fades over the body on Dispose.</summary>
         private static void CaptureScroll()
         {
-            // Only ScrollY tables own an inner scroll window · for static
-            // tables the cell cursor reports the PARENT window's scroll, which
-            // would draw stray page fades across the table on dispose.
             if (ActiveScope is not { Success: true, WantsScrollY: true } scope) return;
             scope.ScrollY = ImGui.GetScrollY();
             scope.ScrollMaxY = ImGui.GetScrollMaxY();
@@ -482,7 +369,6 @@ public static partial class SpheneUI
                 ? ColorUtils.WithAlpha(accent ?? Colors.Accent, 0.14f)
                 : ColorUtils.WithAlpha(Colors.Danger, 0.10f);
             var col = ColorUtils.ToU32(tint);
-            // Paint both parity slots so the tint does not depend on row index.
             ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, col);
             ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, col);
         }
@@ -525,18 +411,13 @@ public static partial class SpheneUI
                 {
                     var parentMin = ImGui.GetWindowPos();
                     var parentMax = parentMin + ImGui.GetWindowSize();
-                    // Fades must start below the frozen header band · prefer the
-                    // recorded band edge, fall back to the scroll child's pos.
+                    // Fades must start below the frozen header band - prefer the recorded band edge.
                     var topInset = HeaderBottomY > 0f
                         ? HeaderBottomY - min.Y
                         : InnerTopY - min.Y;
                     Chrome.ScrollFades(min, max, ScrollY, ScrollMaxY, border: false,
                         MathF.Max(0f, topInset), parentMin, parentMax, null);
                 }
-                // Card frame · same rounding, thickness and accent border the
-                // settings cards use. Drawn last so it layers cleanly over row
-                // and cap edges; only data tables (with a header) get framed  · 
-                // invisible layout tables stay chrome-free.
                 if (HeaderSeen)
                 {
                     ImGui.GetWindowDrawList().AddRect(min, max,

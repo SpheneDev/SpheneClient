@@ -6,28 +6,21 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Clickable-name primitives  ·  the "everything is a link" rule of the
-/// community redesign. A name rendered through <see cref="UserLink"/> or
-/// <see cref="SyncshellLink"/> always reads as interactive: tinted text,
-/// underline on hover, hand cursor. Navigation stays with the caller (they
-/// own mediator/context); the helpers return the click.
+/// Clickable-name primitives - names rendered through UserLink/SyncshellLink always read as interactive (tinted,
+/// underline on hover, hand cursor); navigation stays with the caller, the helpers return the click.
 /// </summary>
 internal static class LinkableText
 {
     /// <summary>
-    /// Draws <paramref name="displayName"/> as a profile link. Returns true
-    /// on left-click  ·  open the profile page or
-    /// <see cref="PersonCard"/> flyout there. Right-click reports through
-    /// <paramref name="rightClicked"/> for context menus.
+    /// Draws <paramref name="displayName"/> as a profile link -
+    /// true on left-click (open the profile page or PersonCard flyout);
+    /// right-click reports through <paramref name="rightClicked"/> for context menus.
     /// </summary>
     public static bool UserLink(string id, string displayName,
         Vector4? accent = null, bool rightClicked = false)
         => Draw(id, displayName, accent ?? SpheneUI.Palette.CrystalBlue, rightClicked);
 
-    /// <summary>
-    /// Draws <paramref name="displayName"/> as a community link. Returns
-    /// true on click  ·  navigate to the shell's community page.
-    /// </summary>
+    /// <summary>Draws <paramref name="displayName"/> as a community link - true on click, navigate to the shell's community page.</summary>
     public static bool SyncshellLink(string id, string displayName,
         Vector4? accent = null)
         => Draw(id, displayName, accent ?? SpheneUI.Palette.EtherealPurple, false);

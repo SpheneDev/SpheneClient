@@ -4,8 +4,8 @@ using System.Numerics;
 namespace Sphene.Services;
 
 /// <summary>
-/// Small 4-point star ornaments twinkling along the title band's top and
-/// bottom edges (name band fallback), bobbing in place. Front layer.
+/// Small 4-point star ornaments twinkling along the title band's top and bottom edges (name band fallback),
+/// bobbing in place. Front layer.
 /// </summary>
 internal sealed class FxStarOrnaments : INameplateFx
 {

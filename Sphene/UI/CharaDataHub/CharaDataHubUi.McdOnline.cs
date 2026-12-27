@@ -392,7 +392,6 @@ internal sealed partial class CharaDataHubUi
 
             SpheneUI.Layout.Group(() =>
             {
-                // Line 1: pose number + pending markers + description, row actions right.
                 ImGui.AlignTextToFramePadding();
                 SpheneUI.Text.Muted($"{poseNumber}.");
                 ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
@@ -447,7 +446,6 @@ internal sealed partial class CharaDataHubUi
                 }
                 SpheneUI.AttachTooltip("Delete this pose entry");
 
-                // Line 2: pose-data and world-data attachment clusters.
                 if (!isDeletion)
                 {
                     bool hasPoseData = !string.IsNullOrEmpty(pose.PoseData);
@@ -531,7 +529,6 @@ internal sealed partial class CharaDataHubUi
 
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
 
-        // Toolbar: refresh + create on the left, server capacity on the right.
         using (ImRaii.Disabled((!_charaDataManager.GetAllDataTask?.IsCompleted ?? false)
             || (_charaDataManager.DataGetTimeoutTask != null && !_charaDataManager.DataGetTimeoutTask.IsCompleted)))
         {
@@ -650,8 +647,6 @@ internal sealed partial class CharaDataHubUi
         }
         else
         {
-            // The list scrolls internally once it exceeds a few rows so the
-            // editor below keeps a stable position on the page.
             var rowH = ImGui.GetFrameHeight() * 3f + ImGui.GetStyle().ItemSpacing.Y * 2f
                 + ImGui.GetStyle().ItemInnerSpacing.Y * 2f;
             var listH = MathF.Min(filteredEntries.Count * rowH + ImGui.GetStyle().ItemSpacing.Y,
@@ -685,8 +680,8 @@ internal sealed partial class CharaDataHubUi
     }
 
     /// <summary>
-    /// One entry in the online list: code + favorite star, status icons right,
-    /// description and meta line below · click anywhere on the text to edit it.
+    /// One entry in the online list: code + favorite star, status icons right, description and meta line below ·
+    /// click anywhere on the text to edit it.
     /// </summary>
     private void DrawMcdOnlineEntry(CharaDataFullExtendedDto entry)
     {
@@ -706,7 +701,6 @@ internal sealed partial class CharaDataHubUi
 
         SpheneUI.Layout.Group(() =>
         {
-            // Line 1: caret + star + code, status cluster right.
             ImGui.AlignTextToFramePadding();
             SpheneUI.Icons.Icon(FontAwesomeIcon.CaretRight,
                 isSelected ? SpheneUI.Palette.EtherealPurple : new Vector4(0f, 0f, 0f, 0f));
@@ -740,7 +734,6 @@ internal sealed partial class CharaDataHubUi
                 SpheneUI.AttachTooltip($"This entry will expire on {entry.ExpiryDate.ToLocalTime()}");
             }
 
-            // Line 2: description.
             if (string.IsNullOrEmpty(entry.Description))
             {
                 SpheneUI.Text.Muted("No description set");
@@ -752,7 +745,6 @@ internal sealed partial class CharaDataHubUi
             if (ImGui.IsItemClicked()) SelectedDtoId = entry.Id;
             SpheneUI.AttachTooltip(entry.Description);
 
-            // Line 3: meta summary.
             var fileCount = (entry.FileGamePaths ?? []).Concat(entry.FileSwaps ?? []).Count();
             SpheneUI.Text.Muted($"Created {entry.CreatedDate.ToLocalTime():g} · Updated {entry.UpdatedDate.ToLocalTime():g}"
                 + $" · {entry.DownloadCount} downloads · {fileCount} files");
@@ -951,7 +943,6 @@ internal sealed partial class CharaDataHubUi
         }
         _comboHybridUsedLastFrame = true;
 
-        // Is there a better way to handle this?
         var width = ComponentWidth - 2 * ImGui.GetStyle().FramePadding.X - (_openComboHybridEntries.Length > 8 ? ImGui.GetStyle().ScrollbarSize : 0);
         foreach (var (id, alias, aliasOrId, note) in _openComboHybridEntries)
         {

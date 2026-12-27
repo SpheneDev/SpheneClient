@@ -3,10 +3,10 @@ using Sphene.API.Dto.Group;
 
 namespace Sphene.UI.Syncshell;
 
-/// <summary>Pure lifecycle classification for planner rows. Uses the same
-/// effective-end rule as the list filter and the community view -
-/// <c>EndUtc ?? StartUtc + 4h</c> - so an event without an end is "Live" for
-/// four hours after its start and then "Ended"; no invented durations.</summary>
+/// <summary>
+/// Pure lifecycle classification -
+/// same effective-end rule as the list filter and community view (<c>EndUtc ?? StartUtc + 4h</c>), no invented durations.
+/// </summary>
 internal static class PlannerEventLifecycle
 {
     public static PlannerEventState Classify(SyncshellEventDto ev, DateTime nowUtc)

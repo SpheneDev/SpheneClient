@@ -6,10 +6,8 @@ using Sphene.WebAPI.SignalR.Utils;
 namespace Sphene.UI.Panels;
 
 /// <summary>
-/// Read-only presentation boundary consumed by the CompactUI renderer. The
-/// production implementation delegates to the live services; development
-/// fixtures provide the same narrow shape without replacing those services.
-/// Mutating operations intentionally remain outside this boundary.
+/// Read-only presentation boundary consumed by the CompactUI renderer - production delegates to the live services,
+/// development fixtures provide the same narrow shape; mutating operations intentionally stay outside.
 /// </summary>
 public interface ICompactUiPresentationSource
 {

@@ -10,16 +10,8 @@ using Sphene.WebAPI;
 namespace Sphene.Services.EmoteSync;
 
 /// <summary>
-/// Sender side of the live emote state synchronization. Continuously samples the local
-/// player's true emote/pose state straight from the game structs - which transparently
-/// captures vanilla emotes, bypassed emotes, poses, sitting and furniture states alike,
-/// without requiring BypassEmote or any other plugin - and publishes it to visible paired
-/// users whenever it changes. A slow heartbeat plus resends on visible-set expansion close
-/// the late-joiner hole: receivers always know the sender's current truth, which is what
-/// makes redraw-loss recovery and end-of-emote detection safe instead of speculative.
-///
-/// Cost profile: one small struct read per 150 ms, a tuple comparison, and a few dozen
-/// bytes of network traffic per actual state change. No hooks, no allocations in the loop.
+/// Sender side of emote sync - samples the true emote/pose from game structs (~150 ms),
+/// publishes changes to visible pairs; heartbeat closes the late-joiner hole.
 /// </summary>
 public sealed class EmoteStateSyncService : DisposableMediatorSubscriberBase, IHostedService
 {
@@ -89,15 +81,11 @@ public sealed class EmoteStateSyncService : DisposableMediatorSubscriberBase, IH
             var recipients = _pairManager.GetVisibleUsers();
             if (recipients.Count == 0)
             {
-                // Nobody can see us - nothing to send, but reset the sent state so a later
-                // appearance of recipients republishes the current state immediately.
                 _lastSentState = null;
                 _lastRecipientFingerprint = 0;
                 return;
             }
 
-            // Fingerprint the recipient set so a join+leave pair that keeps the count
-            // stable is still detected as a change worth republishing for.
             var fingerprint = recipients.Count;
             foreach (var recipient in recipients)
             {

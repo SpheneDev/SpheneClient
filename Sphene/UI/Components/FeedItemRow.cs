@@ -11,18 +11,11 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Compact identity-first feed row - one shared skeleton for every feed
-/// kind: a fixed 38px identity avatar on the left, an inline
-/// "Name · time" identity header, the activity + content text stack next
-/// to it and an optional ~4:3 preview in a dedicated right-side media
-/// slot. Identity and activity time live on one line; media never
-/// competes with timestamps. Draws via the drawlist inside the caller's
-/// row so the caller owns spacing and separators.
+/// Compact identity-first feed row - shared skeleton for every feed kind: avatar, "Name - time" header, content stack,
+/// optional right media slot.
 /// </summary>
 public static class FeedItemRow
 {
-    // Unscaled row geometry - Draw and MeasureHeight share one source of
-    // truth so measured heights always match painted rows.
     private const float PadX = 12f;
     private const float PadY = 10f;
     private const float AvatarD = 38f;
@@ -34,15 +27,10 @@ public static class FeedItemRow
     private const float ThumbH = 78f;
     private const float MinTextW = 160f;
 
-    /// <summary>Draws a feed row; returns true when the row body was
-    /// clicked. <paramref name="onActorClick"/> turns the actor avatar +
-    /// name into a profile link (avatar and name share one hit zone).
-    /// <paramref name="profileFor"/> resolves actor avatars by uid;
-    /// <paramref name="shellAvatarFor"/> resolves syncshell avatars for
-    /// shell-owned rows - events always wear their syncshell's identity
-    /// even when a creator uid is attached. <paramref name="onThumbClick"/>
-    /// turns the right-side thumbnail into a photo-preview jump that wins
-    /// over the row click.</summary>
+    /// <summary>
+    /// Draws a feed row; true on body click. onActorClick = profile link;
+    /// profileFor/shellAvatarFor resolve avatars (events wear their shell's identity); onThumbClick jumps to photo preview.
+    /// </summary>
     public static bool Draw(string id, SyncshellCommunityFeedItemDto item,
         string texturePrefix, Vector4? fallbackAccent = null,
         string? extraMeta = null, Action<string>? onActorClick = null,
@@ -108,16 +96,13 @@ public static class FeedItemRow
         var thumb = ResolveThumb(item, texturePrefix);
         var showThumb = thumb != null
             && availX - (padX * 2f) - avatarD - gutter - thumbW - mediaGap >= minTextW;
-        // Text column width - nameX..bodyRight relative to the row origin.
         var textW = availX - padX * 2f - avatarD - gutter
             - (showThumb ? thumbW + mediaGap : 0f);
         var (snippetLines, hasTail) = ExtraContent(item, textW,
             interactive: onLikeClick != null || onCommentClick != null);
 
-        // Event rows: the schedule lives labeled in the context line; the
-        // identity line only carries a real activity timestamp
-        // (ActivityUtc), never a fabricated one. Other kinds always carry
-        // activity time.
+        // Event rows carry a labeled schedule in the context line. The identity line only shows a real activity timestamp, never
+        // a fabricated one.
         var tsText = item.Kind == SyncshellFeedItemKind.Event
             ? (FeedItemSemantics.EventTimes(item.TimestampUtc, item.ActivityUtc)
                     .ShowRelativeActivity
@@ -142,16 +127,14 @@ public static class FeedItemRow
         var rowRight = origin.X + availX - padX;
         var thumbX = rowRight - thumbW;
         var bodyRight = showThumb ? thumbX - mediaGap : rowRight;
-        // Identity line: "Name · ts" - the timestamp rides the same inline
-        // flow as the name, so the name must leave it room.
+        // Identity line "Name - ts" - the timestamp rides the same inline flow, so the name must leave it room.
         var sep = " · ";
         var sepW = tsW > 0f ? ImGui.CalcTextSize(sep).X : 0f;
         var nameMax = bodyRight - nameX - sepW - tsW;
         var nameShownW = MathF.Min(nameW, MathF.Max(0f, nameMax));
         var avatarPos = origin + new Vector2(padX, padY);
-        // Hit zones ride the row's single InvisibleButton - a second button
-        // overlapping it can never win ImGui's first-claimed HoveredId.
-        // Rects are screen-space; resolved via the mouse position on click.
+        // Hit zones ride the row's single InvisibleButton -
+        // a second overlapping button can never win HoveredId.Rects are screen-space, resolved via mouse pos on click.
         var actorRect = actorLinkable
             ? new Vector4(avatarPos.X, avatarPos.Y,
                 avatarPos.X + avatarD + gutter + nameShownW,
@@ -192,18 +175,11 @@ public static class FeedItemRow
                 icon: isActorIdentity ? FontAwesomeIcon.User : kindIcon);
         }
 
-        // All columns share one top origin (rowTopY): avatar, identity
-        // line and thumbnail start at padY; extra height from a taller
-        // thumbnail extends below the text, never centers it. identGap
-        // separates the creator from the content; lineGap spaces content
-        // lines.
+        // All columns share one top origin - extra thumbnail height extends below the text, never centers it.
         var l1Y = origin.Y + padY;
         var l2Y = l1Y + lineH + identGap;
         var l3Y = l2Y + lineH + lineGap;
 
-        // Actor names wear the user's chosen profile accent; shell-owned
-        // rows (venue/syncshell identities) get a Users glyph marker so
-        // a community name reads differently from a person at a glance.
         var nameColor = SpheneUI.Colors.TextPrimary;
         if (isActorIdentity && actorProfile != null)
         {
@@ -243,9 +219,7 @@ public static class FeedItemRow
         if (item.Kind is SyncshellFeedItemKind.Comment
             or SyncshellFeedItemKind.Reaction or SyncshellFeedItemKind.Rsvp)
         {
-            // Reaction rows carry the emoji glyph in Snippet - draw the
-            // sprite; legacy enum-name rows resolve through the canonical
-            // map, unparseable snippets get the row's kind icon.
+            // Reaction rows carry the emoji glyph in Snippet - draw the sprite. Legacy enum names resolve through the canonical map.
             var reactionEmoji = item.Kind == SyncshellFeedItemKind.Reaction
                 ? FeedItemSemantics.ReactionEmoji(item.Snippet) : null;
             var gW = 0f;
@@ -280,10 +254,6 @@ public static class FeedItemRow
                 medium: contextStrong);
         }
 
-        // Chronicle preview + engagement strip: wrapped snippet lines tuck
-        // under the title, the last line ends in the accent "... more" jump
-        // (X-style, ellipsis owned by the link); the tail carries stats.
-        // The whole row is the click target, so the link is honest.
         var tailAnchor = context != null ? l3Y : l2Y;
         if (snippetLines is { Count: > 0 })
         {
@@ -295,10 +265,6 @@ public static class FeedItemRow
                     secU, snippetLines[i]);
             }
             var lastY = sy + (snippetLines.Count - 1) * lineH;
-            // the ellipsis belongs to the jump, not the text: the snippet
-            // ends bare and one accent "... more" unit marks both the
-            // truncation and the way in - reading dots as text-owned makes
-            // the link look like it starts mid-sentence
             const string moreLink = "... more";
             var linkW = ImGui.CalcTextSize(moreLink).X;
             var gapW = ImGui.CalcTextSize(" ").X;
@@ -389,10 +355,10 @@ public static class FeedItemRow
         return false;
     }
 
-    /// <summary>Optional content the row appends under the base stack:
-    /// a Chronicle preview (server-stripped body wrapped to at most two
-    /// text-column lines, ending in the inline "... more" jump) plus a
-    /// stats tail on any row that carries engagement counters.</summary>
+    /// <summary>
+    /// Optional content appended under the base stack: a Chronicle preview (server-stripped body, max two lines, "...
+    /// more" jump) plus a stats tail on rows carrying counters.
+    /// </summary>
     private static (List<string>? Snippet, bool Tail) ExtraContent(
         SyncshellCommunityFeedItemDto item, float textW, bool interactive = false)
     {
@@ -403,9 +369,6 @@ public static class FeedItemRow
             var wrapped = SpheneUI.Text.WrapLines(item.Snippet, textW, 2);
             if (wrapped.Count > 0) snippet = wrapped;
         }
-        // Interactive tails paint like/comment icons even at zero, so the
-        // line exists whenever the row can react at all - MeasureHeight
-        // must compute with the same flag or sizing drifts a line off.
         var engageable = interactive
             && item.Kind is SyncshellFeedItemKind.News
                 or SyncshellFeedItemKind.Event or SyncshellFeedItemKind.Blog;
@@ -414,29 +377,21 @@ public static class FeedItemRow
         return (snippet, tail);
     }
 
-    /// <summary>Vertical space <see cref="ExtraContent"/> adds to the text
-    /// column: snippet lines stack tightly at lineH, every block is one
-    /// lineGap below the line above it.</summary>
     private static float ExtraHeight(List<string>? snippet, bool tail,
         float lineH, float lineGap)
         => (snippet is { Count: > 0 } ? lineGap + snippet.Count * lineH : 0f)
             + (tail ? lineGap + lineH + 2f * PillPadY * SpheneUI.Scale : 0f);
 
-    /// <summary>Unscaled vertical air above and below the pill contents -
-    /// the engagement capsules are noticeably taller than the bare text
-    /// line was, so the tail metric carries the extra on both the measure
-    /// and the draw path through <see cref="ExtraHeight"/>.</summary>
+    /// <summary>
+    /// Unscaled vertical air above and below the pill contents - the engagement capsules are taller than the bare text line;
+    /// carried through ExtraHeight.
+    /// </summary>
     private const float PillPadY = 3.5f;
 
-    /// <summary>X-style engagement strip: muted icon+count pairs. Reaction
-    /// and comment icons paint even at zero when their click callback is
-    /// wired - a quiet row still invites the first like/jump - while bare
-    /// counters (views) stay zero-suppressed. <paramref name="likeRect"/>/
-    /// <paramref name="commentRect"/> report the icon+count hit boxes so the
-    /// row's single invisible button can route clicks; hovered stats tint
-    /// accent and show the hand.</summary>
-    /// <summary>Per-row emoji picker flyout id - stable across frames so the
-    /// overlay stays attached to the row that opened it.</summary>
+    /// <summary>
+    /// X-style engagement strip: muted icon+count pairs, zero-suppressed counters; likeRect/commentRect report hit boxes;
+    /// hovered stats tint accent.
+    /// </summary>
     private static string FeedPickerId(string rowId) => $"feed-add-{rowId}";
 
     private static void DrawStatsLine(ImDrawListPtr drawList,
@@ -447,16 +402,12 @@ public static class FeedItemRow
         bool chipsClickable = false,
         List<ReactionPillBar.ChipHit>? chipRects = null)
     {
-        // Two capsules: the stats pill (like/comment/views) and the reactions
-        // pill (emoji chips + trailing add affordance). Both render inside
-        // the existing line metric - the row height contract is unchanged.
         var iconGap = 4f * scale;
         var pillGap = 8f * scale;
         likeRect = Vector4.Zero;
         commentRect = Vector4.Zero;
         addRect = Vector4.Zero;
 
-        // ---- measure the stats segments first so the capsule wraps them
         var likeCount = item.LikeCount ?? item.ReactionCount;
         var segs = new List<(FontAwesomeIcon Icon, int? Count, bool AlwaysShow,
             bool Clickable, bool Active, int Slot)>();
@@ -479,9 +430,8 @@ public static class FeedItemRow
         var sx = x;
         if (shown.Count > 0)
         {
-            // the shared stats capsule - one implementation for feed rows
-            // and comment-thread strips; slot indices map back to the
-            // like/comment hit outs
+            // The shared stats capsule -
+            // one implementation for feed rows and comment-thread strips. Slot indices map back to the hit outs.
             var statSegs = new List<ReactionPillBar.StatsSegment>(shown.Count);
             var slotIndex = new[] { -1, -1, -1 };
             foreach (var s in shown)
@@ -501,8 +451,6 @@ public static class FeedItemRow
             sx += statsW;
         }
 
-        // ---- reactions pill: the shared capsule helper - same visual and
-        // behavior in feed rows and comment-thread bars
         var chips = item.ReactionEmojis;
         var hasChips = chips is { Count: > 0 };
         if (!hasChips && !chipsClickable) return;
@@ -522,8 +470,7 @@ public static class FeedItemRow
             out addRect, chipRects);
     }
 
-    /// <summary>Per-kind display label + glyph for context text, badges
-    /// and the identity-slot fallback.</summary>
+    /// <summary>Per-kind display label + glyph for context text, badges and the identity fallback.</summary>
     private static (string Label, FontAwesomeIcon Icon) KindStyle(
         SyncshellFeedItemKind kind) => kind switch
     {
@@ -537,11 +484,10 @@ public static class FeedItemRow
         _ => ("Post", FontAwesomeIcon.Bolt),
     };
 
-    /// <summary>WHAT / CONTEXT per kind. The line carrying the user's
-    /// actual content (event/news/chronicle/rsvp titles, photo captions,
-    /// comment bodies) gets the strong primary-medium style; generic
-    /// activity phrases and meta context stay secondary. Reactions drop
-    /// their kind name from context - the glyph already says it.</summary>
+    /// <summary>
+    /// WHAT / CONTEXT per kind - content-bearing lines get the strong primary-medium style;
+    /// generic activity phrases stay secondary; reactions drop their kind name (the glyph says it).
+    /// </summary>
     private static (string Action, string? Context, bool ActionStrong,
         bool ContextStrong) ComposeText(SyncshellCommunityFeedItemDto item,
         string? shellName, string? extraMeta)
@@ -554,8 +500,7 @@ public static class FeedItemRow
         {
             action = item.Title;
             aStrong = true;
-            // TimestampUtc provably holds the schedule when it differs from
-            // the activity time - show it labeled in context, never twice.
+            // TimestampUtc provably holds the schedule when it differs from activity time - show it labeled once.
             var showStart = FeedItemSemantics
                 .EventTimes(item.TimestampUtc, item.ActivityUtc).ShowStartInContext;
             context = "Event" + (showStart
@@ -580,9 +525,6 @@ public static class FeedItemRow
         }
         else if (item.Kind == SyncshellFeedItemKind.Blog)
         {
-            // Chronicle rows lead with the title - a "Published a
-            // Chronicle" label adds nothing the FeatherAlt glyph + snippet
-            // don't already say.
             action = item.Title;
             aStrong = true;
             context = null;
@@ -611,8 +553,7 @@ public static class FeedItemRow
         return (action, context, aStrong, cStrong);
     }
 
-    /// <summary>Joins optional context segments with the meta separator,
-    /// skipping empties.</summary>
+    /// <summary>Joins optional context segments with the meta separator, skipping empties.</summary>
     private static string? JoinContext(params string?[] parts)
     {
         string? joined = null;
@@ -624,17 +565,13 @@ public static class FeedItemRow
         return joined;
     }
 
-    /// <summary>Event schedule for the labeled context line:
-    /// "Dec 12, 00:00" in local time, invariant.</summary>
     private static string FormatEventStart(DateTime utc)
     {
         var local = utc.ToLocalTime();
         return $"{SpheneUI.Text.FormatShortDate(local)}, {SpheneUI.Text.FormatTime(local)}";
     }
 
-    /// <summary>The optional preview thumbnail: media-hash first, base64
-    /// fallback, stable texture key per item + prefix so feed lists share
-    /// decoded textures with the surfaces that showed the same art.</summary>
+    /// <summary>The preview thumbnail: media-hash first, base64 fallback, stable texture key so feed lists share decoded textures.</summary>
     private static IDalamudTextureWrap? ResolveThumb(
         SyncshellCommunityFeedItemDto item, string texturePrefix)
     {
@@ -649,10 +586,10 @@ public static class FeedItemRow
         return null;
     }
 
-    /// <summary>The height <see cref="Draw"/> produces for <paramref name="item"/>
-    /// at the given content width, before caller spacing - lets containers
-    /// size the scroll viewport to real content instead of a fixed cap.
-    /// Mirrors the same geometry constants the renderer uses.</summary>
+    /// <summary>
+    /// The height Draw produces for item at the given content width - lets containers size the viewport to real content;
+    /// mirrors the renderer's geometry constants.
+    /// </summary>
     public static float MeasureHeight(SyncshellCommunityFeedItemDto item,
         float availX, string? extraMeta = null)
     {
@@ -680,10 +617,7 @@ public static class FeedItemRow
         return PadY * 2f * scale + bodyH;
     }
 
-    /// <summary>Short relative activity time ("just now" / "5 min ago" /
-    /// "3 h ago" / "2 d ago"), switching to a short date past a week.
-    /// Shared with hub call sites that render feed timestamps outside a
-    /// row.</summary>
+    /// <summary>Short relative activity time ("just now" / "5 min ago" / "3 h ago"), switching to a short date past a week.</summary>
     public static string RelativeTime(DateTime utc)
     {
         var delta = DateTime.UtcNow - utc;
@@ -695,12 +629,10 @@ public static class FeedItemRow
         return SpheneUI.Text.FormatShortDate(utc.ToLocalTime());
     }
 
-    /// <summary>The substring of <paramref name="text"/> fitting
-    /// <paramref name="maxW"/>, ellipsized on overflow (UTF-8 safe).
-    /// Shared by <see cref="EllipsisEnd"/> and inline tails that append
-    /// their own suffix (like the Chronicle preview's "... more"). ASCII
-    /// periods on purpose: the unicode ellipsis resolves to a midline CJK
-    /// fallback glyph in this font chain, periods sit on the baseline.</summary>
+    /// <summary>
+    /// The substring of text fitting maxW, ellipsized on overflow (UTF-8 safe); ASCII periods on purpose -
+    /// the unicode ellipsis resolves to a midline CJK fallback glyph.
+    /// </summary>
     private static string FitToWidth(string text, float maxW)
     {
         if (maxW <= 0f) return string.Empty;
@@ -722,9 +654,7 @@ public static class FeedItemRow
         return t[..lo].ToString() + "...";
     }
 
-    /// <summary>Ellipsized drawlist text (UTF-8 safe). <paramref name="medium"/>
-    /// double-draws with a 1px offset - the codebase's faux-medium emphasis
-    /// (no semibold face is loaded).</summary>
+    /// <summary>Ellipsized drawlist text - medium double-draws with a 1px offset (faux-medium; no semibold face loaded).</summary>
     private static void EllipsisEnd(ImDrawListPtr drawList, Vector2 pos,
         float maxW, string text, Vector4 color, bool medium = false)
     {
@@ -739,9 +669,7 @@ public static class FeedItemRow
         }
     }
 
-    /// <summary>Thumbnail in the dedicated media slot: cover-crops into
-    /// the box like card covers, but never upscales - media smaller than
-    /// the slot in both axes draws centered at native size.</summary>
+    /// <summary>Thumbnail in the media slot: cover-crops like card covers but never upscales - smaller media draws centered at native size.</summary>
     private static void DrawThumbFit(ImDrawListPtr drawList,
         IDalamudTextureWrap wrap, Vector2 pos, Vector2 box, Vector4 accent)
     {

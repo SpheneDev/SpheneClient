@@ -46,16 +46,14 @@ public class IdDisplayHandler
     }
 
 #if SPHENE_DEV_BRIDGE
-    /// DevBridge snapshot of the name-display toggles (group id -> show gid).
-    /// Only entries toggled on transport visual meaning; off entries equal
-    /// the absent default and are filtered by the provider.</summary>
+    /// DevBridge snapshot of the name-display toggles (group id -> show gid) - only entries toggled on transport visual meaning; off entries equal the absent default and are filtered by the provider.
     internal IReadOnlyDictionary<string, bool> DevShowGidForEntries => _showIdForEntry;
     internal string DevEditEntry => _editEntry;
 #endif
 
 #if SPHENE_UI_WORKBENCH
-    // Workbench mirror: streamed production state is authoritative when set;
-    // a null mirror falls back to local preview interactions.
+    // Workbench mirror:
+    // streamed production state is authoritative when set.A null mirror falls back to local preview interactions.
     private HashSet<string>? _devShowGidMirror;
     private string? _devEditEntryMirror;
 
@@ -185,10 +183,8 @@ public class IdDisplayHandler
             ? MathF.Max(0f, rightBound.Value - textPosX - nameGap)
             : float.PositiveInfinity;
 
-        // names render slightly larger - the rows have the headroom - and on
-        // hover they light up with a quiet glyph-centric glow in the pair's
-        // own accent color. The invisible layout item keeps metrics, hover
-        // and middle-click while the visible glyphs draw manually.
+        // Names render slightly larger and on hover light up with a quiet glyph-centric glow in the pair's accent color. The
+        // invisible layout item keeps metrics, hover and middle-click while the glyphs draw manually.
         const float nameScale = 1.1f;
         var uid = pair.UserData.UID;
         if (string.Equals(_editPairUid, uid, StringComparison.Ordinal))
@@ -226,12 +222,6 @@ public class IdDisplayHandler
         var nameRender = GetPairNameRender(id, text, availableNameWidth);
         var displayText = nameRender.DisplayText;
         var isTruncated = nameRender.IsTruncated;
-        // vertical alignment - AlignTextToFramePadding centers the font line
-        // box, but the visible glyph mass of cap/lowercase text sits in the
-        // upper part of that box; at 1.1x scale the bias is noticeable.
-        // Empirically calibrated against frame-centered row buttons: shift
-        // the draw origin down so the visible glyph center lands on the row
-        // center. Proportional to the scaled line height so it tracks scale.
         var scaledSize = nameRender.Size;
         pos += new System.Numerics.Vector2(0f, scaledSize.Y * 0.15f);
         ImGui.Dummy(scaledSize);
@@ -240,8 +230,6 @@ public class IdDisplayHandler
         if (hovered)
         {
             var accent = hoverAccent!.Value;
-            // quiet glow - deliberately weaker than the button glow: a single
-            // ring of offset copies at low alpha in the pair's accent color
             var glowU32 = SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.22f));
             for (var d = 0; d < 8; d++)
             {
@@ -286,8 +274,8 @@ public class IdDisplayHandler
 
         if (hasNickname && ImGui.IsItemClicked(ImGuiMouseButton.Left))
         {
-            // single clicks flip the display - the second click of a double
-            // click flips back, so editing never leaves the toggle inverted
+            // Single clicks flip the display - the second click of a double click flips back,
+            // so editing never leaves the toggle inverted.
             _hideNicknameForEntry[uid] = !hidden;
         }
 
@@ -304,11 +292,8 @@ public class IdDisplayHandler
     }
 
     /// <summary>
-    /// Row-level activation for the profile popout: a right-click anywhere on the
-    /// pair row opens it (the name text alone is too small a target, so
-    /// DrawUserPair reports the row click here). The preload warms the profile
-    /// fetch and texture decode in the same frame the toggle opens the strip.
-    /// Avatar areas are excluded by the caller · those keep the pair tooltip.
+    /// Row-level profile-popout activation: right-click anywhere on the pair row opens it (the name alone is too small);
+    /// the preload warms fetch + decode in the same frame. Avatar areas keep the pair tooltip.
     /// </summary>
     public void PairRowActivated(Pair pair)
     {
@@ -339,18 +324,13 @@ public class IdDisplayHandler
             groupText = group.GroupAliasOrGID;
         }
 
-        // mono is reserved for the raw identifier - aliases and notes are
-        // human names and render in the default font like every other
-        // group header; the mono font also has a taller line box, which
-        // inflated syncshell header bands beyond the standard height
         return (string.Equals(groupText, group.GID, StringComparison.Ordinal), groupText!);
     }
 
     public static string GetPlayerText(Pair pair)
     {
-        // the row name is always the display name · notes and character
-        // names never take over, and the raw UID is not a user-facing
-        // identity anymore (handle/display name are)
+        // The row name is always the display name - notes and character names never take over,
+        // and the raw UID is not a user-facing identity anymore.
         return pair.UserData.PreferredName;
     }
 

@@ -81,8 +81,8 @@ internal sealed class JoinSyncshellUI : IMediatorSubscriber, IDisposable
     }
 
     /// <summary>
-    /// Embedded content inside the Sphene Hub's Syncshells page · the hub's
-    /// own scroll region hosts it, so the action bar sits in flow at the end.
+    /// Embedded content inside the Sphene Hub's Syncshells page · the hub's own scroll region hosts it,
+    /// so the action bar sits in flow at the end.
     /// </summary>
     public void DrawEmbeddedContent()
     {
@@ -204,7 +204,6 @@ internal sealed class JoinSyncshellUI : IMediatorSubscriber, IDisposable
         }, "Approval required", icon: FontAwesomeIcon.UserClock, accentColor: SpheneUI.Palette.EtherealPurple);
     }
 
-    /// <summary>Pulls the caller's application state for the probed shell.</summary>
     private async Task RefreshMyApplication()
     {
         try

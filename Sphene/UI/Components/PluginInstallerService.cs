@@ -14,11 +14,8 @@ using Sphene.UI.Design;
 namespace Sphene.UI;
 
 /// <summary>
-/// Third-party plugin availability, installation and repository management.
-/// Tracks which integration plugins are loaded (updated on the framework
-/// thread) and installs/enables them through Dalamud internals via reflection
-/// · Dalamud exposes no public API for this.
-/// Also renders the plugin status rows for the setup flow.
+/// Third-party plugin availability/install/repo management -
+/// tracks loaded integrations and installs/enables via reflection (no public Dalamud API). Renders the setup status rows.
 /// </summary>
 public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
 {
@@ -38,13 +35,16 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
     public const string SeaOfStarsRepoUrl = "https://raw.githubusercontent.com/Ottermandias/SeaOfStars/main/repo.json";
     public const string BypassEmoteRepoUrl = "https://raw.githubusercontent.com/Aspher0/BypassEmote/refs/heads/main/repo.json";
 
-    /// <summary>Internal name of this running plugin ("Sphene" / "SpheneTest") -
-    /// used to match its own rows and pending updates in Dalamud's lists.</summary>
+    /// <summary>
+    /// Internal name of this running plugin ("Sphene" / "SpheneTest") -
+    /// used to match its own rows and pending updates in Dalamud's lists.
+    /// </summary>
     public string SelfInternalName => _pluginInterface.InternalName;
 
-    /// <summary>Penumbra/Glamourer IPC operational state - installed, loaded and API
-    /// answering at a sufficient version. Updated on the framework thread; this is the
-    /// truest readiness signal for guided setup gating, cheaper than reflection reads.</summary>
+    /// <summary>
+    /// Penumbra/Glamourer IPC operational state - installed, loaded and API answering at a sufficient version;
+    /// the truest readiness signal for guided setup gating.
+    /// </summary>
     public bool PenumbraOperational => _penumbraExists;
     public bool GlamourerOperational => _glamourerExists;
 
@@ -68,8 +68,7 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
             _bypassEmoteExists = _ipcManager.BypassEmote.APIAvailable;
         });
 
-        // Any UI surface can request the self update (hub title bar, compact
-        // hint band) - the scoped installer runs the Dalamud update path.
+        // Any UI surface can request the self update - the scoped installer runs the Dalamud update path.
         Mediator.Subscribe<SelfUpdateRequestedMessage>(this, _ => OnSelfUpdateRequested());
     }
 
@@ -222,11 +221,11 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
             : (false, null);
     }
 
-    /// <summary>Reads Dalamud's <c>PluginManager.UpdatablePlugins</c> - updates
-    /// Dalamud already found during its own repo refresh (which runs on a TTL,
-    /// so a known update here is authoritative for the "update available"
-    /// state). Refreshes at most every 5 seconds; presence-checked, a moved or
-    /// renamed upstream member just leaves the cache empty.</summary>
+    /// <summary>
+    /// Reads Dalamud's PluginManager.UpdatablePlugins -
+    /// updates Dalamud already found during its own repo refresh (authoritative for "update available").
+    /// Refreshes at most every 5 seconds; presence-checked throughout.
+    /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
     private void RefreshUpdatablePluginsIfStale()
     {
@@ -329,7 +328,6 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                 return RepoAddResult.NoChange;
             }
 
-            // Check if already exists
             bool alreadyExists = false;
             bool wasEnabled = false;
             foreach (var repo in repoList)
@@ -340,7 +338,6 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                 {
                     Logger.LogDebug("Repository already exists in runtime config.");
                     alreadyExists = true;
-                    // Ensure it is enabled
                     var enabledProp = repo.GetType().GetProperty("IsEnabled");
                     if (enabledProp?.GetValue(repo) is bool isEnabled)
                     {
@@ -358,7 +355,6 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
 
             if (!alreadyExists)
             {
-                // Create new entry
                 var repoType = repoList.GetType().GetGenericArguments()[0];
                 var newRepo = Activator.CreateInstance(repoType);
 
@@ -372,7 +368,6 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                 repoType.GetProperty("Name")?.SetValue(newRepo, name);
                 repoType.GetProperty("IsEnabled")?.SetValue(newRepo, true);
 
-                // Try to set IsThirdParty if it exists
                 var isThirdPartyProp = repoType.GetProperty("IsThirdParty");
                 if (isThirdPartyProp != null)
                 {
@@ -402,7 +397,7 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
             }
             else
             {
-                // Fallback to Save() if QueueSave() is missing (unlikely in recent Dalamud versions)
+                // Fallback to Save() if QueueSave() is missing.
                 var saveMethod = configType.GetMethod("Save", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 if (saveMethod != null)
                 {
@@ -420,7 +415,6 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
 
             Mediator.Publish(new NotificationMessage("BypassEmote", "Repository added to Dalamud Config.", NotificationType.Info));
 
-            // Notify PluginManager to reload repos from config
             var pluginManagerService = serviceType.MakeGenericType(pluginManagerType);
             var pluginManagerGetter = pluginManagerService.GetMethod("Get", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             if (pluginManagerGetter != null)
@@ -649,11 +643,11 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
         return false;
     }
 
-    /// <summary>Writes the plugin's wanted state into Dalamud's default profile.
-    /// Enable/disable in current Dalamud versions is a profile concept - load or
-    /// unload alone does not persist the user's choice across restarts. Mirrors
-    /// the installer's own sequence (<c>Profile.AddOrUpdateAsync</c> with
-    /// apply=false; the caller performs the actual load/unload itself).</summary>
+    /// <summary>
+    /// Writes the plugin's wanted state into Dalamud's default profile -
+    /// enable/disable is a profile concept in current Dalamud,
+    /// so load/unload alone does not persist the choice. Mirrors the installer's own sequence.
+    /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
     private async Task<bool> UpdateDefaultProfileWantStateAsync(Assembly assembly, object plugin, string internalName, bool wanted)
     {
@@ -726,7 +720,6 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                 return;
             }
 
-            // Reload Plugin Masters
             var reloadMethod = pluginManagerType.GetMethod("ReloadPluginMastersAsync", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             if (reloadMethod != null)
             {
@@ -735,7 +728,6 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                 if (task != null) await task.ConfigureAwait(false);
             }
 
-            // Get AvailablePlugins
             var availablePluginsProp = pluginManagerType.GetProperty("AvailablePlugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             if (availablePluginsProp == null)
             {
@@ -772,9 +764,8 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
 
             Logger.LogDebug("Found manifest for {PluginName}. Installing...", pluginInternalName);
 
-            // InstallPluginAsync - pick the overload whose first parameter is
-            // the remote manifest; arity differs across Dalamud versions
-            // (newer builds dropped the inheritedWorkingPluginId parameter).
+            // InstallPluginAsync -
+            // pick the overload whose first parameter is the remote manifest. Arity differs across Dalamud versions.
             var installMethod = pluginManagerType
                 .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 .Where(m => string.Equals(m.Name, "InstallPluginAsync", StringComparison.Ordinal))
@@ -786,7 +777,6 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                 return;
             }
 
-            // PluginLoadReason.Installer = 2
             var reasonEnumType = assembly.DefinedTypes.FirstOrDefault(t => string.Equals(t.Name, "PluginLoadReason", StringComparison.Ordinal));
             if (reasonEnumType == null)
             {
@@ -796,8 +786,6 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
 
             var reasonValue = Enum.ToObject(reasonEnumType, 2);
 
-            // 3 params: manifest, useTesting, reason
-            // 4 params: manifest, useTesting, reason, inheritedWorkingPluginId
             var parameters = installMethod.GetParameters().Length switch
             {
                 3 => new object?[] { targetManifest, false, reasonValue },
@@ -825,20 +813,17 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
         }
     }
 
-    /// <summary>Applies a plugin update Dalamud already knows about through its
-    /// own <c>PluginManager.UpdateSinglePluginAsync</c> - the same path the
-    /// plugin installer's update button uses. The pending
-    /// <c>AvailablePluginUpdate</c> is matched out of <c>UpdatablePlugins</c>
-    /// by internal name; presence-checked throughout so upstream member moves
-    /// degrade to a debug log instead of a crash.</summary>
+    /// <summary>
+    /// Applies a plugin update through PluginManager.UpdateSinglePluginAsync - the installer's own path;
+    /// presence-checked so upstream moves degrade to a debug log.
+    /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Accessing internal Dalamud methods for plugin management.")]
     public async Task<bool> UpdatePluginViaReflectionAsync(string pluginInternalName)
     {
         try
         {
-            // Updating this very plugin unloads it mid-call - yield off the
-            // invoking (draw) thread first so the current frame finishes
-            // before Dalamud tears the plugin down.
+            // Updating this very plugin unloads it mid-call -
+            // yield off the draw thread first so the current frame finishes before Dalamud tears it down.
             if (string.Equals(pluginInternalName, _pluginInterface.InternalName, StringComparison.OrdinalIgnoreCase))
             {
                 await Task.Delay(400).ConfigureAwait(false);

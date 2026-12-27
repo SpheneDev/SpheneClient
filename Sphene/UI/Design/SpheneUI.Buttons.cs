@@ -8,23 +8,18 @@ namespace Sphene.UI.Design;
 public static partial class SpheneUI
 {
     /// <summary>
-    /// Action rows that never clip: <see cref="Row"/> lays out icon+label
-    /// buttons left-to-right and keeps the whole row inside the bounded width  · 
-    /// when space runs out the rightmost buttons degrade to icon-only (their
-    /// label moves into the tooltip), and whatever still does not fit wraps to
-    /// a new line instead of being cut off.
+    /// Action rows that never clip: icon+label buttons left-to-right inside the bound -
+    /// overflow degrades rightmost buttons to icon-only (label in tooltip), then wraps.
     /// </summary>
     public static class Buttons
     {
-        /// <summary>One action in a <see cref="Row"/>.</summary>
+        /// <summary>One action in a Row.</summary>
         /// <param name="Icon">Glyph shown on the button.</param>
-        /// <param name="Label">Visible label · keep it short; long descriptions
-        /// belong in <paramref name="Tooltip"/>.</param>
+        /// <param name="Label">Visible label - keep it short; long descriptions belong in Tooltip.</param>
         /// <param name="Tooltip">Hover explanation, may be null.</param>
         /// <param name="OnClick">Invoked on click.</param>
         /// <param name="Enabled">Greys out when false.</param>
-        /// <param name="Danger">Tints the button in the danger color for
-        /// destructive actions.</param>
+        /// <param name="Danger">Tints the button in the danger color for destructive actions.</param>
         public readonly record struct Spec(
             FontAwesomeIcon Icon,
             string Label,
@@ -34,9 +29,8 @@ public static partial class SpheneUI
             bool Danger = false);
 
         /// <summary>
-        /// Renders <paramref name="specs"/> as a left-aligned toolbar row.
-        /// Rightmost buttons are converted to icon-only until the row fits the
-        /// bounded width; if even icon-only would overflow, the row wraps.
+        /// Renders specs as a left-aligned toolbar row - rightmost buttons convert to icon-only until the row fits;
+        /// if even icon-only would overflow, the row wraps.
         /// </summary>
         public static void Row(string id, params Spec[] specs)
         {
@@ -57,8 +51,6 @@ public static partial class SpheneUI
             }
             if (need > avail)
             {
-                // Shrink right-to-left so the primary (leftmost) action keeps
-                // its label as long as possible.
                 for (var i = count - 1; i >= 0 && need > avail; i--)
                 {
                     iconOnly[i] = true;
@@ -71,8 +63,7 @@ public static partial class SpheneUI
             {
                 var spec = specs[i];
                 var w = iconOnly[i] ? iconW[i] : fullW[i];
-                // Stay on the line only while the button still fits inside the
-                // bound · otherwise let it flow to a fresh line.
+                // Stay on the line only while the button still fits inside the bound - otherwise let it flow to a fresh line.
                 if (i > 0 && ImGui.GetItemRectMax().X + gap + w <= right + 0.5f)
                 {
                     ImGui.SameLine(0f, gap);

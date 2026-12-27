@@ -180,7 +180,6 @@ public partial class ApiController
     {
         CheckConnection();
         
-        // Create the DTO with current user and location information
         var currentUser = new UserData(UID);
         var currentLocation = await _dalamudUtil.GetMapDataAsync().ConfigureAwait(false);
         var groupData = new GroupData(gid);
@@ -281,8 +280,7 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<SyncshellCommunityDto?>(nameof(GroupGetCommunity), group, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Profile-only community read for list/card surfaces - avoids the
-    /// full <see cref="GroupGetCommunity"/> aggregate per syncshell row.</summary>
+    /// <summary>Profile-only community read for list/card surfaces - avoids the full GroupGetCommunity aggregate per syncshell row.</summary>
     public async Task<SyncshellProfileDto?> GroupGetCommunityProfile(GroupDto group,
         CancellationToken ct = default)
     {
@@ -296,8 +294,7 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<bool>(nameof(GroupSetCommunity), communityUpdate).ConfigureAwait(false);
     }
 
-    /// <summary>Publishes, updates or unpublishes the shell's permanent
-    /// community location - ManagePage-gated, housing addresses only.</summary>
+    /// <summary>Publishes, updates or unpublishes the shell's permanent community location - ManagePage-gated, housing addresses only.</summary>
     public async Task<bool> GroupSetCommunityDestination(SyncshellCommunityDestinationUpdateDto dto)
     {
         CheckConnection();
@@ -407,16 +404,14 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<bool>(nameof(GroupSetCommunityStaffAssignment), assignment).ConfigureAwait(false);
     }
 
-    /// <summary>Drops the caller's staff affiliation for a shell - sent
-    /// before every explicit leave so a re-join starts clean.</summary>
+    /// <summary>Drops the caller's staff affiliation for a shell - sent before every explicit leave so a re-join starts clean.</summary>
     public async Task GroupRevokeOwnStaffAffiliation(GroupDto group)
     {
         CheckConnection();
         await _spheneHub!.InvokeAsync<bool>(nameof(GroupRevokeOwnStaffAffiliation), group).ConfigureAwait(false);
     }
 
-    /// <summary>Bookmark/unbookmark a publicly viewable shell - keeps its
-    /// community page reachable from the Followed surface without joining.</summary>
+    /// <summary>Bookmark/unbookmark a publicly viewable shell - keeps its community page reachable from the Followed surface without joining.</summary>
     public async Task<bool> GroupSetSyncshellFavorite(GroupDto group, bool favorite)
     {
         CheckConnection();
@@ -432,10 +427,10 @@ public partial class ApiController
             nameof(GroupGetFavorites)).ConfigureAwait(false);
     }
 
-    /// <summary>Voluntary leave - revokes the caller's staff affiliation
-    /// first so a later re-join starts without roles, then leaves.
-    /// Area-bound auto-leave intentionally skips the revoke (staff retain
-    /// administrative access outside bounds).</summary>
+    /// <summary>
+    /// Voluntary leave - revokes the caller's staff affiliation first so a later re-join starts without roles;
+    /// area-bound auto-leave intentionally skips the revoke (staff retain administrative access outside bounds).
+    /// </summary>
     public async Task GroupLeaveFully(GroupDto group)
     {
         try
@@ -461,8 +456,7 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<bool>(nameof(GroupSetPublishingPolicy), dto).ConfigureAwait(false);
     }
 
-    /// <summary>Member submission path - the server resolves the effective
-    /// status from the shell policy; the result may be queued for review.</summary>
+    /// <summary>Member submission path - the server resolves the effective status from the shell policy; the result may be queued for review.</summary>
     public async Task<SyncshellNewsPostDto?> GroupSubmitCommunityNews(SyncshellNewsPostUpdateDto dto)
     {
         CheckConnection();
@@ -487,8 +481,7 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<SyncshellGalleryImageDto?>(nameof(GroupSubmitCommunityGalleryImage), dto).ConfigureAwait(false);
     }
 
-    /// <summary>Single canonical gallery row - used by the image viewer to
-    /// replace compact feed thumbnails with their full-resolution payload.</summary>
+    /// <summary>Single canonical gallery row - used by the image viewer to replace compact feed thumbnails with their full-resolution payload.</summary>
     public async Task<SyncshellGalleryImageDto?> GroupGetCommunityGalleryImage(SyncshellGalleryImageRequestDto dto)
     {
         CheckConnection();
@@ -501,8 +494,7 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<bool>(nameof(GroupDecideCommunityGalleryImage), dto).ConfigureAwait(false);
     }
 
-    /// <summary>Server-side entity reference resolution - cards are already
-    /// visibility-checked; <c>Resolved=false</c> means render as plain text.</summary>
+    /// <summary>Server-side entity reference resolution - cards are already visibility-checked; Resolved=false means render as plain text.</summary>
     public async Task<List<EntityCardDto>> EntityResolveReferences(List<string> tokens)
     {
         CheckConnection();
@@ -515,8 +507,7 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<CommunityMediaUploadInfoDto>(nameof(GroupGetCommunityMediaUploadInfo), dto).ConfigureAwait(false);
     }
 
-    /// <summary>RSVP write - the server coerces Attending → Waitlist at
-    /// capacity and returns the resulting participant summary.</summary>
+    /// <summary>RSVP write - the server coerces Attending to Waitlist at capacity and returns the resulting participant summary.</summary>
     public async Task<EventParticipantsDto> GroupSetEventRsvp(EventRsvpDto dto)
     {
         CheckConnection();
@@ -552,8 +543,7 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<bool>(nameof(GroupUpsertEventException), dto).ConfigureAwait(false);
     }
 
-    /// <summary>Member event submission - the shell's Events publishing mode
-    /// may route it to the staff review queue.</summary>
+    /// <summary>Member event submission - the shell's Events publishing mode may route it to the staff review queue.</summary>
     public async Task<SyncshellEventDto?> GroupSubmitCommunityEvent(SyncshellEventUpdateDto dto)
     {
         CheckConnection();

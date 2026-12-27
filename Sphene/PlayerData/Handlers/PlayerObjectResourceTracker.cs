@@ -1,11 +1,11 @@
 namespace Sphene.PlayerData.Handlers;
 
-// Tracks which game paths the pair player object actually requests at runtime, keyed by the
-// object address. Penumbra resource load events carry the requesting object, so construction-time
-// and streaming requests of the live object are observable as they happen. The redraw relevance
-// of a collection write depends on this: a redirect for a path the object never requests cannot
-// change what the object displays, while a redirect for a path the object already resolved in
-// pass-through (vanilla) form absolutely requires recreation.
+// Tracks which game paths the pair player object actually requests at runtime, keyed by object address -
+// penumbra resource load events carry the requesting object,
+// so construction-time and streaming requests are observable as they happen.
+// Redraw relevance of a collection write depends on this:
+// a redirect for a never-requested path cannot change what the object displays,
+// while one over a pass-through (vanilla) resolution requires recreation.
 internal sealed class PlayerObjectResourceTracker
 {
     public const int MaxTrackedPaths = 2048;

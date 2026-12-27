@@ -18,50 +18,39 @@ using Sphene.Services;
 namespace Sphene.UI.Syncshell;
 
 /// <summary>
-/// Renders a syncshell community page: banner/avatar identity header followed by
-/// the owner-configured sections (about, events, news, rules, links, gallery,
-/// staff). Shared by the community window, the hub detail page and the admin
-/// live preview so every surface presents the same layout.
+/// Renders a syncshell community page (identity header + owner-configured sections). Shared by the community window,
+/// hub detail page and admin preview.
 /// </summary>
 internal static partial class SyncshellCommunityView
 {
-    /// <summary>Media-hash byte source - set once by the hosting window; the
-    /// static view keeps base64 as the universal fallback so hash-carrying
-    /// rows render identically to old clients.</summary>
+    /// <summary>Media-hash byte source - set once by the hosting window; base64 stays the fallback.</summary>
     internal static Sphene.Services.CommunityMediaClientService? MediaClient { get; set; }
 
-    /// <summary>Shared markdown composers - instance-per-surface so preview
-    /// toggles and pending uploads don't leak between editors.</summary>
+    /// <summary>Shared markdown composers - instance-per-surface so previews/uploads do not leak between editors.</summary>
     private static readonly UI.Components.MarkdownComposer NewsBodyComposer = new("news");
 
-    /// <summary>Texture data source: file-server bytes when a media hash is
-    /// present and already cached, else the legacy base64 payload.</summary>
+    /// <summary>Texture data source: file-server bytes when cached, else the legacy base64 payload.</summary>
     internal static Func<byte[]?> ResolveBytes(string? mediaHash, string? base64) => () =>
         mediaHash != null && MediaClient?.TryGetBytes(mediaHash) is { Length: > 0 } bytes
             ? bytes
             : !string.IsNullOrEmpty(base64) ? Convert.FromBase64String(base64) : null;
 
-    /// <summary>Texture-cache key segment versioned by content AND local
-    /// state: a hash payload still downloading keys as "p" (pending - the
-    /// base64 placeholder may latch there harmlessly) and flips to "f" the
-    /// frame the full file lands, so surfaces upgrade thumbnail→full on
-    /// their own. Inline base64 payloads get a cheap fingerprint so a
-    /// replaced image can't leave the old texture latched under the same
-    /// key. Versioned keys make manual <c>Media.Evict</c> calls unnecessary.</summary>
+    /// <summary>
+    /// Texture-cache key segment versioned by content and state: "p" while a hash payload downloads, "f" once the file lands;
+    /// base64 gets a fingerprint. Versioned keys make manual Media.Evict unnecessary.
+    /// </summary>
     internal static string MediaVersion(string? mediaHash, string? base64)
         => mediaHash != null
             ? $"{mediaHash}:{(MediaClient?.TryGetLocalFile(mediaHash) != null ? "f" : "p")}"
             : $"b64{base64?.Length ?? 0}x{(base64 == null ? 0 : StringComparer.Ordinal.GetHashCode(base64)):x8}";
 
-    /// <summary>DisplayName → Alias → null; a raw uid is never a display
-    /// name - surfaces without an identity row render "Unknown user".</summary>
+    /// <summary>DisplayName > Alias > null; a raw uid is never a display name.</summary>
     internal static string? HumanName(UserData? u)
         => u == null ? null
             : !string.IsNullOrWhiteSpace(u.DisplayName) ? u.DisplayName
             : !string.IsNullOrWhiteSpace(u.Alias) ? u.Alias : null;
 
-    /// <summary>Resolves a roster uid to a display name via the group's and
-    /// community's server-provided identity maps.</summary>
+    /// <summary>Resolves a roster uid to a display name via the server-provided identity maps.</summary>
     private static string? IdentityName(SyncshellCommunityDto community,
         GroupFullInfoDto? group, string uid)
     {
@@ -86,19 +75,14 @@ internal static partial class SyncshellCommunityView
     ];
 
     /// <summary>
-    /// Per-surface navigation state for the community page: which tab is open
-    /// (null = the Overview digest), the eased entry animation, the smoothed
-    /// tab-bar underline position, and the gallery album drill-in.
-    /// Each caller owns an instance so embedded, standalone and preview
-    /// surfaces navigate independently.
+    /// Per-surface navigation state for the community page - open tab, entry animation, underline position, album drill-in.
+    /// Each caller owns an instance.
     /// </summary>
     internal sealed class CommunityPageState
     {
-        /// <summary>The open section page · null shows the Overview digest.</summary>
         private SyncshellCommunitySection? _tab;
 
-        /// <summary>Active section - switching always tears down the embedded
-        /// viewer, an open lightbox belongs to the surface that opened it.</summary>
+        /// <summary>Active section - switching always tears down the embedded viewer.</summary>
         public SyncshellCommunitySection? Tab
         {
             get => _tab;
@@ -110,9 +94,7 @@ internal static partial class SyncshellCommunityView
             }
         }
 
-        /// <summary>Closes the embedded image viewer - explicit navigation
-        /// (page/tab changes, same-page reselects) calls this so a stale
-        /// lightbox can never outlive its surface.</summary>
+        /// <summary>Closes the embedded image viewer on explicit navigation so a stale lightbox never outlives its surface.</summary>
         public void CloseViewer()
         {
             ViewerImages = null;
@@ -130,14 +112,12 @@ internal static partial class SyncshellCommunityView
         public long? AlbumId;
         /// <summary>Event drill-in · the open event detail page, null shows the tab content.</summary>
         public long? EventId;
-        /// <summary>Deep-link focus target on list surfaces (news post id) - feed cards and
-        /// notifications land on the tab with this item scrolled into view.</summary>
+        /// <summary>Deep-link focus target on list surfaces (news post id).</summary>
         public long? FocusItemId;
-        /// <summary>Lightbox state · the list the viewer scrolls through, null when closed.</summary>
+        /// <summary>Lightbox state - the list the viewer scrolls; null when closed.</summary>
         public List<SyncshellGalleryImageDto>? ViewerImages;
         public int ViewerIndex;
-        /// <summary>Lightbox edit drawer · open flag plus per-photo buffers seeded
-        /// whenever <see cref="ViewerEditImgId"/> no longer matches the shown image.</summary>
+        /// <summary>Lightbox edit drawer - open flag plus per-photo buffers seeded per image.</summary>
         public bool ViewerEditOpen;
         public long ViewerEditImgId = -1;
         public string ViewerEditCaption = string.Empty;
@@ -149,7 +129,7 @@ internal static partial class SyncshellCommunityView
         public bool ViewerEditSaving;
         /// <summary>Last save failure shown inline; kept while the editor stays open.</summary>
         public string? ViewerEditError;
-        /// <summary>0..1 eased lightbox-open progress · resets on every open.</summary>
+        /// <summary>0..1 eased lightbox-open progress - resets on every open.</summary>
         public float ViewerOpenT = 1f;
         /// <summary>Inline post composer · the `+`/pen opens it in place on the News tab.</summary>
         public readonly CommunityPostComposer NewsComposer = new();
@@ -173,15 +153,11 @@ internal static partial class SyncshellCommunityView
         public bool ParticipantsLoading;
         /// <summary>Manage drill-in · replaces the tab content with a structural editor page.</summary>
         public CommunitySubpage Subpage;
-        /// <summary>Renders the page as a visitor sees it · local mode only,
-        /// suppresses every manage affordance without touching server state.</summary>
+        /// <summary>Renders the page as a visitor sees it - local only, suppresses manage affordances.</summary>
         public bool PreviewAsVisitor;
-        /// <summary>Wheel delta captured on the pinned overlay child · the
-        /// content child consumes it on its next pass (SetScrollY is
-        /// current-window only).</summary>
+        /// <summary>Wheel delta captured on the pinned overlay child, consumed by the content child next pass.</summary>
         public float ScrollNudge;
-        // Inline identity/section editors · buffers live on the page state so
-        // they survive the per-frame rebuild of the manage contract.
+        // Inline editor buffers live on the page state so they survive the per-frame manage-contract rebuild.
         public string NameBuffer = string.Empty;
         public bool EditingName;
         public bool NameFocusPending;
@@ -199,16 +175,13 @@ internal static partial class SyncshellCommunityView
         public readonly List<CommunityLinkDraft> LinksBuffer = [];
         /// <summary>Gallery album-manage expand under the tab header.</summary>
         public bool ManagingAlbums;
-        /// <summary>Optimistic staff-role sets per uid while an assignment save is in
-        /// flight - cleared whenever the assignments list instance changes (refresh).</summary>
+        /// <summary>Optimistic staff-role sets per uid while a save is in flight - cleared on refresh.</summary>
         public readonly Dictionary<string, List<long>> PendingStaffRoles = new(StringComparer.Ordinal);
         /// <summary>The <c>StaffAssignments</c> list the pending overrides were computed from.</summary>
         public object? StaffAssignmentSource;
-        /// <summary>Staged album edits - drafts survive refresh so typing isn't
-        /// reverted; cleared when the album saves or the edit is discarded.</summary>
+        /// <summary>Staged album edits - cleared when the album saves or the edit is discarded.</summary>
         public readonly ConcurrentDictionary<long, AlbumEditDraft> AlbumDrafts = new();
-        /// <summary>Transient success marker - album id + tick of the last
-        /// confirmed save; the manager shows a brief "Saved" flash.</summary>
+        /// <summary>Transient "Saved" flash marker - album id + tick of the last confirmed save.</summary>
         public long AlbumSavedId = -1;
         public long AlbumSavedAtTicks;
         /// <summary>Album drill-in's photo picker · assign/remove existing photos.</summary>
@@ -224,9 +197,7 @@ internal static partial class SyncshellCommunityView
         /// <summary>Settings subpage's custom-section rows · seeded on first render.</summary>
         public List<CommunitySectionDraft>? SectionsBuffer;
 
-        // Travel state for the open event detail · keyed so a stale async
-        // response can't update a different event/destination.
-        /// <summary>Event id the cached <see cref="TravelStatus"/> belongs to.</summary>
+        // Travel state for the open event detail, keyed so a stale async response cannot update a different event/destination.
         public long TravelFor = -1;
         /// <summary>Hash of the destination the status was requested for.</summary>
         public int TravelKey;
@@ -234,12 +205,10 @@ internal static partial class SyncshellCommunityView
         public LifestreamTravelStatus? TravelStatus;
         /// <summary>True while a state probe or travel request is in flight.</summary>
         public bool TravelLoading;
-        /// <summary>Bumped by the host on <see cref="Services.Mediator.LifestreamTravelStateChangedMessage"/> -
-        /// the view re-probes when it advances.</summary>
+        /// <summary>Bumped on LifestreamTravelStateChangedMessage - the view re-probes when it advances.</summary>
         public int TravelVersion;
 
-        /// <summary>Resolved bound-area destinations for the preview travel
-        /// CTA · null until the async load lands.</summary>
+        /// <summary>Resolved bound-area destinations for the preview travel CTA - null until loaded.</summary>
         public List<EventDestinationDto>? AreaDestinations;
         /// <summary>In-flight bound-area destination load.</summary>
         public bool AreaDestLoading;
@@ -248,13 +217,8 @@ internal static partial class SyncshellCommunityView
         /// <summary>The <see cref="TravelVersion"/> the cached status was evaluated at.</summary>
         public int TravelSeenVersion;
 
-        // Community-location settings editor (page settings subpage) ·
-        // reuses the event composer's destination fields; seeded from the
-        // DTO and re-seeded whenever the server pushes a fresh community.
-        /// <summary>Destination field bag for the location settings editor.</summary>
         public readonly CommunityEventComposer LocationEditor = new();
-        /// <summary>The DTO instance the location editor was seeded from -
-        /// a fresh fetch re-seeds (ReferenceEquals check).</summary>
+        /// <summary>The DTO instance the location editor was seeded from - a fresh fetch re-seeds (ReferenceEquals).</summary>
         public SyncshellCommunityDto? LocationEditorSeed;
         /// <summary>Publish checkbox state - never auto-enabled.</summary>
         public bool LocationPublish;
@@ -284,8 +248,7 @@ internal static partial class SyncshellCommunityView
     /// <summary>One member entry for the staff subpage's assignment picker.</summary>
     internal sealed record CommunityStaffMember(string Uid, string DisplayName, bool IsModerator);
 
-    /// <summary>Local album-edit draft - changes stage here, not on the wire.
-    /// Saved once on Save; a refresh mid-edit must not re-seed over it.</summary>
+    /// <summary>Local album-edit draft - a refresh mid-edit must not re-seed over it.</summary>
     internal sealed class AlbumEditDraft
     {
         public string Name = string.Empty;
@@ -322,11 +285,7 @@ internal static partial class SyncshellCommunityView
         };
     }
 
-    /// <summary>
-    /// Host-bound manage operations · the page's structural edits. The view
-    /// calls these; the host maps them onto API calls and refreshes its
-    /// cached community. Built per surface via <c>CommunityComposers</c>.
-    /// </summary>
+    /// <summary>Host-bound manage operations - the view calls these; the host maps them onto API calls and refreshes its cached community.</summary>
     internal sealed class CommunityManageOps
     {
         /// <summary>Static-parts patch (links, sections, visibility, accent, widgets, listing).</summary>
@@ -342,9 +301,7 @@ internal static partial class SyncshellCommunityView
         public Func<SyncshellGalleryAlbumDto, Task<bool>>? DeleteAlbum;
         /// <summary>Moves a gallery image into an album (null unassigns) · metadata-only update.</summary>
         public Action<SyncshellGalleryImageDto, long?>? AssignImageAlbum;
-        /// <summary>Commits a photo's metadata (caption, album, audience, allow-list)  ·
-        /// the view passes the DTO already carrying the edited values. Returns
-        /// whether the write landed so the editor can close or keep the draft.</summary>
+        /// <summary>Commits a photo's metadata; returns whether the write landed so the editor can close or keep the draft.</summary>
         public Func<SyncshellGalleryImageDto, Task<bool>>? SaveImage;
         /// <summary>Deletes a photo · the view removes it from the open viewer list.</summary>
         public Action<SyncshellGalleryImageDto>? DeleteImage;
@@ -382,11 +339,7 @@ internal static partial class SyncshellCommunityView
     }
 
 
-    /// <summary>
-    /// Member services the staff rows can reach · surfaces with access to the
-    /// pair/profile stores pass delegates; surfaces without render UID-only
-    /// rows without the profile chrome or the open-profile affordance.
-    /// </summary>
+    /// <summary>Member services for the staff rows; surfaces without stores render UID-only rows.</summary>
     internal sealed record CommunityMemberHooks(
         Func<string, Sphene.Services.SpheneProfileData?>? GetProfile = null,
         Func<string, string?>? GetDisplayName = null,
@@ -394,13 +347,8 @@ internal static partial class SyncshellCommunityView
         Action<string>? OpenProfile = null);
 
     /// <summary>
-    /// Manage contract for <see cref="DrawContent"/> · no global edit mode.
-    /// Content affordances (+ New post, section pens, per-item controls) render
-    /// whenever their hook is set, so managing is always contextual. Hosts with
-    /// <see cref="CanEditIdentity"/> additionally get pen overlays on banner/
-    /// avatar plus per-element inputs for tagline/about, and managers see
-    /// hidden section tabs dimmed. All buffers are owned by the caller;
-    /// commits fire the matching callback.
+    /// Manage contract for DrawContent - content affordances render whenever their hook is set;
+    /// CanEditIdentity adds hero pens + per-element inputs. Buffers are caller-owned, commits fire callbacks.
     /// </summary>
     internal sealed class SyncshellCommunityEdit
     {
@@ -423,49 +371,32 @@ internal static partial class SyncshellCommunityView
         public bool CanManageEvents;
         public bool CanManageGallery;
         public bool CanManageStaff;
-        /// <summary>Member submission affordance - set when the viewer may
-        /// submit content for the review queue without manage rights.</summary>
+        /// <summary>Member submission affordance - set when the viewer may submit for the review queue without manage rights.</summary>
         public bool CanSubmit;
         public bool Listed;
 
-        /// <summary>
-        /// Host-bound structural operations · when set, manage affordances act
-        /// in place: the hero gear opens the Settings subpage, the staff pen the
-        /// Staff subpage, the links pen the inline editor, the gallery folder the
-        /// album expand. No separate admin surface is involved.
-        /// </summary>
+        /// <summary>Host-bound structural operations - manage affordances act in place (settings/staff/links/album editors on the page itself).</summary>
         public CommunityManageOps? Ops;
 
-        // Manage hooks · the caller opens its contextual editor anchored at
-        // the affordance (picker, inline expand) when clicked. Post/event
-        // composers live inline on the page · the view owns open/seed state,
-        // the host only receives the finished save call.
+        // Manage hooks -
+        // the caller opens its contextual editor at the affordance. Composers live inline, the host only receives the finished
+        // save call.
         public Action? OnAddPhoto;
 
-        // Inline composers · the host saves and refreshes; bool = save-as-draft.
         public Action<CommunityPostComposer, bool>? OnSaveNews;
         public Action<CommunityEventComposer>? OnSaveEvent;
 
-        // Per-item affordances · contextual delete on the content itself.
         public Action<SyncshellNewsPostDto>? OnDeleteNews;
         public Action<SyncshellEventDto>? OnDeleteEvent;
 
-        /// <summary>"Edit event" routing - (event, occurrence) → the dedicated
-        /// Event Planner editor. Only wired by hosts that host the planner;
-        /// null hides the affordance entirely. Null occurrence = series scope.</summary>
+        /// <summary>"Edit event" routing to the Event Planner editor; null hides the affordance. Null occurrence = series scope.</summary>
         public Action<SyncshellEventDto, SyncshellEventOccurrenceDto?>? OnEditEvent;
-        /// <summary>Whether the viewer may edit this event - staff rights, or
-        /// author/organizer of that event. Gates the contextual Edit button;
-        /// the shortcut never grants permissions.</summary>
+        /// <summary>Whether the viewer may edit this event - staff rights or author/organizer.</summary>
         public Func<SyncshellEventDto, bool>? CanEditEvent;
-        /// <summary>"View event" routing - the planner's read action opens the
-        /// attendee-facing detail (host picks the surface: community tab,
-        /// standalone window). Null hides the affordance.</summary>
+        /// <summary>"View event" routing - opens the attendee-facing detail; null hides the affordance.</summary>
         public Action<SyncshellEventDto>? OnViewEvent;
 
-        // Event participation - members get these hooks even without manage
-        // rights; every call lands back on the participant summary.
-        /// <summary>Sets the viewer's RSVP (<see cref="EventRsvpStatus"/> int); the
+        // Event participation hooks - members get these even without manage rights.
         /// server may coerce Attending → Waitlist at capacity.</summary>
         public Action<SyncshellEventDto, int>? OnRsvp;
         /// <summary>Withdraws the viewer's participation entirely.</summary>
@@ -481,51 +412,33 @@ internal static partial class SyncshellCommunityView
         /// <summary>Per-occurrence exception write - cancel/restore a series date.</summary>
         public Action<SyncshellEventExceptionDto>? OnEventException;
 
-        /// <summary>Member identities for the organizer picker -
-        /// (uid, display label) pairs resolved by the host from its pair
-        /// manager; the picker stores UIDs only. Null hides the picker.</summary>
+        /// <summary>Member identities for the organizer picker - (uid, label) pairs; null hides the picker.</summary>
         public Func<IReadOnlyList<(string Uid, string Label)>>? MemberOptions;
-        /// <summary>Searchable member + friend identities for @-mention
-        /// suggestions - resolved by the host; null hides the picker.</summary>
+        /// <summary>Member + friend identities for @-mention suggestions; null hides the picker.</summary>
         public Func<IReadOnlyList<UI.Components.MarkdownComposer.MentionCandidate>>? MentionCandidates;
-        /// <summary>uid → display label for organizer/attendee fallback when
-        /// the DTO projection is absent (older server payload).</summary>
+        /// <summary>uid > display label fallback when the DTO projection is absent.</summary>
         public Func<string, string>? MemberLabel;
-        /// <summary>Opens the live-preview popout for the current draft -
-        /// host-owned window; null hides the affordance.</summary>
+        /// <summary>Opens the live-preview popout for the current draft; null hides the affordance.</summary>
         public Action<CommunityEventComposer>? OnPreviewEvent;
 
-        /// <summary>Comment-thread ops factory - (kind, targetId) → bound ops
-        /// for the shared <see cref="UI.Components.CommentThreadView"/>; null
-        /// hides comment UI entirely.</summary>
+        /// <summary>Comment-thread ops factory - (kind, targetId) > bound ops; null hides comment UI.</summary>
         public Func<CommentTargetKind, long, UI.Components.CommentThreadView.CommentOps?>? Comments;
 
-        /// <summary>Optional travel integration - supplied by hosts that can
-        /// reach the Lifestream services; null removes every travel
-        /// affordance (property picker, travel button, map action).</summary>
+        /// <summary>Optional travel integration - null removes every travel affordance.</summary>
         public CommunityTravelHooks? Travel;
 
-        /// <summary>Permanent community location write - (destination,
-        /// publish). ManagePage-gated on the server; null on hosts that
-        /// don't wire it hides the settings save action.</summary>
+        /// <summary>Permanent community location write - ManagePage-gated; null hides the settings save action.</summary>
         public Action<EventDestinationDto?, bool>? OnSetCommunityLocation;
     }
 
-    /// <summary>
-    /// Host-bound travel/address services for the event composer and detail:
-    /// game-data lookups for the address pickers, bound-area resolution for
-    /// "Use Syncshell property", the optional Lifestream state/travel calls
-    /// and the map action. Everything is optional - the view degrades
-    /// gracefully per missing hook.
-    /// </summary>
+    /// <summary>Host-bound travel/address services for the event composer and detail - everything optional, the view degrades per missing hook.</summary>
     internal sealed record CommunityTravelHooks(
         /// <summary>Current travel state for a destination - evaluated off
         /// the draw path by the caller.</summary>
         Func<EventDestinationDto?, Task<LifestreamTravelStatus>>? GetState = null,
         /// <summary>Explicit user-initiated travel request.</summary>
         Func<EventDestinationDto, Task<LifestreamTravelStatus>>? RequestTravel = null,
-        /// <summary>Bound-area locations of the current shell - the source
-        /// for "Use Syncshell property" candidates.</summary>
+        /// <summary>Bound-area locations of the current shell for "Use Syncshell property".</summary>
         Func<Task<IReadOnlyList<Sphene.API.Dto.CharaData.LocationInfo>?>>? LoadBoundLocations = null,
         /// <summary>The player's current in-game location (framework thread).</summary>
         Func<Sphene.API.Dto.CharaData.LocationInfo?>? CurrentLocation = null,
@@ -537,13 +450,10 @@ internal static partial class SyncshellCommunityView
         Func<IReadOnlyList<(ushort Id, string Name)>>? WorldChoices = null,
         /// <summary>Territory picker entries for public locations.</summary>
         Func<IReadOnlyList<(uint Id, string Name)>>? TerritoryChoices = null,
-        /// <summary>Opens the in-game map at the destination - returns false
-        /// when no map can be produced.</summary>
+        /// <summary>Opens the in-game map at the destination - false when no map can be produced.</summary>
         Func<EventDestinationDto, Task<bool>>? ShowOnMap = null);
 
-    /// <summary>Bound-area travel affordance for non-member previews of
-    /// area-bound shells - the split CTA resolves bound locations into
-    /// travel destinations. Joining itself still only happens in bounds.</summary>
+    /// <summary>Bound-area travel affordance for non-member previews; joining still only happens in bounds.</summary>
     internal sealed record CommunityAreaTravel(
         Func<Task<IReadOnlyList<EventDestinationDto>>>? LoadDestinations = null,
         Func<EventDestinationDto, Task<LifestreamTravelStatus>>? RequestTravel = null,
@@ -551,25 +461,8 @@ internal static partial class SyncshellCommunityView
         Action<LifestreamTravelStatus>? OnTravelResult = null);
 
     /// <summary>
-    /// <paramref name="heroBleed"/> · when set (standalone windows), the banner
-    /// covers the whole window rect including the title bar, and
-    /// <paramref name="onClose"/>/<paramref name="onFold"/> draw close and
-    /// collapse affordances over the hero. <paramref name="foldCollapsed"/>
-    /// is the fold's target state and drives the chevron direction.
-    /// <paramref name="page"/> carries the tab navigation state · without it
-    /// the page renders the Overview digest only. <paramref name="onViewerPopout"/>
-    /// receives (images, startIndex) when the lightbox asks for a standalone window.
-    /// <paramref name="onPreviewToggle"/>, when set, adds a subtle eye chip to the
-    /// hero chrome that flips the page into its visitor rendering.
-    /// Returns the pinned-header/hero-chrome overlay · invoke it on the host
-    /// window AFTER the scroll area ends so its items register input outside
-    /// the child's clip (null-safe when nothing is pinned).
-    /// </summary>
-    /// <paramref name="travel"/> carries the read-only Lifestream/address
-    /// hooks for every viewer - independent of <paramref name="edit"/>, so
-    /// members and public viewers keep travel actions without any editing
-    /// rights. The editor-facing pickers still live on
-    /// <see cref="SyncshellCommunityEdit.Travel"/>.
+    /// Draws the community page - heroBleed extends the banner over the title bar; page carries tab state;
+    /// returns the pinned-header overlay to invoke after the scroll area.
     /// </summary>
     public static Action? DrawContent(SyncshellCommunityDto community, GroupFullInfoDto? group,
         string texturePrefix, SyncshellCommunityEdit? edit = null,
@@ -592,20 +485,16 @@ internal static partial class SyncshellCommunityView
         var visibleSet = new HashSet<SyncshellCommunitySection>(visible);
         var showHidden = edit?.Ops != null;
 
-        // The collapsing-toolbar layout: a spacer reserves the expanded
-        // header inside the scroll child while the hero + tabs are drawn as
-        // pinned overlays on top of it. The hero retracts into a compact
-        // strip as scroll consumes the spacer  ·  1:1 with the wheel, no
-        // oscillation, tabs stay docked underneath. Embedded hosts (the
-        // hub) pin over their own scroll child - its frame is the bleed.
+        // Collapsing-toolbar layout:
+        // a spacer reserves the expanded header inside the scroll child while hero + tabs draw as pinned overlays. The hero
+        // retracts 1:1 with wheel.
         var pinned = page != null;
         (Vector2 Min, Vector2 Size)? bleed = pinned
             ? heroBleed ?? (ImGui.GetWindowPos(), ImGui.GetWindowSize())
             : heroBleed;
         var pinnedGeom = default(PinnedHeaderGeom);
         var contentX = ImGui.GetCursorScreenPos().X;
-        // Wheel that landed on the pinned overlay child · apply it to this
-        // child's scroll before geometry/overlay positions are read.
+        // Wheel that landed on the pinned overlay child - apply to this child's scroll before reading geometry.
         if (page != null && MathF.Abs(page.ScrollNudge) > 0.001f)
         {
             var nudge = page.ScrollNudge;
@@ -636,9 +525,6 @@ internal static partial class SyncshellCommunityView
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         }
 
-        // Area-bound preview CTA - "Travel to the area | Show on map" split.
-        // The bound area doubles as the published travel target; membership
-        // itself still only happens while standing inside the bounds.
         if (areaTravel != null && community.IsAreaBound
             && page != null && edit?.CanEditIdentity != true)
         {
@@ -671,9 +557,7 @@ internal static partial class SyncshellCommunityView
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
         }
 
-        // "In the area" roster for area-bound shells - name/avatar identities
-        // only; the live appearance view still requires standing inside the
-        // bounds and pairing like any other member.
+        // "In the area" roster for area-bound shells - identity only. Live appearance still requires standing inside.
         if (community.PresentMembers is { Count: > 0 } present)
         {
             var avatars = new List<IDalamudTextureWrap?>(Math.Min(present.Count, 6));
@@ -704,25 +588,17 @@ internal static partial class SyncshellCommunityView
                 onPreviewToggle, previewActive);
         }
 
-        // Tab navigation · the community page is navigated like a modern
-        // venue page, not scrolled end to end. Pinned surfaces draw the bar
-        // in the header overlay instead of inline (see DrawPinnedHeader).
+        // Tab navigation - the page navigates like a venue page. Pinned surfaces draw the bar in the header overlay.
         var tabs = BuildTabs(visibleSet, showHidden);
         if (page.Tab.HasValue && tabs.All(t => t.Section != page.Tab))
         {
-            // A pending photo deep-link keeps the Gallery tab alive - the
-            // caller navigated to a concrete image, and DrawGallery either
-            // opens the viewer or clears the focus when it can't resolve.
             var focusKeepsGallery = page.FocusItemId != null
                 && page.Tab == SyncshellCommunitySection.Gallery;
             page.Tab = focusKeepsGallery ? page.Tab : null;
         }
         if (page.Tab != SyncshellCommunitySection.Gallery)
         {
-            // Gallery-local modes must not strand across tabs - a leftover
-            // edit mode or picker blocks clicks while looking exactly like
-            // "the page ignores input". The Tab setter already closed any
-            // open lightbox when the section actually changed.
+            // Gallery-local modes must not strand across tabs - a leftover edit mode blocks clicks while looking like dead input.
             page.AlbumId = null;
             if (page.ManagingAlbums)
             {
@@ -760,8 +636,6 @@ internal static partial class SyncshellCommunityView
             }
         }
 
-        // Content entry animation: short ease · the page slides in from the
-        // right and fades up while ImGui items respect the style alpha.
         page.SwitchT = MathF.Min(1f, page.SwitchT + ImGui.GetIO().DeltaTime / 0.16f);
         var ease = 1f - MathF.Pow(1f - page.SwitchT, 3f);
         var indent = (1f - ease) * 14f * scale;
@@ -771,8 +645,6 @@ internal static partial class SyncshellCommunityView
         }
         ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0.35f + 0.65f * ease);
 
-        // Event drill-in replaces the tab content · any surface can deep-link
-        // a single event via page.EventId.
         SyncshellEventDto? openEvent = null;
         if (page.EventId is { } eventId)
         {
@@ -783,9 +655,6 @@ internal static partial class SyncshellCommunityView
             }
         }
 
-        // Manage subpages are in-page drill-ins · they need the ops surface,
-        // so without it (public preview, rights gone) fall back to the page.
-        // Each subpage additionally checks its own permission flag.
         if (page.Subpage != CommunitySubpage.None && edit?.Ops == null
             || page.Subpage == CommunitySubpage.Settings && edit?.CanManagePage != true)
         {
@@ -812,14 +681,8 @@ internal static partial class SyncshellCommunityView
 
         DrawInfoFooter(profile, group);
 
-        // The pinned collapsing header · hero apron, docked tab bar and the
-        // compact strip · is returned as a deferred overlay: the caller runs
-        // it on the host window after EndScrollArea, where it opens its own
-        // input-taking child over the pinned zone. Its own window clip and
-        // hover context make tabs, pens and the banner zone register  · 
-        // drawing into the scroll child or the host window would leave the
-        // strip dead to input. scrollY is captured now · the content child's
-        // scroll · because the overlay child has none of its own.
+        // The pinned collapsing header is returned as a deferred overlay run after EndScrollArea -
+        // it opens its own input-taking child because drawing into the scroll child or host window would leave it dead to input.
         if (pinned)
         {
             var scrollY = ImGui.GetScrollY();
@@ -862,19 +725,15 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>Drawer height · the member allow-list row only exists for
-    /// <see cref="SyncshellGalleryAudience.SelectedMembers"/>.</summary>
+    /// <summary>Drawer height - the member allow-list row only exists for SelectedMembers audience.</summary>
     private static float CommunityPhotoEditorHeight(CommunityPageState page, float scale)
         => 76f * scale + (page.ViewerEditAudience == (int)SyncshellGalleryAudience.SelectedMembers
             ? ImGui.GetFrameHeight() + 10f * scale : 0f)
             + (page.ViewerEditError != null ? ImGui.GetTextLineHeight() + 6f * scale : 0f);
 
     /// <summary>
-    /// Community photo editor inside the lightbox drawer · caption field,
-    /// album picker, the audience segmented control plus its member
-    /// allow-list, and the two-click delete. Saves through <see
-    /// cref="CommunityManageOps.SaveImage"/> and patches the open viewer list
-    /// optimistically; the host's refresh confirms.
+    /// Community photo editor in the lightbox drawer - caption, album picker, audience control,
+    /// two-click delete. Saves optimistically, host refresh confirms.
     /// </summary>
     private static void DrawCommunityPhotoEditor(SyncshellGalleryImageDto img, Vector2 min,
         float w, SyncshellCommunityDto community, SyncshellCommunityEdit edit,
@@ -1012,9 +871,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>Writes the buffered photo edit through the ops and patches the
-    /// open viewer list so the lightbox reflects the save instantly. Success
-    /// closes the edit drawer; failure keeps it open with the draft intact.</summary>
+    /// <summary>Writes the buffered photo edit and patches the open viewer list; failure keeps the drawer open.</summary>
     private static void CommitPhotoEdit(SyncshellGalleryImageDto img,
         CommunityPageState page, CommunityManageOps ops)
     {
@@ -1065,10 +922,7 @@ internal static partial class SyncshellCommunityView
         });
     }
 
-    /// <summary>
-    /// The page's navigation model: Overview plus one tab per visible section.
-    /// In edit mode hidden sections stay reachable but render dimmed.
-    /// </summary>
+    /// <summary>Navigation model: Overview plus one tab per visible section; hidden sections render dimmed in edit mode.</summary>
     private static List<(SyncshellCommunitySection? Section, SpheneUI.Controls.TabItem Item)>
         BuildTabs(HashSet<SyncshellCommunitySection> visibleSet, bool editing)
     {
@@ -1091,18 +945,11 @@ internal static partial class SyncshellCommunityView
         return tabs;
     }
 
-    /// <summary>
-    /// Overview widget keys · the owner reorders these in the page's settings
-    /// subpage; the persisted order rides <see cref="SyncshellCommunityDto.OverviewWidgets"/>.
-    /// </summary>
+    /// <summary>Overview widget keys - persisted order rides SyncshellCommunityDto.OverviewWidgets.</summary>
     internal static readonly string[] DefaultOverviewWidgets =
         ["upnext", "location", "teasers", "about", "staff", "links"];
 
-    /// <summary>
-    /// Overview digest · widgets render in the owner-configured order
-    /// (<see cref="SyncshellCommunityDto.OverviewWidgets"/>), unknown keys are
-    /// skipped and new widgets append at the end so old layouts never break.
-    /// </summary>
+    /// <summary>Overview digest - widgets in owner-configured order; unknown keys skipped, new widgets appended.</summary>
     private static bool DrawOverview(SyncshellCommunityDto community, GroupFullInfoDto? group,
         string texturePrefix, Vector4 accent, CommunityPageState? page, SyncshellCommunityEdit? edit,
         CommunityMemberHooks? members, CommunityTravelHooks? travel = null)
@@ -1159,12 +1006,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// The shell's published permanent location as a compact overview card -
-    /// absent entirely when nothing is published (or the viewer may not see
-    /// it). Travel affordances need page state; non-page surfaces render the
-    /// address only.
-    /// </summary>
+    /// <summary>The shell's published permanent location as a compact card - absent when nothing is published.</summary>
     private static bool DrawCommunityLocation(SyncshellCommunityDto community,
         CommunityTravelHooks? travel, CommunityPageState? page, Vector4 accent)
     {
@@ -1190,15 +1032,7 @@ internal static partial class SyncshellCommunityView
         return true;
     }
 
-    /// <summary>
-    /// One staff row's data: the member's affiliation label (Owner, Moderator
-    /// or their custom job), its badge color and the list ordering · owner
-    /// first, then custom jobs by sort order, plain moderators last.
-    /// </summary>
-    /// <param name="Tier">0 owner - 1 role holder - 2 staff without a job.</param>
-    /// <param name="Since">Earliest assignment row id - grant order breaks rank ties.</param>
-    /// <param name="Badge">Owner-only crown pip on the avatar.</param>
-    /// <param name="Icons">Every held job glyph - right-aligned in the row.</param>
+    /// <summary>One staff row - affiliation label, badge color, ordering (owner, custom jobs by sort order, moderators last).</summary>
     private sealed record StaffEntry(string Uid, string? Alias, string Role,
         Vector4 RoleColor, int Tier, int Rank, long Since,
         (FontAwesomeIcon Icon, Vector4 Color)? Badge,
@@ -1211,8 +1045,6 @@ internal static partial class SyncshellCommunityView
         {
             return [];
         }
-        // Seniority per member - the lowest assignment row id is the first
-        // job they ever got, so ties at the same rank fall to grant order.
         var sinceByUid = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var a in community.StaffAssignments ?? [])
         {
@@ -1234,10 +1066,8 @@ internal static partial class SyncshellCommunityView
                 SpheneUI.Palette.SpheneGold, 0, 0, 0L,
                 (StaffRoleIcons.Owner, SpheneUI.Palette.SpheneGold), ownerIcons)
         };
-        // The roster follows the authoritative staff assignments plus the
-        // shell's privileged pair roster - never the intersection of both. A
-        // staff member without a live pair (left a bound area, offline) keeps
-        // their entry; pair metadata only decorates it when present.
+        // The roster follows staff assignments plus the privileged pair roster -
+        // a staff member without a live pair keeps their entry.
         var staffUids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var a in community.StaffAssignments ?? [])
         {
@@ -1279,20 +1109,12 @@ internal static partial class SyncshellCommunityView
             .ThenBy(e => e.Alias ?? e.Uid, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>
-    /// All staff roles a member currently holds, ordered by rank (SortOrder,
-    /// top of the list = highest). The first entry is the primary role the
-    /// pills and staff cards display.
-    /// </summary>
+    /// <summary>All staff roles a member holds, ordered by rank; the first entry is the primary role.</summary>
     internal static List<SyncshellStaffRoleDto> MemberRoles(SyncshellCommunityDto? community, string uid)
         => SyncshellStaffRoleResolver.ResolveMemberRoles(
             community?.StaffRoles, community?.StaffAssignments, uid);
 
-    /// <summary>
-    /// Effective permission bits of a member - the union over every assigned
-    /// role, mirroring the server's <c>GetStaffPermissionBits</c> so client
-    /// gates never diverge from server checks when a member holds several jobs.
-    /// </summary>
+    /// <summary>Effective permission bits - union over assigned roles, mirroring the server's GetStaffPermissionBits.</summary>
     internal static SyncshellStaffPermission MemberPermissionBits(
         SyncshellCommunityDto? community, string uid)
     {
@@ -1326,11 +1148,7 @@ internal static partial class SyncshellCommunityView
             (argb & 0xFF) / 255f, MathF.Max(0.25f, ((argb >> 24) & 0xFF) / 255f));
     }
 
-    /// <summary>
-    /// Overview teasers: each feed its own widget · "Latest news" and "Next
-    /// events" sit side by side when the page is wide enough, the photo strip
-    /// gets a widget of its own below. Rows are nav rows: click opens the tab.
-    /// </summary>
+    /// <summary>Overview teasers - "Latest news" and "Next events" side by side, photo strip below; rows are nav rows.</summary>
     private static bool DrawOverviewTeasers(SyncshellCommunityDto community,
         string texturePrefix, Vector4 accent, CommunityPageState? page)
     {
@@ -1423,10 +1241,7 @@ internal static partial class SyncshellCommunityView
         return true;
     }
 
-    /// <summary>
-    /// Staff teaser · friend-list rows with the affiliation badge, capped at
-    /// four plus a jump to the Staff page. One reorderable overview widget.
-    /// </summary>
+    /// <summary>Staff teaser - rows with affiliation badge, capped at four plus a jump to Staff.</summary>
     private static bool DrawStaffTeaser(SyncshellCommunityDto community, GroupFullInfoDto? group,
         Vector4 accent, CommunityPageState? page, CommunityMemberHooks? members)
     {
@@ -1476,9 +1291,7 @@ internal static partial class SyncshellCommunityView
         return true;
     }
 
-    /// <summary>Icon-only link chip for the overview digest · the preset's
-    /// brand mark (FA glyph for unbranded links) on the tonal surface used
-    /// by link cards; label + URL live in the tooltip.</summary>
+    /// <summary>Icon-only link chip - brand mark on tonal surface; label + URL in the tooltip.</summary>
     private static void DrawLinkChip(string label, string url, string? icon,
         Vector4 accent, int index)
     {
@@ -1551,12 +1364,7 @@ internal static partial class SyncshellCommunityView
     private static SpheneUI.Media.AnimatedImage? StaffRowImage(string prefix, string uid, byte[] data)
         => data.Length == 0 ? null : SpheneUI.Media.Animated($"{prefix}row:{uid}", data);
 
-    /// <summary>
-    /// One staff member as a friends-list row: avatar ring, display name,
-    /// affiliation in the role's own color as the presence line · the same
-    /// shared renderer the hub friend list uses. Opens the member's profile
-    /// when the surface wires navigation.
-    /// </summary>
+    /// <summary>One staff member as a friends-list row via the shared renderer - affiliation in the role's color.</summary>
     private static void DrawStaffRow(StaffEntry member, string texturePrefix, float rowGap,
         CommunityMemberHooks? members)
     {
@@ -1588,9 +1396,7 @@ internal static partial class SyncshellCommunityView
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
             }
         }
-        // Held jobs ride the row's right edge like the member list's badge
-        // cluster - right-aligned bare glyphs, names on hover. Reserve the
-        // width up front so the name line ellipsizes left of them.
+        // Held jobs ride the row's right edge - reserve width up front so the name ellipsizes left of them.
         var iconsW = 0f;
         if (member.Icons.Count > 0)
         {
@@ -1643,8 +1449,6 @@ internal static partial class SyncshellCommunityView
         {
             members!.OpenProfile!.Invoke(member.Uid);
         }
-        // Right-click · compact profile preview flyout (same convention as
-        // the pair-list profile popout).
         if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Right))
         {
             SpheneUI.Popups.ToggleFlyout($"person:{member.Uid}");
@@ -1659,10 +1463,7 @@ internal static partial class SyncshellCommunityView
         ImGui.SetCursorScreenPos(pos + new Vector2(0f, rowH + rowGap));
     }
 
-    /// <summary>
-    /// Horizontal image rail shared by the overview teaser and the gallery
-    /// page · caption scrims, hover border, optional click.
-    /// </summary>
+    /// <summary>Horizontal image rail shared by the overview teaser and the gallery page.</summary>
     private static void DrawGalleryRail(List<SyncshellGalleryImageDto> images, string texturePrefix,
         string gid, float tileH, float tileW, float? width = null, Action<int>? onClick = null)
     {
@@ -1714,12 +1515,7 @@ internal static partial class SyncshellCommunityView
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
     }
 
-    /// <summary>
-    /// Venue hero: the banner spans the full window width · with
-    /// <paramref name="heroBleed"/> it also covers the title bar so chrome and
-    /// cover merge · and the identity block sits on the scrim itself instead of
-    /// eating a second block of vertical space below it.
-    /// </summary>
+    /// <summary>Venue hero - banner spans the window width (with heroBleed also the title bar); identity sits on the scrim.</summary>
     private static void DrawHeader(SyncshellProfileDto profile, GroupFullInfoDto? group,
         string texturePrefix, Vector4 accent, string shellName, float scale,
         SyncshellCommunityEdit? edit, bool listed, int followerCount,
@@ -1743,11 +1539,6 @@ internal static partial class SyncshellCommunityView
         void DrawHeroChrome()
         {
             var heroMin = heroBleed?.Min ?? new Vector2(ImGui.GetWindowPos().X, contentMin.Y);
-            // The bleed hero anchors to the window top only at scroll zero  · 
-            // subtract the child scroll so the whole page moves as one
-            // surface. Pinning it to the absolute window rect would freeze
-            // every item placed from these coordinates (absolute cursor
-            // positions ignore scroll) and leave ScrollMax unreachable.
             if (heroBleed.HasValue)
             {
                 heroMin.Y -= ImGui.GetScrollY();
@@ -1756,9 +1547,6 @@ internal static partial class SyncshellCommunityView
             var bleedH = MathF.Max(0f, contentMin.Y - heroMin.Y);
             var heroMax = heroMin + new Vector2(heroW, bleedH + bannerH);
 
-            // Bleed heroes cover the window's side borders like the title
-            // bar does · no translucent strips at the edges. Top corners
-            // follow the window rounding.
             var borderSize = MathF.Max(ImGui.GetStyle().WindowBorderSize, 0f);
             var rounding = heroBleed.HasValue
                 ? ImGui.GetStyle().WindowRounding
@@ -1773,8 +1561,6 @@ internal static partial class SyncshellCommunityView
                 ? ImDrawFlags.RoundCornersTop
                 : ImDrawFlags.RoundCornersAll;
 
-            // Everything in the bleed band must be drawn inside the fullscreen
-            // clip span · the scroll child's clip rect would cut it otherwise.
             if (heroBleed.HasValue)
             {
                 dl.PushClipRectFullScreen();
@@ -1798,10 +1584,8 @@ internal static partial class SyncshellCommunityView
                 dl.PopClipRect();
             }
 
-            // The banner edit zone stops above the identity strip · avatar,
-            // name input and pills live there and must stay clickable. While
-            // the listing toggle is live it also starts below the pill row so
-            // its button can take the hover there.
+            // The banner edit zone stops above the identity strip so avatar/name/pills stay clickable. While the listing toggle is
+            // live it starts below the pill row.
             var identityTop = heroMax.Y - pad - avatarSize;
             if (editing)
             {
@@ -1837,12 +1621,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// Designed fallback for shells without a banner image · a diagonal
-    /// accent gradient with soft sheen bands and the Sphene logo watermark
-    /// on the right, so the hero keeps its full height and still reads as a
-    /// branded surface instead of collapsing to an empty row.
-    /// </summary>
+    /// <summary>Fallback for shells without a banner - accent gradient, sheen bands, logo watermark.</summary>
     private static void DrawDefaultBanner(ImDrawListPtr dl, Vector2 min, Vector2 max,
         Vector4 accent, float rounding, ImDrawFlags corners)
     {
@@ -1852,8 +1631,7 @@ internal static partial class SyncshellCommunityView
         var bottom = new Vector4(accent.X * 0.14f, accent.Y * 0.14f, accent.Z * 0.18f, 1f);
         SpheneUI.Media.FillRoundedGradient(dl, min, max, top, top, bottom, bottom,
             rounding, corners);
-        // Inset the overlay clip so sheen bands and the watermark can never
-        // paint into the corner arcs the rounded gradient left open.
+        // Inset the overlay clip so bands/watermark cannot paint into the corner arcs.
         var overlayInset = new Vector2(rounding * 0.4f, rounding * 0.4f);
         dl.PushClipRect(min + overlayInset, max - overlayInset, true);
         var sheen = SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.05f));
@@ -1881,10 +1659,7 @@ internal static partial class SyncshellCommunityView
         dl.PopClipRect();
     }
 
-    /// <summary>
-    /// Avatar plus name/tagline/meta · drawn at absolute positions so it can sit
-    /// on the banner scrim or in normal flow. Returns the block's bottom Y.
-    /// </summary>
+    /// <summary>Avatar + name/tagline/meta at absolute positions - returns the block's bottom Y.</summary>
     private static void DrawIdentity(SyncshellProfileDto profile, GroupFullInfoDto? group,
         string texturePrefix, Vector4 accent, string shellName, float scale,
         SyncshellCommunityEdit? edit, int followerCount, Vector2 avatarMin, float textX,
@@ -1920,8 +1695,6 @@ internal static partial class SyncshellCommunityView
         }
 
         var hasTagline = canIdentity || !string.IsNullOrWhiteSpace(profile.Tagline);
-        // Rough vertical centering · the exact heights are measured from the
-        // drawn items below so the display font can never overlap its neighbours.
         var blockTop = avatarMin.Y + MathF.Max(0f,
             (avatarSize - lineH * (hasTagline ? 3.2f : 2.3f)) * 0.5f);
         var textW = rightEdge - textX;
@@ -1931,8 +1704,6 @@ internal static partial class SyncshellCommunityView
         float rowBottom;
         if (canEditName && page!.EditingName)
         {
-            // In-place rename · same bare-input language as the profile hero:
-            // the big font stays, an accent underline marks the live edit.
             if (page.NameFocusPending)
             {
                 ImGui.SetKeyboardFocusHere();
@@ -1953,8 +1724,7 @@ internal static partial class SyncshellCommunityView
             {
                 page.EditingName = false;
                 var trimmed = nameBuf.Trim();
-                // The alias is required · an empty commit would silently fall
-                // back to the generated GID, so only a valid name applies.
+                // The alias is required - an empty commit would fall back to the generated GID.
                 if (trimmed.Length >= 3
                     && !string.Equals(trimmed, shellName, StringComparison.Ordinal))
                 {
@@ -1998,9 +1768,6 @@ internal static partial class SyncshellCommunityView
             rowBottom = ImGui.GetItemRectMax().Y;
         }
 
-        // The display font is taller than the line-height estimate · every
-        // following line anchors to the previous row's real item bottom or
-        // the tagline lands inside the name's glyphs.
         var tagY = rowBottom + 2f * scale;
         ImGui.SetCursorScreenPos(new Vector2(textX, tagY));
         var canEditTagline = canIdentity && page != null && edit!.OnTaglineCommitted != null;
@@ -2061,8 +1828,6 @@ internal static partial class SyncshellCommunityView
             rowBottom = ImGui.GetItemRectMax().Y;
         }
 
-        // Manage pill docks on the meta line's right edge · its width is
-        // reserved here so the meta text never runs underneath it.
         var canManagePage = edit is { CanManagePage: true, Ops: not null } && page != null;
         var dockGap = 6f * scale;
         var dockPillW = canManagePage
@@ -2072,8 +1837,7 @@ internal static partial class SyncshellCommunityView
 
         var metaY = rowBottom + 2f * scale;
         ImGui.SetCursorScreenPos(new Vector2(textX, metaY));
-        // Authoritative total when the server sends it - the local privileged
-        // roster count is only a fallback for old servers, not a member count.
+        // Authoritative total when the server sends it - the local roster count is only the old-server fallback.
         var memberCount = group is { MemberCount: >= 0 } g
             ? g.MemberCount
             : group?.GroupPairUserInfos?.Count ?? 0;
@@ -2093,8 +1857,7 @@ internal static partial class SyncshellCommunityView
                 SpheneUI.AttachTooltip(meta);
             }
         }
-        // The identity strip deliberately excludes the banner hit-zone so the
-        // pill stays clickable while the banner itself is a change-banner target.
+        // The identity strip excludes the banner hit-zone so the pill stays clickable.
         if (canManagePage)
         {
             ImGui.SetCursorScreenPos(new Vector2(rightEdge - dockPillW, metaY));
@@ -2110,10 +1873,8 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>
-    /// Window-chrome controls (close, fold) pinned to the hero's top edge.
-    /// Drawn after the page content so the scroll can't overdraw them, and
-    /// anchored to the window rect · absolute cursor positions ignore scroll,
-    /// which is exactly what keeps the strip fixed while the hero rides away.
+    /// Window-chrome controls (close, fold) pinned to the hero's top edge,
+    /// anchored to the window rect (absolute positions ignore scroll).
     /// </summary>
     private static void DrawHeroChrome((Vector2 Min, Vector2 Size)? heroBleed, Action? onClose,
         Action? onFold, bool foldCollapsed, float scale,
@@ -2150,9 +1911,6 @@ internal static partial class SyncshellCommunityView
             }
             rightX -= 8f * scale;
         }
-        // Owner surfaces get a subtle eye chip left of the fold: it flips the
-        // page into the exact visitor rendering (no manage affordances, no
-        // hidden tabs) without touching anything on the server.
         if (onPreviewToggle != null)
         {
             rightX -= size;
@@ -2168,11 +1926,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// Ghost chip icon button for controls that float over imagery. It keeps
-    /// the same square hitbox while the glyph itself carries the hover glow.
-    /// The caller positions the cursor at the chip's top-left.
-    /// </summary>
+    /// <summary>Ghost chip icon button over imagery - square hitbox, glyph carries the hover glow.</summary>
     internal static bool ChromeChipButton(FontAwesomeIcon icon, string tooltip, float scale,
         float? size = null)
     {
@@ -2188,10 +1942,8 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>
-    /// Geometry for the pinned collapsing header: the expanded hero occupies
-    /// <see cref="FullHeroH"/> and retracts into a <see cref="CompactH"/>
-    /// strip while the scroll consumes a matching spacer inside the child  · 
-    /// the tab bar slides up with the shrinking edge and docks underneath.
+    /// Geometry for the pinned collapsing header - hero retracts into a compact strip while scroll consumes a spacer;
+    /// the tab bar docks underneath.
     /// </summary>
     [StructLayout(LayoutKind.Auto)]
     private struct PinnedHeaderGeom
@@ -2204,11 +1956,7 @@ internal static partial class SyncshellCommunityView
         public float Spacer;
     }
 
-    /// <summary>
-    /// Measures the collapsed-header geometry for the current window. The
-    /// spacer inside the scroll child reserves expanded-header room so
-    /// content begins exactly under the docked tabs at scroll zero.
-    /// </summary>
+    /// <summary>Measures collapsed-header geometry - the spacer reserves expanded-header room so content begins under the docked tabs.</summary>
     private static PinnedHeaderGeom ComputePinnedGeom(Vector2 winPos, bool hasBanner, float scale)
     {
         var padY = ImGui.GetWindowPos().Y - winPos.Y;
@@ -2228,13 +1976,8 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>
-    /// Owns the pinned zone as its own input-taking child window, parked
-    /// exactly over the hero apron + docked tabs on the host window. The
-    /// scroll child cannot host interactive items at absolute positions  · 
-    /// its clip and hover context belong to the scrolled content · and the
-    /// host window loses hover to any child covering the mouse, so the
-    /// strip gets a real window of its own. Wheel over the hero forwards to
-    /// the page through <see cref="CommunityPageState.ScrollNudge"/>.
+    /// The pinned zone as its own input-taking child over the hero apron -
+    /// scroll child cannot host absolute items and the host window loses hover; wheel forwards via ScrollNudge.
     /// </summary>
     private static void DrawPinnedOverlay(SyncshellProfileDto profile, GroupFullInfoDto? group,
         string texturePrefix, Vector4 accent, string shellName, float scale,
@@ -2271,10 +2014,8 @@ internal static partial class SyncshellCommunityView
             ImGui.EndChild();
         }
 
-        // The tab bar gets its own overlay child created after the header
-        // child - hover resolves topmost-window-first, so no apron item
-        // (invisible edit hit zones in owner mode) can ever swallow its
-        // clicks again, regardless of how their rects drift.
+        // The tab bar gets its own overlay child created after the header child -
+        // topmost-first hover resolution means no apron item can swallow its clicks.
         var tabsY = bleed.Min.Y + apronH;
         ImGui.SetCursorScreenPos(new Vector2(contentX, tabsY));
         ImGui.BeginChild("##community-tabs",
@@ -2307,13 +2048,8 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>
-    /// The photo lightbox · a child of the HOST window parked over the full
-    /// content bleed, created after every sibling overlay (pinned header,
-    /// tab strip, hero chrome). Window order makes it the topmost child, so
-    /// its Close/Pop Out chrome is always visible and clickable - drawing it
-    /// inside the scroll child let the pinned overlays cover that strip.
-    /// Being a child it stays inside the host: the host can never sort in
-    /// front, stays movable, and no other window is dimmed or blocked.
+    /// Photo lightbox - a child of the HOST window parked over the content bleed, created last so it is topmost;
+    /// stays inside the host and blocks nothing.
     /// </summary>
     private static void DrawCommunityViewerOverlay(SyncshellCommunityDto community,
         SyncshellProfileDto profile, string texturePrefix, float scale,
@@ -2329,8 +2065,6 @@ internal static partial class SyncshellCommunityView
         var viewerId = $"##community-viewer-{profile.GroupGID}";
         if (page.ViewerOpenT <= 0f)
         {
-            // Every open path resets OpenT to 0 - the edge logs exactly once
-            // per open instead of per frame.
             SpheneUI.LogDebug("[CommUi] viewer open gid={Gid} count={Count}", profile.GroupGID, viewerImgs.Count);
         }
         page.ViewerOpenT = MathF.Min(1f, page.ViewerOpenT + ImGui.GetIO().DeltaTime / 0.2f);
@@ -2338,9 +2072,7 @@ internal static partial class SyncshellCommunityView
         ImGui.BeginChild(viewerId, bleed.Size, false,
             ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
             | ImGuiWindowFlags.NoBackground);
-        // EndChild must run even when the viewer draw throws - a skipped end
-        // leaves the child on the stack: an invisible overlay that keeps
-        // swallowing input until ImGui resets.
+        // EndChild must run even when the viewer draw throws - a skipped end leaves an invisible overlay swallowing input.
         try
         {
             var canEditPhoto = edit is { CanManageGallery: true, Ops.SaveImage: not null };
@@ -2380,8 +2112,6 @@ internal static partial class SyncshellCommunityView
                 editHeight: canEditPhoto ? CommunityPhotoEditorHeight(page, scale) : 0f);
             if (!keepOpen)
             {
-                // Backdrop click or Escape handed the close back through the
-                // draw return.
                 SpheneUI.LogDebug("[CommUi] viewer close via keepOpen");
                 page.ViewerImages = null;
                 page.ViewerEditOpen = false;
@@ -2391,9 +2121,7 @@ internal static partial class SyncshellCommunityView
         }
         catch (Exception ex)
         {
-            // A broken viewer must close, not linger invisible while it eats
-            // input - the catch keeps the page alive and the log carries the
-            // cause.
+            // A broken viewer must close, not linger invisible while it eats input.
             SpheneUI.LogError(ex, "Community viewer draw failed");
             page.ViewerImages = null;
             page.ViewerEditOpen = false;
@@ -2406,10 +2134,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// Slim variant for surfaces that only need the hero chrome (no pinned
-    /// collapsing header): a small input-taking child covering the chip strip.
-    /// </summary>
+    /// <summary>Slim variant for surfaces that only need the hero chrome - a small input-taking child covering the chip strip.</summary>
     private static void DrawChromeOverlay((Vector2 Min, Vector2 Size)? heroBleed, Action? onClose,
         Action? onFold, bool foldCollapsed, float scale,
         Action? onPreviewToggle, bool previewActive)
@@ -2438,13 +2163,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// The pinned collapsing header drawn over the scrolled page: an opaque
-    /// band covers the pinned zone, the banner apron retracts toward a
-    /// compact strip as scroll consumes the spacer, the expanded identity
-    /// clips under the shrinking edge, the compact row (avatar, name,
-    /// pills) fades in, and the tab bar rides the apron's bottom edge.
-    /// </summary>
+    /// <summary>The pinned collapsing header over the scrolled page - opaque band, retracting apron, crossfading compact row, docked tab bar.</summary>
     private static void DrawPinnedHeader(SyncshellProfileDto profile, GroupFullInfoDto? group,
         string texturePrefix, Vector4 accent, string shellName, float scale,
         SyncshellCommunityEdit? edit, bool listed, int followerCount,
@@ -2469,10 +2188,6 @@ internal static partial class SyncshellCommunityView
         var opaqueBg = SpheneUI.ColorUtils.ToU32(new Vector4(bg.X, bg.Y, bg.Z, 1f));
 
         dl.PushClipRectFullScreen();
-        // Opaque band behind apron + tabs · scrolled content never shows
-        // through the pinned zone regardless of the page underneath. Only
-        // the standalone window rounds its top corners · embedded surfaces
-        // park under a flat rail.
         var rounding = standalone ? ImGui.GetStyle().WindowRounding : 0f;
         dl.AddRectFilled(apronMin, new Vector2(apronMax.X, tabsY + geom.TabsH), opaqueBg,
             rounding, ImDrawFlags.RoundCornersTop);
@@ -2488,21 +2203,13 @@ internal static partial class SyncshellCommunityView
             SyncshellCard.BottomScrim(dl, apronMin, apronMax, 0.62f);
         }
 
-        // Expanded and compact content crossfade on the collapse: the
-        // identity text is gone before the compact strip fades in over the
-        // same zone - without the fade both sets of text draw on top of
-        // each other while the apron shrinks.
         var compactA = Math.Clamp((collapseT - 0.55f) / 0.35f, 0f, 1f);
         var expandA = 1f - Math.Clamp((collapseT - 0.1f) / 0.45f, 0f, 1f);
 
-        // Expanded hero content · the apron clip retracts it under the
-        // shrinking edge like a folding toolbar.
         var avatarSize = 56f * scale * SpheneUI.Density.Factor;
         dl.PushClipRect(apronMin, apronMax, false);
         if (expandA > 0.01f)
         {
-            // Pills draw straight to the list and ignore style alpha · they
-            // stay until the compact strip claims the row, then drop.
             if (compactA <= 0.01f)
             {
                 DrawStatusPills(dl,
@@ -2510,33 +2217,22 @@ internal static partial class SyncshellCommunityView
                     group, listed, scale, edit);
             }
             ImGui.PushStyleVar(ImGuiStyleVar.Alpha, expandA);
-            // The identity block anchors to the avatar's bottom edge · lift
-            // it by a fraction of a line so the three text lines (name,
-            // tagline, meta) always clear the apron's clip edge instead of
-            // shaving pixels.
+            // Lift the identity block by a fraction of a line so the text clears the apron's clip edge.
             var identityTop = apronMax.Y - pad - avatarSize
                 - ImGui.GetTextLineHeight() * 0.6f;
             DrawIdentity(profile, group, texturePrefix, accent, shellName, scale, edit, followerCount,
                 new Vector2(apronMin.X + pad, identityTop),
                 apronMin.X + pad + avatarSize + 10f * scale, apronMax.X - pad,
                 avatarSize, onBanner: banner != null, page: page);
-            // The banner edit zone must exist with or without a banner -
-            // otherwise a shell whose image is missing (or never set) loses
-            // its only upload affordance.
             if (edit?.CanEditIdentity == true)
             {
                 var hitMin = new Vector2(apronMin.X, pos.Y + geom.PadY);
-                // The clickable listing pill sits on this strip · keep the
-                // banner hit zone below it so the pill can take its hover.
                 if (edit.CanManagePage && edit.Ops?.Patch != null)
                 {
                     hitMin.Y = pos.Y + geom.PadY + 6f * scale + borderSize
                         + ImGui.GetTextLineHeight() + 6f * scale;
                 }
-                // The hit zone covers the banner strip above the
-                // identity · clamped to the apron edge so a collapsed
-                // header can never park an invisible button over the
-                // docked tab bar and eat its clicks.
+                // Hit zone clamped to the apron edge - a collapsed header must never park an invisible button over the docked tabs.
                 var hitH = MathF.Min(identityTop, apronMax.Y) - hitMin.Y;
                 if (hitH >= 8f * scale)
                 {
@@ -2561,8 +2257,6 @@ internal static partial class SyncshellCommunityView
         }
         dl.PopClipRect();
 
-        // Compact strip · avatar, name and pills fading in over the last
-        // stretch of the collapse.
         if (compactA > 0.01f)
         {
             DrawCompactRow(dl, profile, group, texturePrefix, shellName, listed, scale,
@@ -2571,16 +2265,9 @@ internal static partial class SyncshellCommunityView
         }
         dl.PopClipRect();
 
-        // The docked tab bar renders in its own overlay child parked at
-        // tabsY - see DrawPinnedOverlay, which owns hit priority over any
-        // apron item.
     }
 
-    /// <summary>
-    /// The collapsed hero strip: mini avatar, shell name and the status
-    /// pills · the reduced form the banner folds into, kept fixed at the
-    /// window top.
-    /// </summary>
+    /// <summary>The collapsed hero strip - mini avatar, shell name, status pills.</summary>
     private static void DrawCompactRow(ImDrawListPtr dl, SyncshellProfileDto profile,
         GroupFullInfoDto? group, string texturePrefix, string shellName, bool listed,
         float scale, Vector2 stripMin, float stripH, float pad, float alpha)
@@ -2612,8 +2299,6 @@ internal static partial class SyncshellCommunityView
         var lineH = ImGui.GetTextLineHeight();
         var nameX = avMin.X + ava + 10f * scale;
         dl.AddText(new Vector2(nameX, stripMin.Y + (stripH - lineH) * 0.5f), textCol, shellName);
-        // The status pills that must never scroll away · they live on the
-        // compact strip once the hero has folded.
         if (alpha > 0.5f)
         {
             var nameW = ImGui.CalcTextSize(shellName).X;
@@ -2624,11 +2309,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// Venue-style status pills on the banner · open/closed + listed. For
-    /// managers the listed pill becomes its own toggle: it always shows the
-    /// directory state and a click flips it.
-    /// </summary>
+    /// <summary>Status pills on the banner - open/closed + listed; the listed pill toggles for managers.</summary>
     private static void DrawStatusPills(ImDrawListPtr dl, Vector2 topLeft, GroupFullInfoDto? group,
         bool listed, float scale, SyncshellCommunityEdit? edit = null)
     {
@@ -2692,11 +2373,7 @@ internal static partial class SyncshellCommunityView
         SpheneUI.AttachTooltip(tooltip);
     }
 
-    /// <summary>
-    /// The banner/avatar action menu · anchored at the clicked hit zone with
-    /// upload (or clear when an image exists). Removing goes through the ops
-    /// patch so the host refreshes like every other structural edit.
-    /// </summary>
+    /// <summary>Banner/avatar action menu - anchored at the hit zone; removal goes through the ops patch.</summary>
     private static void DrawImageActionFlyout(string id, bool hasImage, string noun,
         SyncshellCommunityEdit edit, Action? upload, bool banner)
     {
@@ -2731,11 +2408,7 @@ internal static partial class SyncshellCommunityView
         SpheneUI.Popups.EndFlyout();
     }
 
-    /// <summary>
-    /// Wraps a section tab's content · managers get a visibility bar at the top
-    /// so a hidden section is toggled (and noticed) at its source instead of
-    /// only inside the settings subpage.
-    /// </summary>
+    /// <summary>Wraps a section tab's content - managers get a visibility bar for hidden sections at the top.</summary>
     private static bool DrawSectionWrapped(SyncshellCommunitySection section,
         SyncshellCommunityDto community, GroupFullInfoDto? group, string texturePrefix,
         Vector4 accent, SyncshellCommunityEdit? edit, CommunityPageState? page,
@@ -2791,7 +2464,6 @@ internal static partial class SyncshellCommunityView
 
         if (teaser)
         {
-            // Overview teaser · a short excerpt plus a jump to the About tab.
             if (hasAbout)
             {
                 var plain = MarkdownRenderer.ToPlainText(profile.Description!);
@@ -2878,10 +2550,7 @@ internal static partial class SyncshellCommunityView
         return true;
     }
 
-    /// <summary>
-    /// Accent-edged spotlight strip under the hero · the next upcoming event,
-    /// or the latest pinned post when nothing is scheduled. Venue "now playing".
-    /// </summary>
+    /// <summary>Spotlight strip under the hero - next upcoming event, or latest pinned post when nothing is scheduled.</summary>
     private static void DrawUpNext(SyncshellCommunityDto community, Vector4 accent,
         CommunityPageState? page)
     {
@@ -2899,8 +2568,6 @@ internal static partial class SyncshellCommunityView
         var scale = SpheneUI.Scale;
         var lineH = ImGui.GetTextLineHeight();
         var dl = ImGui.GetWindowDrawList();
-        // The accent-tinted widget surface: same quiet shape as every other
-        // block, the color wash marks it as the page's "now playing" spotlight.
         SpheneUI.Layout.SurfaceFlat(() =>
         {
             var min = ImGui.GetCursorScreenPos();
@@ -2924,7 +2591,7 @@ internal static partial class SyncshellCommunityView
             dl.PopClipRect();
 
             ImGui.Dummy(new Vector2(w, h));
-            // Events drill into their detail page; pinned posts jump to News.
+            // Events drill into their detail page. Pinned posts jump to News.
             if (ImGui.IsItemClicked() && page != null)
             {
                 if (next != null)
@@ -3007,13 +2674,8 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>
-    /// One page block as a headed card · every page block uses this · teasers,
-    /// text sections and the collection feeds alike · so the page reads as one
-    /// stack of equal-shaped cards sharing the app-wide header band.
-    /// Content must stay inside the surface: no nested <c>Surface</c>/
-    /// <c>RowGroup</c>/<c>SurfaceFlat</c> · draw-list channels cannot nest,
-    /// so inner blocks use <see cref="SpheneUI.Layout.Separator"/> hairlines
-    /// or item-level visuals (flyers, photo tiles) instead.
+    /// One page block as a headed card. Content must stay inside the surface - channels cannot nest,
+    /// so inner blocks use Separator hairlines or item-level visuals.
     /// </summary>
     internal static void Widget(string id, string label, FontAwesomeIcon icon, int? count,
         Vector4 accent, Action content, WidgetVis? vis = null,
@@ -3055,15 +2717,12 @@ internal static partial class SyncshellCommunityView
 
         if (page?.EventsCalendarMode == true)
         {
-            // Calendar mode · server-expanded month grid replaces the rail.
             Widget("events-calendar", "Calendar", FontAwesomeIcon.CalendarAlt, null,
                 accent, () =>
                 {
                     DrawEventsModeToggle(page, accent);
                     SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
                     page.EventsCalendar.Fetch = edit?.LoadCalendar;
-                    // Per-date editing routes into the planner - the attendee
-                    // calendar keeps no manage affordances of its own.
                     Action<SyncshellEventOccurrenceDto>? onEditOccurrence = null;
                     if (edit?.OnEditEvent != null)
                     {
@@ -3086,8 +2745,6 @@ internal static partial class SyncshellCommunityView
             accent, () =>
             {
                 DrawEventsModeToggle(page, accent);
-                // Free-text filter narrows the rail + past list - derived per
-                // frame so clearing the box restores the full set.
                 var shown = upcoming;
                 if (!string.IsNullOrEmpty(page?.EventFilter))
                 {
@@ -3199,8 +2856,7 @@ internal static partial class SyncshellCommunityView
         var local = ev.StartUtc.ToLocalTime();
         var dl = ImGui.GetWindowDrawList();
 
-        // The memories chip submits first · it owns the top-right corner's
-        // hover claim so its click never falls through to the card button.
+        // The memories chip submits first so its click never falls through to the card button.
         var showChip = album != null && page != null;
         var pillW = 34f * scale;
         var pillH = ImGui.GetTextLineHeight() + 6f * scale;
@@ -3225,9 +2881,7 @@ internal static partial class SyncshellCommunityView
         dl.AddRectFilled(min, max, SpheneUI.ColorUtils.ToU32(
             SpheneUI.ColorUtils.WithAlpha(accent, hovered ? 0.16f : 0.09f)), radius);
 
-        // 16:9 preview image fills the flyer when present - banner as
-        // fallback. A bottom scrim keeps the date/title/meta legible over
-        // the image.
+        // 16:9 preview fills the flyer (banner fallback).A scrim keeps text legible.
         var thumbHash = ev.PreviewMediaHash ?? ev.ImageMediaHash;
         IDalamudTextureWrap? wrap = null;
         if (thumbHash != null || ev.ImageBase64 != null)
@@ -3297,17 +2951,8 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// The inline event composer · one card with all fields. New events open
-    /// it under the Upcoming header; editing opens it on the detail page.
-    /// </summary>
-    /// <summary>
-    /// Structured travel destination inside the event composer - the
-    /// machine-readable target that stays independent of the free-text
-    /// Location label. Occurrence edits pick the scope first (inherit /
-    /// override / clear); hidden entirely when the host supplies no travel
-    /// hooks.
-    /// </summary>
+    /// <summary>The inline event composer - one card with all fields; new under Upcoming, editing on the detail page.</summary>
+    /// <summary>Structured travel destination inside the composer - occurrence edits pick scope first; hidden without travel hooks.</summary>
     internal static void DrawEventDestinationEditor(CommunityEventComposer composer,
         SyncshellCommunityEdit edit, bool occurrenceEdit, float scale,
         bool showHeader = true)
@@ -3385,9 +3030,10 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>Bound-area resolution + property picker for "Use Syncshell
-    /// property" - loads once per composer open, preselects a single
-    /// candidate, requires an explicit pick when several exist.</summary>
+    /// <summary>
+    /// Bound-area resolution + property picker for "Use Syncshell property" - loads once per open,
+    /// requires explicit pick when several exist.
+    /// </summary>
     private static void DrawBoundPropertyPicker(CommunityEventComposer composer,
         CommunityTravelHooks travel, float scale)
     {
@@ -3449,9 +3095,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>Free housing-address editor - world/district selectors plus
-    /// constrained numeric inputs; the optional "Use current location" fills
-    /// the fields on explicit click only.</summary>
+    /// <summary>Free housing-address editor - "Use current location" fills on explicit click only.</summary>
     private static void DrawCustomAddressEditor(CommunityEventComposer composer,
         CommunityTravelHooks travel, float scale)
     {
@@ -3515,8 +3159,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>Public-location editor - display-first MVP: a territory pick
-    /// plus the optional label; automated travel isn't promised.</summary>
+    /// <summary>Public-location editor - territory pick plus optional label.</summary>
     private static void DrawPublicLocationEditor(CommunityEventComposer composer,
         CommunityTravelHooks travel)
     {
@@ -3555,10 +3198,7 @@ internal static partial class SyncshellCommunityView
         return string.Join(" · ", new[] { district, world, where }.Where(s => s != null));
     }
 
-    /// <summary>
-    /// Compact location card on the event detail - the stored destination
-    /// plus the optional Lifestream travel affordance.
-    /// </summary>
+    /// <summary>Compact location card on the event detail - stored destination plus optional travel affordance.</summary>
     private static void DrawEventLocation(SyncshellEventDto ev, EventDestinationDto dest,
         Vector4 accent, CommunityTravelHooks? travel, CommunityPageState page)
     {
@@ -3579,14 +3219,8 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>
-    /// Shared travel-action block for every destination card (event detail,
-    /// community location): the availability probe, the explicit Travel
-    /// button, Show on Map and the state line. State is probed once per
-    /// (scope, destination) pair and re-probed when the host bumps
-    /// <see cref="CommunityPageState.TravelVersion"/> on a mediator update -
-    /// never per frame, never automatically. <paramref name="scopeKey"/>
-    /// identifies the owning surface (event id; 0 = community location) so a
-    /// stale async answer can't land on the wrong card.
+    /// Shared travel-action block - probe, Travel button, Show on Map, state line; probed once per (scope, destination),
+    /// re-probed on TravelVersion bumps. scopeKey prevents stale async answers landing on the wrong card.
     /// </summary>
     private static void DrawDestinationActions(EventDestinationDto dest,
         CommunityTravelHooks? travel, CommunityPageState page, Vector4 accent,
@@ -3723,13 +3357,7 @@ internal static partial class SyncshellCommunityView
         return DestinationAddressLine(d, travel);
     }
 
-    /// <summary>
-    /// Event drill-in · opened via <see cref="CommunityPageState.EventId"/> from
-    /// the flyer rail, past rows or the Up-next strip. Hero block with the big
-    /// date, meta pills, description card, linked-album memories and the
-    /// manage affordances. The layout is intentionally widget-ready: future
-    /// blocks (RSVP, attendees, gallery wall) slot in below the meta row.
-    /// </summary>
+    /// <summary>Event drill-in via page.EventId - hero block, meta pills, description, memories, manage affordances.</summary>
     private static bool DrawEventDetail(SyncshellEventDto ev, SyncshellCommunityDto community,
         string texturePrefix, Vector4 accent, SyncshellCommunityEdit? edit,
         CommunityPageState page, CommunityMemberHooks? members = null,
@@ -3746,8 +3374,6 @@ internal static partial class SyncshellCommunityView
         }
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
 
-        // Hero block · big date tile + title + meta, accent-tinted like the
-        // event flyers but page-width.
         var dl = ImGui.GetWindowDrawList();
         var pad = 12f * scale;
         var lineH = ImGui.GetTextLineHeight();
@@ -3844,8 +3470,7 @@ internal static partial class SyncshellCommunityView
         }
         ImGui.SetCursorScreenPos(new Vector2(heroMin.X, heroMax.Y));
 
-        // Cover image under the hero · hash-backed through the shared media
-        // pipeline, base64 rows keep working pre-migration.
+        // Cover image under the hero - hash-backed, base64 rows keep working.
         if (!string.IsNullOrEmpty(ev.ImageMediaHash) || !string.IsNullOrEmpty(ev.ImageBase64))
         {
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
@@ -3863,7 +3488,6 @@ internal static partial class SyncshellCommunityView
             ImGui.Dummy(Vector2.Zero);
         }
 
-        // Actions row · external link, memories jump, manage affordances.
         var actions = false;
         using (ImRaii.Group())
         {
@@ -3876,8 +3500,6 @@ internal static partial class SyncshellCommunityView
                 SpheneUI.AttachTooltip("Open link");
                 actions = true;
             }
-            // One discreet management affordance - routes into the Event
-            // Planner; shown only when the viewer may edit this event.
             if (edit?.OnEditEvent != null && edit.CanEditEvent?.Invoke(ev) == true)
             {
                 if (actions) ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
@@ -3955,12 +3577,7 @@ internal static partial class SyncshellCommunityView
         return true;
     }
 
-    /// <summary>
-    /// RSVP + participants block on the event detail page - rendered for
-    /// members (participation hooks) even when they hold no manage rights.
-    /// The participant summary loads lazily via <see cref="SyncshellCommunityEdit.LoadParticipants"/>
-    /// and is cached on the page state per event.
-    /// </summary>
+    /// <summary>RSVP + participants block - rendered for members even without manage rights; summary loads lazily and caches per event.</summary>
     private static void DrawEventRsvp(SyncshellEventDto ev, Vector4 accent,
         SyncshellCommunityEdit? edit, CommunityPageState page, CommunityMemberHooks? members)
     {
@@ -4040,8 +3657,7 @@ internal static partial class SyncshellCommunityView
                 });
         }
 
-        // Participant roster - the server decides what the viewer may see
-        // (members: attendees only; staff: every status incl. waitlist order).
+        // Participant roster - the server decides visibility (members: attendees; staff: every status incl. waitlist).
         if (edit?.LoadParticipants != null && !cancelled)
         {
             Widget($"event-attendees-{ev.Id}", "Attendees", FontAwesomeIcon.UserFriends,
@@ -4049,8 +3665,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>Lazy participant fetch + roster rendering · staff rows carry
-    /// move/remove affordances, member rows are read-only.</summary>
+    /// <summary>Lazy participant fetch + roster - staff rows carry move/remove affordances.</summary>
     private static void DrawParticipantList(SyncshellEventDto ev,
         SyncshellCommunityEdit edit, CommunityPageState page, CommunityMemberHooks? members)
     {
@@ -4143,10 +3758,7 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>Compact past-event row under the rail · dimmed one-liner + memories chip.</summary>
-    /// <summary>
-    /// Photos pill visuals on an event flyer · the hit zone was already
-    /// submitted before the card button; this draws and reacts.
-    /// </summary>
+    /// <summary>Photos pill visuals on an event flyer - the hit zone was submitted before the card button.</summary>
     private static void DrawMemoryChip(Vector2 pillMin, float pillW, float pillH,
         SyncshellGalleryAlbumDto album, List<SyncshellGalleryImageDto>? gallery, Vector4 accent,
         CommunityPageState page, bool clicked, ImDrawListPtr dl, float scale)
@@ -4196,8 +3808,6 @@ internal static partial class SyncshellCommunityView
         var managePost = canNews || edit?.OnDeleteNews != null;
         Widget("news", "News", FontAwesomeIcon.Bullhorn, news?.Count, accent, () =>
         {
-            // A brand-new post opens its entry right where it will land · at
-            // the top of the feed, drafted or published in the same block.
             if (composer?.Open == true && composer.EditId == 0)
             {
                 DrawNewsComposer(composer, edit!);
@@ -4217,16 +3827,13 @@ internal static partial class SyncshellCommunityView
                 {
                     SpheneUI.Layout.Separator();
                 }
-                // Editing swaps the entry for its composer in place · the
-                // block IS the editor while the pen is active.
                 if (composer?.Open == true && composer.EditId == post.Id)
                 {
                     DrawNewsComposer(composer, edit!);
                     continue;
                 }
                 var captured = post;
-                // Deep-link focus: a feed/notification navigation carries the
-                // post id - scroll it into view once, then release the focus.
+                // Deep-link focus - scroll the post into view once, then release.
                 if (page?.FocusItemId == captured.Id)
                 {
                     ImGui.SetScrollHereY(0.2f);
@@ -4308,11 +3915,7 @@ internal static partial class SyncshellCommunityView
         return true;
     }
 
-    /// <summary>
-    /// The inline post composer · a surface card holding title, body and the
-    /// pinned toggle with Publish / Save draft / Cancel. New posts render it
-    /// at the feed's top; editing swaps the post's card for this in place.
-    /// </summary>
+    /// <summary>The inline post composer - title, body, pinned toggle with Publish / Save draft / Cancel.</summary>
     private static void DrawNewsComposer(CommunityPostComposer composer,
         SyncshellCommunityEdit edit)
     {
@@ -4462,10 +4065,7 @@ internal static partial class SyncshellCommunityView
         return true;
     }
 
-    /// <summary>
-    /// The inline links editor · label + URL rows with add/remove; Done
-    /// patches the community's link list in one shot.
-    /// </summary>
+    /// <summary>Inline links editor - label + URL rows with add/remove; Done patches in one shot.</summary>
     private static void DrawLinksEditor(CommunityPageState page, SyncshellCommunityEdit edit)
     {
         var scale = SpheneUI.Scale;
@@ -4531,10 +4131,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// Manage drill-ins · the same page, one level deeper. Back row up top,
-    /// then the structural editor. Only reachable while <c>edit.Ops</c> is set.
-    /// </summary>
+    /// <summary>Manage drill-ins - back row plus the structural editor; only reachable while edit.Ops is set.</summary>
     private static bool DrawManageSubpage(CommunitySubpage subpage, SyncshellCommunityDto community,
         Vector4 accent, SyncshellCommunityEdit edit, CommunityPageState page)
     {
@@ -4555,9 +4152,8 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>
-    /// Page settings · the structural half of the old studio: activation,
-    /// discovery, visible sections, accent, widget order, custom sections.
-    /// Discrete edits patch immediately; text lists buffer until Done.
+    /// Page settings - activation, discovery, visible sections, accent, widget order, custom sections;
+    /// discrete edits patch immediately, text lists buffer until Done.
     /// </summary>
     private static void DrawSettingsSubpage(SyncshellCommunityDto community,
         SyncshellCommunityEdit edit, CommunityPageState page, Vector4 accent)
@@ -4655,13 +4251,7 @@ internal static partial class SyncshellCommunityView
         DrawSectionsEditor(community, edit, page, accent);
     }
 
-    /// <summary>
-    /// Community location management inside page settings - publish toggle,
-    /// source pick (bound property / custom housing) with the shared address
-    /// editors, preview + validation, and a dedicated save that writes the
-    /// snapshot through <see cref="SyncshellCommunityEdit.OnSetCommunityLocation"/>.
-    /// Publication is never implicit; "No location" unpublishes and clears.
-    /// </summary>
+    /// <summary>Community location management - publish toggle, source pick, preview + validation, dedicated save. Publication is never implicit.</summary>
     private static void DrawCommunityLocationEditor(SyncshellCommunityDto community,
         SyncshellCommunityEdit edit, CommunityPageState page, Vector4 accent)
     {
@@ -4750,8 +4340,7 @@ internal static partial class SyncshellCommunityView
             SpheneUI.Controls.HelpText(
                 "Off · the address stays a staff-only draft. Publishing is always an explicit choice.");
 
-            // Save intent - clear (kind 0) sends the None sentinel; a valid build
-            // replaces the snapshot; an invalid build writes null = keep stored.
+            // Save intent - clear sends the None sentinel.A valid build replaces. An invalid build writes null = keep stored.
             var destChanged = composer.DestKind == 0
                 ? stored != null
                 : !SameDestination(built, stored);
@@ -4774,8 +4363,7 @@ internal static partial class SyncshellCommunityView
         }, FontAwesomeIcon.Home, accent: accent, id: "community-set-location");
     }
 
-    /// <summary>Field-level equality for destination drafts - drives the
-    /// settings editor's dirty check so unchanged values aren't re-saved.</summary>
+    /// <summary>Field-level equality for destination drafts - drives the dirty check.</summary>
     private static bool SameDestination(EventDestinationDto? a, EventDestinationDto? b)
     {
         if (a == null || b == null) return a == null && b == null;
@@ -4912,11 +4500,7 @@ internal static partial class SyncshellCommunityView
             accent: accent, count: buf.Count, id: "community-set-sections");
     }
 
-    /// <summary>
-    /// Jobs & rights · the role editor half of the staff admin page. Ranked
-    /// role list on the left, the selected role's color/name/rank/rights on
-    /// the right. Shared by every host that embeds the same editor.
-    /// </summary>
+    /// <summary>Jobs &amp; rights - ranked role list left, selected role's editor right.</summary>
     internal static void DrawStaffRolesPanel(SyncshellCommunityDto community,
         CommunityManageOps ops, CommunityPageState page, Vector4 accent)
     {
@@ -4940,7 +4524,6 @@ internal static partial class SyncshellCommunityView
         {
             if (panes.Success)
             {
-                // Left column · the ranked role list, Discord-style.
                 using (ImRaii.Child("staff-role-list", new Vector2(200f * scale, 0f), true,
                            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
                 {
@@ -5020,7 +4603,6 @@ internal static partial class SyncshellCommunityView
                 }
                 ImGui.SameLine(0f, SpheneUI.Spacing.CardGap.Scaled);
 
-                // Right column · the selected role's editor.
                 using (ImRaii.Child("staff-role-edit", new Vector2(0f, 0f), true))
                 {
                     if (selected == null)
@@ -5036,9 +4618,6 @@ internal static partial class SyncshellCommunityView
                             ops.SaveStaffRole?.Invoke(selected with { ColorArgb = StaffRoleColorArgb(color) });
                         }
                         ImGui.SameLine(0f, 6f * scale);
-                        // Role icon · the VenuePlus-style symbol shown next to
-                        // the role everywhere it appears, synced via the
-                        // role's Icon field.
                         var iconFlyoutId = $"roleicon:{selected.Id}";
                         if (SpheneUI.Icons.Button(StaffRoleIcons.Parse(selected.Icon)))
                         {
@@ -5127,11 +4706,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// Member → job assignment rows · the members half of the staff admin
-    /// page. Each row's dropdown previews the member's currently assigned
-    /// role (live server state), never a stale "Unset Value".
-    /// </summary>
+    /// <summary>Member > job assignment rows - each dropdown previews the member's live server state.</summary>
     internal static void DrawStaffMembersPanel(SyncshellCommunityDto community,
         CommunityManageOps ops, IReadOnlyList<CommunityStaffMember> members,
         CommunityPageState page, Vector4 accent)
@@ -5139,17 +4714,14 @@ internal static partial class SyncshellCommunityView
         var roles = community.StaffRoles ?? [];
         var assignments = community.StaffAssignments ?? [];
 
-        // Pending multi-toggles survive until the refreshed snapshot lands -
-        // computing the next set off a stale list would drop earlier picks.
+        // Pending multi-toggles survive until the refreshed snapshot lands.
         if (!ReferenceEquals(page.StaffAssignmentSource, community.StaffAssignments))
         {
             page.PendingStaffRoles.Clear();
             page.StaffAssignmentSource = community.StaffAssignments;
         }
 
-        // Roles only exist on top of staff membership - the panel lists staff
-        // members (plus any member still holding a legacy assignment so it can
-        // be cleared), not the full roster.
+        // Roles only exist on top of staff membership - the panel lists staff plus legacy assignments still held.
         var listed = members.Where(m => m.IsModerator || assignments.Any(a =>
             string.Equals(a.UserUID, m.Uid, StringComparison.Ordinal))).ToList();
         if (members.Count == 0)
@@ -5190,8 +4762,6 @@ internal static partial class SyncshellCommunityView
                             StringComparison.Ordinal)).Select(a => a.RoleId).ToList();
                     var memberRoles = ordered.Where(r => effectiveIds.Contains(r.Id)).ToList();
 
-                    // Every shell role inline as an icon toggle - filled chip
-                    // in the role's color when held, dim outline when free.
                     ImGui.SameLine(nameMax + 20f * scale);
                     var pillH = ImGui.GetTextLineHeight() + 6f * scale;
                     var firstPill = true;
@@ -5253,10 +4823,7 @@ internal static partial class SyncshellCommunityView
         }, id: "community-staff-assign");
     }
 
-    /// <summary>
-    /// The gallery's album-manage expand · rename, event link, cover pick,
-    /// delete + create. Ported from the old studio's album editor.
-    /// </summary>
+    /// <summary>Album-manage expand - rename, event link, cover pick, delete + create.</summary>
     private static void DrawAlbumManager(SyncshellCommunityDto community,
         SyncshellCommunityEdit edit, CommunityPageState page, Vector4 accent)
     {
@@ -5523,24 +5090,16 @@ internal static partial class SyncshellCommunityView
     private static string ToHexRgb(Vector4 color) =>
         $"{(int)(color.X * 255f + 0.5f):X2}{(int)(color.Y * 255f + 0.5f):X2}{(int)(color.Z * 255f + 0.5f):X2}";
 
-    /// <summary>One link tile in the grid · forwards to the shared
-    /// <see cref="LinkChips.Card"/> so every link in the app looks alike.</summary>
+    /// <summary>One link tile - forwards to the shared LinkChips.Card.</summary>
     internal static void DrawLinkCard(string label, string url, string? icon, Vector4 accent, int index)
         => LinkChips.Card(label, url, icon, accent, index);
 
-    /// <summary>
-    /// Gallery page: an album cover rail (event-linked albums first) with an
-    /// "All photos" card, and a grid for the drilled-in album. No albums →
-    /// straight to the grid.
-    /// </summary>
+    /// <summary>Gallery page - album cover rail plus a grid for the drilled-in album; no albums > straight to grid.</summary>
     private static bool DrawGallery(SyncshellCommunityDto community, string texturePrefix,
         Vector4 accent, CommunityPageState? page, SyncshellCommunityEdit? edit = null,
         WidgetVis? vis = null)
     {
         var images = community.Gallery?.Where(g => !string.IsNullOrEmpty(g.ImageBase64) || g.ImageMediaHash != null).ToList();
-        // Blank-name albums stay navigable - auto-created event "memories"
-        // albums can arrive unnamed and filtering them out strands the
-        // FocusItemId album-scope check below.
         var albums = community.Albums?.OrderBy(a => a.SortOrder).ToList();
         var canGallery = edit is { CanManageGallery: true };
         var canSubmit = edit is { CanSubmit: true, OnAddPhoto: not null };
@@ -5551,10 +5110,6 @@ internal static partial class SyncshellCommunityView
         }
         images ??= [];
 
-        // Photo deep-link · a feed/notification FocusItemId opens the image
-        // straight in the viewer - its album context when it has one. Once the
-        // gallery payload is in, an unfound id clears instead of stranding
-        // (audience-filtered or deleted photos can't resolve).
         if (page != null && page.FocusItemId is { } focusId && community.Gallery != null)
         {
             page.FocusItemId = null;
@@ -5595,7 +5150,6 @@ internal static partial class SyncshellCommunityView
         if (page != null && page.AlbumId is { } openId
             && albums?.FirstOrDefault(a => a.Id == openId) is { } open)
         {
-            // Album drill-in · back chip, then the album itself as a widget.
             if (SpheneUI.Controls.SegmentButton("Albums", FontAwesomeIcon.ChevronLeft,
                     accent: accent))
             {
@@ -5623,8 +5177,6 @@ internal static partial class SyncshellCommunityView
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
                 if (page.PickingAlbumPhotos && canPick)
                 {
-                    // Assign mode · the album's own photos unassign on click,
-                    // every other photo (including other albums') moves in.
                     if (albumImgs.Count > 0)
                     {
                         SpheneUI.Text.Muted("In this album · click to remove:");
@@ -5716,8 +5268,7 @@ internal static partial class SyncshellCommunityView
         return true;
     }
 
-    /// <summary>Album cover cards rail · cover image, name, photo count, event tag.</summary>
-    /// <summary>Albums as an adaptive card grid · cover, name, count, hover lift.</summary>
+    /// <summary>Album cover cards rail - cover, name, count, event tag.</summary>
     private static void DrawAlbumRail(SyncshellCommunityDto community,
         List<SyncshellGalleryAlbumDto> albums, List<SyncshellGalleryImageDto> images,
         string texturePrefix, string gid, Vector4 accent, CommunityPageState page)
@@ -5826,8 +5377,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>Responsive photo grid · wraps tiles to the row width.</summary>
-    /// <param name="onEdit">Hover "Edit" chip · opens the viewer's edit drawer at the photo.</param>
+    /// <summary>Responsive photo grid - wraps tiles to the row width.</summary>
     internal static void DrawGalleryGrid(List<SyncshellGalleryImageDto> images, string texturePrefix,
         string gid, Action<int>? onClick = null, Action<int>? onEdit = null)
     {
@@ -5848,9 +5398,7 @@ internal static partial class SyncshellCommunityView
             var img = images[i];
             var min = ImGui.GetCursorScreenPos();
             var max = min + new Vector2(tile, tile);
-            // Rect-based hover: IsItemHovered would flicker off once the edit
-            // chip steals the hover id · the affordance would vanish
-            // mid-press and could never be clicked.
+            // Rect-based hover - IsItemHovered would flicker off once the edit chip steals the hover id.
             var hovered = ImGui.IsMouseHoveringRect(min, max);
             var lift = SpheneUI.Fx.HoverT(ImGui.GetID($"##tile-lift-{gid}-{img.Id}"), hovered);
             var wrap = SpheneUI.Media.Texture($"{texturePrefix}gallery:{gid}:{img.Id}:"
@@ -5903,13 +5451,7 @@ internal static partial class SyncshellCommunityView
         }
     }
 
-    /// <summary>
-    /// The "Edit" pill that fades in on tile hover · opens the photo inside
-    /// the viewer's edit drawer instead of a separate context menu. Purely
-    /// rect-driven: no ImGui item, so it can never disturb the grid's
-    /// layout state (an InvisibleButton mid-table leaked line metrics and
-    /// grew the section card by a few pixels while hovered).
-    /// </summary>
+    /// <summary>The "Edit" pill fading in on tile hover - purely rect-driven so it never disturbs the grid's layout state.</summary>
     private static bool DrawTileEditChip(ImDrawListPtr dl, Vector2 topRight,
         float scale, int index, Action<int> onEdit)
     {
@@ -5944,10 +5486,7 @@ internal static partial class SyncshellCommunityView
         return clicked;
     }
 
-    /// <summary>
-    /// Indeterminate upload-progress row · muted label plus an animated
-    /// sweep bar while image prep + upload run off the draw path.
-    /// </summary>
+    /// <summary>Indeterminate upload-progress row - muted label plus animated sweep bar.</summary>
     internal static void DrawUploadProgressRow(string label)
     {
         var scale = SpheneUI.Scale;
@@ -5997,10 +5536,6 @@ internal static partial class SyncshellCommunityView
             SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.9f)), label);
     }
 
-    /// <summary>
-    /// Staff page · full friends-list rows grouped by affiliation. Read-only
-    /// directory - jobs and rights live on the shell's own Staff admin page.
-    /// </summary>
     private static bool DrawStaff(SyncshellCommunityDto community, GroupFullInfoDto? group,
         string texturePrefix, Vector4 accent, CommunityMemberHooks? members, WidgetVis? vis = null)
     {
@@ -6036,8 +5571,7 @@ internal static partial class SyncshellCommunityView
             ImGui.SetClipboardText(profile.GroupGID);
         }
         SpheneUI.AttachTooltip("Click to copy the shell ID");
-        // Authoritative total when the server sends it - the local privileged
-        // roster count is only a fallback for old servers, not a member count.
+        // Authoritative total when the server sends it - the local roster count is only the old-server fallback.
         var memberCount = group is { MemberCount: >= 0 } g
             ? g.MemberCount
             : group?.GroupPairUserInfos?.Count ?? 0;

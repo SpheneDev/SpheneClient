@@ -9,9 +9,9 @@ using Sphene.UI.Design;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Embedded plugin brand icons for the Quick Access grid - the real logos
-/// shipped in each plugin's repo manifest (IconUrl), embedded under
-/// <c>images/plugins/</c>. Missing plugins fall back to a glyph.
+/// Embedded plugin brand icons for the Quick Access grid -
+/// the real logos shipped in each plugin's repo manifest (IconUrl), embedded under images/plugins/;
+/// missing plugins fall back to a glyph.
 /// </summary>
 internal static class SphenePluginIcons
 {

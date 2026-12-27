@@ -17,21 +17,15 @@ using Markdig.Syntax.Inlines;
 namespace Sphene.UI.Design;
 
 /// <summary>
-/// Renders Markdown through Markdig (CommonMark + GFM pipe tables, task lists,
-/// autolinks, footnotes, fenced code, strikethrough) plus Sphene extensions:
-/// &lt;color=...&gt;/&lt;u&gt; tags, ||spoilers|| (click to reveal), __underline__,
-/// and ::: fenced containers - <c>:::callout info|warning|danger|success</c>
-/// renders an accent-striped block, <c>:::side img="url" side="left|right" width="38"</c>
-/// renders an image column beside the text column, any other name renders a
-/// bordered box. Raw HTML is never executed - it renders as muted literal text.
-/// Parsed documents are cached per body text so a redraw does not reparse.
+/// Renders Markdown through Markdig (CommonMark + GFM) plus Sphene extensions: <color>/<u> tags, ||spoilers||,
+/// __underline__, :::callout/:::side/:::name fenced containers. Raw HTML renders as muted literal text.
+/// Parsed documents are cached per body text.
 /// </summary>
 public static class MarkdownRenderer
 {
     private const int DocCacheLimit = 24;
 
-    /// <summary>Supported &lt;size=N&gt; range - clamps inside the writer so
-    /// out-of-range markup degrades instead of breaking the layout.</summary>
+    /// <summary>Supported <size=N> range - clamps inside the writer so out-of-range markup degrades instead of breaking layout.</summary>
     internal const int MinSizePt = 8;
     internal const int MaxSizePt = 32;
 
@@ -71,11 +65,8 @@ public static class MarkdownRenderer
     }
 
     /// <summary>
-    /// Renders markdown. <paramref name="wrapPos"/> is an absolute X bound
-    /// (same semantics as ImGui.PushTextWrapPos; 0 = content region edge).
-    /// <paramref name="imageSource"/> resolves image URLs to bytes lazily -
-    /// return null while a fetch is in flight and the block paints a
-    /// placeholder until the cache lands.
+    /// Renders markdown - wrapPos is an absolute X bound (0 = content region edge); imageSource resolves URLs lazily,
+    /// returning null paints a placeholder until the cache lands.
     /// </summary>
     public static void RenderMarkdown(string text, float wrapPos = 0,
         Func<string, byte[]?>? imageSource = null)
@@ -100,23 +91,15 @@ public static class MarkdownRenderer
         RenderBlocks(doc, ctx);
     }
 
-    /// <summary>
-    /// Content-space Y offsets for footnote reference markers - populated as
-    /// they render; footnote back-links scroll here on click.
-    /// </summary>
+    /// <summary>Content-space Y offsets for footnote reference markers - populated as they render; back-links scroll here on click.</summary>
     internal static readonly Dictionary<int, float> FootnoteRefScroll = new();
 
-    /// <summary>
-    /// Content-space Y offsets for footnote definitions in the end-of-document
-    /// section - reference markers scroll here on click.
-    /// </summary>
+    /// <summary>Content-space Y offsets for footnote definitions - reference markers scroll here on click.</summary>
     internal static readonly Dictionary<int, float> FootnoteDefScroll = new();
 
     /// <summary>
-    /// Resolves the absolute screen-X wrap bound. <paramref name="wrapPos"/>
-    /// keeps the legacy semantic: an absolute X bound, 0 = cursor + remaining
-    /// content width. The result is always clamped to the design-system
-    /// right bound so content inside cards respects their inner edge.
+    /// Resolves the absolute screen-X wrap bound - wrapPos keeps the legacy semantic (absolute X, 0 = remaining width);
+    /// the result is clamped to the design-system right bound.
     /// </summary>
     private static float ResolveRightBound(float wrapPos)
     {
@@ -150,11 +133,7 @@ public static class MarkdownRenderer
            && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal)
                || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal));
 
-    /// <summary>
-    /// Clickable link URLs - http/https plus mailto: and tel: (both handed to
-    /// the OS handler via <c>Util.OpenLink</c>). Image fetches still use
-    /// <see cref="IsSafeUrl"/>.
-    /// </summary>
+    /// <summary>Clickable link URLs - http/https plus mailto:/tel: handed to the OS handler; image fetches still use IsSafeUrl.</summary>
     internal static bool IsSafeLinkUrl(string? url)
     {
         if (IsSafeUrl(url))
@@ -173,9 +152,8 @@ public static class MarkdownRenderer
     }
 
     /// <summary>
-    /// Flattens markdown to plain text for excerpts, tooltips and teasers -
-    /// same parser as <see cref="RenderMarkdown"/>, so Sphene tags, spoilers
-    /// and emphasis resolve before flattening. One line per block.
+    /// Flattens markdown to plain text for excerpts/tooltips/teasers -
+    /// same parser as RenderMarkdown so Sphene tags resolve before flattening; one line per block.
     /// </summary>
     public static string ToPlainText(string text)
     {
@@ -238,15 +216,7 @@ public static class MarkdownRenderer
         return doc;
     }
 
-    /// <summary>
-    /// Discord-style ">>>" multiline quote: a line starting with &gt;&gt;&gt;
-    /// quotes that line and everything after it until end of message, as ONE
-    /// blockquote. CommonMark would parse the raw text as triple-nested
-    /// quotes, so the tail is rewritten to "&gt; " prefixes - the AST stays a
-    /// single coherent QuoteBlock. Fence-aware: &gt;&gt;&gt; inside code
-    /// blocks stays literal. Regular ">" and CommonMark "&gt;&gt;" nesting
-    /// are untouched.
-    /// </summary>
+    /// <summary>Discord-style ">>>" multiline quote: everything after the >>> line becomes ONE blockquote via "> " prefix rewriting; fence-aware.</summary>
     private static string PreprocessDiscordQuotes(string text)
     {
         if (!text.Contains(">>>", StringComparison.Ordinal))
@@ -296,8 +266,7 @@ public static class MarkdownRenderer
 
     /// <summary>
     /// Bare email addresses are not covered by Markdig's autolink extension -
-    /// literals matching the address shape are split out and wrapped in
-    /// mailto: links so they render clickable like other URLs.
+    /// address-shaped literals are split out and wrapped in mailto: links.
     /// </summary>
     private static readonly System.Text.RegularExpressions.Regex EmailPattern = new(
         @"(?<![\w.%+-])[\w.%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+",
@@ -365,11 +334,8 @@ public static class MarkdownRenderer
     }
 
     /// <summary>
-    /// Top margin per block type - the renderer's only inter-block spacing
-    /// rule. Emitted only between siblings, so nested containers never stack
-    /// outer margins on their children. Headings get more separation,
-    /// paragraphs a consistent 8px, invisible blocks (link refs, empty)
-    /// nothing.
+    /// Top margin per block type - the only inter-block spacing rule;
+    /// emitted only between siblings so nested containers never stack outer margins.
     /// </summary>
     private static SpheneUI.Space GapBefore(Block block)
         => block switch
@@ -438,7 +404,6 @@ public static class MarkdownRenderer
 
     private static void RenderParagraph(ParagraphBlock par, RenderContext ctx)
     {
-        // A paragraph that is a single bare image gets block treatment.
         if (ctx.ImageSource != null && par.Inline?.FirstChild is LinkInline { IsImage: true } only
             && only == par.Inline.LastChild)
         {
@@ -454,9 +419,7 @@ public static class MarkdownRenderer
     {
         var level = Math.Clamp(heading.Level, 1, 6);
         var style = DefaultStyle();
-        // Real font faces per level - never SetWindowFontScale, which
-        // raster-scales glyphs into blur. h1 takes the 26px display face,
-        // h2/h3 the 20px heading face, h4-h6 stay on the body face.
+        // Real font faces per level - never SetWindowFontScale (raster-scales glyphs into blur).
         style.Font = level switch
         {
             1 => SpheneUI.DisplayFont,
@@ -495,8 +458,6 @@ public static class MarkdownRenderer
             }
             if (IsTaskItem(item))
             {
-                // Task items: checkbox is drawn by the inline writer as the
-                // marker - no extra indent here.
                 RenderBlocks(item, ctx);
                 continue;
             }
@@ -544,7 +505,6 @@ public static class MarkdownRenderer
         var pad = SpheneUI.Spacing.X8.Scaled;
         var availW = AvailWidth(ctx);
 
-        // Collect source lines
         var lines = new List<string>();
         foreach (var sl in code.Lines.Lines)
             lines.Add(sl.Slice.ToString());
@@ -555,7 +515,6 @@ public static class MarkdownRenderer
             ? fenced.Info.Trim()
             : null;
 
-        // Header row: language label + copy icon
         using (ImRaii.PushFont(UiBuilder.MonoFont))
         {
             if (lang != null)
@@ -576,8 +535,6 @@ public static class MarkdownRenderer
                 ImGui.SetClipboardText(string.Join('\n', lines));
         }
 
-        // Body: filled rect sized by line count, mono text inside a
-        // horizontally scrollable child so long lines scroll instead of clip
         var lineH = ImGui.GetTextLineHeight();
         var pos = ImGui.GetCursorScreenPos();
         var bodyH = pad * 2f + lines.Count * lineH;
@@ -658,9 +615,8 @@ public static class MarkdownRenderer
     }
 
     /// <summary>
-    /// Renders one code line with light keyword/string/comment coloring.
-    /// Stateless per line - block comments spanning lines are not tracked
-    /// (acceptable for announcement-sized snippets).
+    /// Renders one code line with light keyword/string/comment coloring - stateless per line;
+    /// block comments spanning lines are not tracked.
     /// </summary>
     private static void RenderCodeLine(string line, string? lang)
     {
@@ -766,7 +722,6 @@ public static class MarkdownRenderer
         if (cols == 0)
             return;
 
-        // Measure natural column widths from cell text, then fit to available width.
         var colW = new float[cols];
         foreach (var rowObj in table)
         {
@@ -837,7 +792,6 @@ public static class MarkdownRenderer
                 cellX += colW[ci];
                 ci++;
             }
-            // Header rule + row hairlines
             var lineY = rowBottom;
             drawList.AddLine(new Vector2(rowX, lineY), new Vector2(rowX + total, lineY),
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
@@ -953,9 +907,6 @@ public static class MarkdownRenderer
         if (parsed.LeftSide)
         {
             imgH = DrawImageAt(ctx.ImageSource, parsed.Url, startPos, imgW);
-            // Indent (not just SetCursorScreenPos) so NewLine/VerticalSpace
-            // resets land in the text column for EVERY block - otherwise the
-            // second block onwards renders at the outer left under the image.
             ImGui.Indent(imgW + gap);
             ImGui.SetCursorScreenPos(new Vector2(startPos.X + imgW + gap, startPos.Y));
             ctx.RightBound = startPos.X + availW;

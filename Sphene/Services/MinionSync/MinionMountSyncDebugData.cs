@@ -3,8 +3,8 @@ using Sphene.PlayerData.Pairs;
 namespace Sphene.Services.MinionSync;
 
 /// <summary>
-/// Production implementation of the minion/mount debug facade. Enumerates the live pairs
-/// and snapshots each handler's correlation state - the handlers own the authoritative state.
+/// Production implementation of the minion/mount debug facade. Enumerates the live pairs and snapshots each handler's
+/// correlation state - the handlers own the authoritative state.
 /// </summary>
 public sealed class MinionMountSyncDebugData : IMinionMountSyncDebugData
 {

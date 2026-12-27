@@ -3,12 +3,7 @@ using Sphene.SpheneConfiguration.Models;
 
 namespace Sphene.Services.Gifs;
 
-/// <summary>
-/// Pin/unpin logic for the picker's favorite GIFs. Operates on the
-/// persisted config list directly: pinned entries move to the front
-/// (newest first) and the list is capped so config stays small. Pure
-/// list operations - the caller saves.
-/// </summary>
+/// <summary>Pin/unpin logic for favorite GIFs - pinned entries move to the front, list capped; the caller saves.</summary>
 public static class GifFavorites
 {
     public const int MaxFavorites = 48;
@@ -33,8 +28,7 @@ public static class GifFavorites
         return false;
     }
 
-    /// <summary>Pins <paramref name="item"/> (front, capped) or unpins it
-    /// when already present. Returns true when the item is now pinned.</summary>
+    /// <summary>Pins <paramref name="item"/> (front, capped) or unpins it when already present - true when the item is now pinned.</summary>
     public static bool Toggle(List<GifFavorite> favorites,
         string provider, GifItem item)
     {

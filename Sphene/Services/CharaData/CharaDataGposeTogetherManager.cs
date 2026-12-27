@@ -425,7 +425,6 @@ public class CharaDataGposeTogetherManager : DisposableMediatorSubscriberBase
 
             try
             {
-                // get own player data
                 var player = (Dalamud.Game.ClientState.Objects.Types.ICharacter?)(await _dalamudUtil.GetPlayerCharacterAsync().ConfigureAwait(false));
                 if (player == null) continue;
                 WorldData worldData;
@@ -488,9 +487,9 @@ public class CharaDataGposeTogetherManager : DisposableMediatorSubscriberBase
     }
 
     /// <summary>
-    /// Spawns or moves the overworld wisp for a lobby user whose world data changed.
-    /// Users on the same map but in a different instance (server, ward or housing) get a
-    /// floating wisp at their position; users in the same instance or off-map lose it.
+    /// Spawns or moves the overworld wisp for a lobby user whose world data changed -
+    /// users on the same map but in a different instance get a floating wisp at their position;
+    /// users in the same instance or off-map lose it.
     /// </summary>
     private async Task UpdateLobbyUserWorldVfx(GposeLobbyUserData user, WorldData worldData)
     {

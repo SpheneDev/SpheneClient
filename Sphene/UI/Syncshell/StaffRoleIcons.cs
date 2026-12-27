@@ -8,18 +8,14 @@ using Sphene.UI.Design;
 namespace Sphene.UI.Syncshell;
 
 /// <summary>
-/// The pickable staff-role symbol set - carried over from VenuePlus, whose
-/// role icons were stored as <see cref="FontAwesomeIcon"/> enum names. Roles
-/// persist that same string in <c>SyncshellStaffRoleDto.Icon</c>, so a Venue
-/// "Barkeeper · Cocktail" port keeps working and everything syncs through the
-/// existing role update call.
+/// The pickable staff-role symbol set, carried over from VenuePlus -
+/// roles persist the FontAwesomeIcon enum name so a Venue port keeps working.
 /// </summary>
 internal static class StaffRoleIcons
 {
     /// <summary>Icon shown for the shell owner - owners have no role row.</summary>
     public const FontAwesomeIcon Owner = FontAwesomeIcon.Crown;
-    /// <summary>Fallback for staff members without a role and for roles whose
-    /// stored key no longer resolves.</summary>
+    /// <summary>Fallback for staff without a role and for roles whose stored key no longer resolves.</summary>
     public const FontAwesomeIcon StaffFallback = FontAwesomeIcon.UserShield;
 
     /// <summary>VenuePlus' curated picker categories ("All" is implicit).</summary>
@@ -45,10 +41,8 @@ internal static class StaffRoleIcons
         => Enum.TryParse<FontAwesomeIcon>(key, ignoreCase: true, out var icon) ? icon : fallback;
 
     /// <summary>
-    /// Icon-browser flyout content - category dropdown, search, "No icon" row
-    /// and the icon grid. Returns true on a pick (<paramref name="picked"/> is
-    /// the enum key, or null when "No icon" was chosen); the caller then saves
-    /// and closes the flyout.
+    /// Icon-browser flyout content - category dropdown, search, "No icon" row and the icon grid;
+    /// true on a pick (<paramref name="picked"/> is the enum key, null for "No icon"), the caller saves and closes.
     /// </summary>
     public static bool DrawPicker(ref string filter, ref string category, out string? picked)
     {

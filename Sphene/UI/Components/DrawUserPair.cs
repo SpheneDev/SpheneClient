@@ -186,9 +186,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         var hasTimingLeader = _localPairEmoteForceSyncService.IsLeader(_pair.UserData.UID);
 #endif
         var rowTheme = SpheneTheme.Current;
-        // the flat hover wash is deliberately weakened - the pair's own
-        // RowHover gradient keeps ownership of the hover interior; the theme
-        // token still controls hue, only its strength is dampened
+        // The flat hover wash is weakened -
+        // the pair's own RowHover gradient keeps ownership of the interior. The theme token still controls hue.
         var hoverWash = rowTheme.CompactPairRowHover;
         hoverWash.W *= 0.3f;
         var color = ImRaii.PushColor(ImGuiCol.ChildBg,
@@ -204,14 +203,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             var drawList = ImGui.GetWindowDrawList();
             var rowMin = ImGui.GetWindowPos();
             var rowMax = rowMin + new Vector2(baseFolderWidth, rowHeight);
-            // the row silhouette is the child bg · backdrop and gradients must
-            // share that radius or their corner arcs drift from the edge
             var rowRadius = MathF.Min(rowRounding, rowHeight * 0.5f);
 
-            // the pair's own list-row styling: theme effects plus the supporter
-            // row image strip - chrome paints only while hovered, rows stay
-            // bare on the group surface at rest; hover adds the dimensional
-            // glass contour on top of the runtime backdrop
             var profile = _spheneProfileManager.GetSpheneProfile(_pair.UserData);
             var profileTheme = profile.ProfileTheme.Value;
             var accent = profileTheme.AccentColor(SpheneUI.Palette.SpheneGold);
@@ -224,8 +217,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 SpheneUI.Profile.RowBackdrop(drawList, rowMin, rowMax, accent, _wasHovered, hoverT,
                     profileTheme.RowHover, profileTheme.RowIdle, rowImage, rowRadius,
                     whiteWashScale: 0.1f, edgeScale: 0.45f);
-                // glass contour on top of the runtime backdrop - translucent,
-                // so the user's own gradient keeps ownership of the interior
                 var rowDepth = SpheneUI.CompactGlass.Deepen(SpheneTheme.Current.CompactWindowBg, 0.25f);
                 SpheneUI.CompactGlass.FillRoundedVerticalGradient(drawList, rowMin, rowMax, rowRadius,
                     SpheneUI.ColorUtils.WithAlpha(SpheneUI.CompactGlass.Brighten(rowDepth, 0.30f), 0.04f * hoverT),
@@ -266,9 +257,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             DrawName(posX, actionClusterLeft);
         }
         _wasHovered = ImGui.IsItemHovered();
-        // a right-click anywhere on the row activates the profile popout; the
-        // child-item hit test misses inner items, so the rect test covers
-        // name/buttons/empty space · the avatar keeps its tooltip and is excluded
         var rowHovered = _wasHovered
             || (ImGui.IsMouseHoveringRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax())
                 && ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows));
@@ -279,8 +267,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         color.Dispose();
     }
 
-    /// <summary>Pair's cached avatar texture · the media cache is
-    /// content-aware, so changed bytes swap seamlessly in place.</summary>
+    /// <summary>Pair's cached avatar texture - the media cache is content-aware, so changed bytes swap in place.</summary>
     private IDalamudTextureWrap? PairAvatar(SpheneProfileData profile)
     {
         var data = profile.ImageData.Value;
@@ -309,8 +296,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
     {
         var drawList = ImGui.GetWindowDrawList();
         var width = rowEnd.X - rowStart.X;
-        // the corner slice must be at least twice the row radius wide or its
-        // own clamped arc falls short of the silhouette's curve
+        // The corner slice must be at least twice the row radius wide or its clamped arc falls short of the silhouette.
         var firstW = MathF.Min(width, MathF.Max(8f * SpheneUI.Scale, rounding * 2f));
         var restSlices = Math.Clamp((int)((width - firstW) / 8.0f), 8, 64);
         var restStep = (width - firstW) / restSlices;
@@ -571,7 +557,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         SpheneUI.Layout.Separator();
         SpheneUI.Text.Plain("Performance Functions");
         
-        // Check if user is already whitelisted
         var userIdentifier = !string.IsNullOrEmpty(_pair.UserData.Alias) ? _pair.UserData.Alias : _pair.UserData.UID;
         bool isWhitelisted = _performanceConfigService.Current.UIDsToIgnore.Contains(userIdentifier, StringComparer.Ordinal) ||
                             _performanceConfigService.Current.UIDsToIgnore.Contains(_pair.UserData.UID, StringComparer.Ordinal);
@@ -597,7 +582,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         {
             if (DrawStateColoredToggleButton(FontAwesomeIcon.ShieldAlt, "Remove from Performance Whitelist", true))
             {
-                // Remove both alias and UID if they exist in the list
                 _performanceConfigService.Current.UIDsToIgnore.RemoveAll(uid => 
                     string.Equals(uid, _pair.UserData.Alias, StringComparison.Ordinal) || 
                     string.Equals(uid, _pair.UserData.UID, StringComparison.Ordinal));
@@ -713,9 +697,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         var isAutoResetActiveForTargets = _localPairEmoteForceSyncService.AutoResetOnLocalEmoteEnabled;
 #endif
 
-        // the avatar ring colors by sync state: incoming pending (their change
-        // still applying on this client) pulses yellow, any failed direction
-        // reads red · outgoing pending stays green since the icon covers it
         var (incomingStateForIcon, outgoingStateForIcon) = _pair.GetCombinedAckV3State();
 
         var showPerfWarning = _performanceConfigService.Current.ShowPerformanceIndicator
@@ -726,9 +707,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             && (!_pair.UserPair.OwnPermissions.IsSticky()
                 || _performanceConfigService.Current.WarnOnPreferredPermissionsExceedingThresholds);
 
-        // grace period reads as an orange dot · "offline, but may return"  · 
-        // instead of the former full-row orange highlight. The pair keeps its
-        // CachedPlayer during grace so IsOnline stays true the whole window.
+        // Grace period reads as an orange dot -
+        // "offline, but may return".The pair keeps its CachedPlayer so IsOnline stays true during grace.
         var offlineGrace = hasOfflineGrace;
         var presenceText = _pair.IsPaused ? "Paused"
             : offlineGrace ? "Offline (grace)"
@@ -742,9 +722,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             : isVisibleForIcon ? ImGuiColors.ParsedGreen
             : ImGuiColors.HealerGreen;
 
-        // compact presence block: the avatar carries online state (dot,
-        // bottom-right), mutual visibility (ring) and gpose context (camera
-        // pip, bottom-left) · one slot instead of a row of state icons
+        // Compact presence block: the avatar carries online state (dot),
+        // mutual visibility (ring) and gpose context (camera pip) - one slot instead of a row of state icons.
         var avatarSize = MathF.Max(12f * scale, rowHeight - 4f * scale);
         var avatarPos = contentMin + new Vector2(
             SpheneTheme.Current.CompactPairRowContentPadding + 1f * scale,
@@ -760,9 +739,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         }
 
         var avatarCenter = avatarPos + new Vector2(avatarSize * 0.5f);
-        // ring = visibility + sync state: accent while the pair isn't sharing
-        // data; once mutually visible it colors by acknowledgment outcome  · 
-        // green synced, yellow while their change still applies here, red failed
+        // Ring = visibility + sync state: accent while the pair is not sharing. Once visible it colors by acknowledgment -
+        // green synced, yellow applying, red failed.
         var ringAlpha = 0.30f;
         var ringWidth = 1f;
         var ringColor = accent;
@@ -809,9 +787,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             }
         }
 
-        // outgoing sync rides as a tiny top-right pip in the camera pip's
-        // language · only attention states get one: a synced pair already
-        // reads green via the ring and needs no extra chrome
         if (_pair.IsOnline && _pair.IsMutuallyVisible && !suppressAckUi
             && outgoingStateForIcon.Outcome is Pair.AckV3Outcome.Pending or Pair.AckV3Outcome.Fail)
         {
@@ -835,9 +810,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             }
         }
 
-        // Staff identity rides as a centered bottom-edge pip between the gpose
-        // and presence markers - crown for the shell owner, the highest-rank
-        // custom role icon/color for staffed members, shield as the fallback.
+        // Staff identity rides as a centered bottom-edge pip - crown for the shell owner,
+        // highest-rank role icon for staffed members, shield as fallback.
         var pairUidForStaff = _pair.UserData.UID;
         var staffRoles = GetStaffRolesForCurrentGroup();
         var primaryStaffRole = staffRoles.Count > 0 ? staffRoles[0] : null;
@@ -874,9 +848,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         }
 
 
-        // syncshell-only membership rides as a tiny top-left link pip in the
-        // avatar chrome's language · a synced bidirectional pair needs no extra
-        // marker since the green ring already reads "connected"
         if (isVisibleForIcon && _pair.IsOnline
             && _pair.UserPair.Groups.Any()
             && _pair.IndividualPairStatus != API.Data.Enum.IndividualPairStatus.Bidirectional)
@@ -896,9 +867,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             }
         }
 
-        // status glyphs sit on an explicit X cursor drawn vertically centered
-        // on the row · icon-font baseline metrics otherwise offset them from
-        // the name's text line and the avatar
+        // Status glyphs sit on an explicit X cursor drawn vertically centered - icon-font baseline metrics otherwise offset them.
         var glyphGap = ImGui.GetStyle().ItemSpacing.X;
         var iconsX = avatarPos.X + avatarSize + glyphGap;
 
@@ -934,8 +903,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 ImGuiColors.DalamudYellow, userWarningText) + glyphGap;
         }
 
-        // park a zero-size item at the pseudo line top: the following SameLine
-        // restores this Y so frame-height buttons and name text stay centered
+        // Park a zero-size item at the pseudo line top -
+        // the following SameLine restores this Y so buttons and name text stay centered.
         var lineTopY = contentMin.Y + MathF.Max(0f, (rowHeight - ImGui.GetFrameHeight()) * 0.5f);
         ImGui.SetCursorScreenPos(new Vector2(iconsX, lineTopY));
         ImGui.Dummy(Vector2.Zero);
@@ -1011,7 +980,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             tooltipLines.Add(new(FontAwesomeIcon.ShieldAlt, "In duty", "sync hidden", ImGuiColors.DalamudYellow));
         }
 
-        // presence rides as the first spec row · frees the header for the handle
+        // Presence rides as the first spec row - frees the header for the handle.
         tooltipLines.Insert(0, new(FontAwesomeIcon.Circle, "Status", presenceText, presenceColor));
 
         if (isGroupStaff)
@@ -1033,9 +1002,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
     }
 
     /// <summary>
-    /// Draws a FontAwesome glyph vertically centered on the row via the draw
-    /// list with a Dummy hitbox for hover/tooltips · icon-font baseline
-    /// metrics otherwise shift glyphs off the name's text line.
+    /// Draws a FontAwesome glyph vertically centered on the row via the draw list with a Dummy hitbox -
+    /// icon-font baseline metrics otherwise shift glyphs off the name's line.
     /// </summary>
     private static float DrawCenteredGlyph(float x, float centerY, FontAwesomeIcon icon, Vector4 color, string tooltip)
     {
@@ -1120,8 +1088,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
     {
         if (!isHovered) return;
         var scale = SpheneUI.Scale;
-        // fixed width: an auto-sized tooltip re-wraps while the cursor moves
-        // across the avatar, so the card visibly grows and shrinks
         var tipW = 340f * scale;
         var bannerH = 32f * scale;
         var avatarSize = 30f * scale;
@@ -1138,15 +1104,10 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             var rightEdgeX = winMin.X + tipW - pad.X;
             ImGui.PushTextWrapPos(tipW - pad.X);
 
-            // slim profile banner strip bleeding to the edges · same renderer
-            // as the profile page (cover image or theme gradient + blends),
-            // dissolved into the popup background over its lower half
             var theme = profile.ProfileTheme.Value;
             var accent = theme.AccentColor(SpheneTheme.Current.CompactAccent);
             var bMin = winMin;
             var bMax = new Vector2(winMin.X + tipW, bMin.Y + bannerH);
-            // the window's default clip insets by ~half the padding · replace it
-            // for the strip so the banner truly bleeds to the window edges
             ImGui.PushClipRect(winMin, winMin + ImGui.GetWindowSize(), false);
             SpheneUI.Profile.Banner(drawList, bMin, bMax, banner, theme,
                 accent, accent, rounding: rounding, corners: ImDrawFlags.RoundCornersTop);
@@ -1161,7 +1122,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 ImGui.ColorConvertFloat4ToU32(SpheneUI.ColorUtils.WithAlpha(accent, 0.30f)));
             ImGui.PopClipRect();
 
-            // avatar rides half on the banner edge like the profile hero
             var overlap = 8f * scale;
             var avPos = new Vector2(winMin.X + pad.X, bMax.Y - overlap);
             ImGui.SetCursorScreenPos(avPos);
@@ -1183,8 +1143,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 {
                     ImGui.SameLine(0, SpheneUI.Spacing.X8.Scaled);
                     SpheneUI.Layout.Badge("NSFW", ImGuiColors.DalamudYellow);
-                    // Badge draws via the draw list and parks the cursor on the
-                    // chip's end · the dummy turns it into a proper line break
                     ImGui.Dummy(new Vector2(0f, SpheneUI.Layout.BadgeHeight));
                 }
                 if (!string.IsNullOrWhiteSpace(handle))
@@ -1238,8 +1196,7 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
                 }
             }
 
-            // client version footer · pinned to the bottom-right corner so a
-            // longer name never pushes it around
+            // Client version footer - pinned bottom-right so a longer name never pushes it around.
             if (!string.IsNullOrWhiteSpace(meta))
             {
                 var metaW = ImGui.CalcTextSize(meta).X;
@@ -1367,16 +1324,12 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         var pairButtonSize = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Plus);
         var unpairButtonSize = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Trash);
         var spacingX = SpheneUI.Spacing.X2.Scaled;
-        // Use container-relative positioning for buttons
         var containerWidth = SpheneUI.Controls.BoundedAvailX();
         var actualWindowEndX = ImGui.GetCursorPosX() + containerWidth;
         
-        // mirror the avatar's left inset so the rightmost button sits at the
-        // same distance from the row edge
         var rowInset = SpheneTheme.Current.CompactPairRowContentPadding + 1f * SpheneUI.Scale;
         float currentRightSide = actualWindowEndX - rightmostButtonSize.X - rowInset;
 
-        // Rightmost action button
         ImGui.SameLine(currentRightSide);
         ImGui.AlignTextToFramePadding();
         if (SpheneUI.Icons.Button(rightmostIcon, null, null, null, null, ButtonStyleKeys.Pair_Menu))
@@ -1408,10 +1361,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             }
             SpheneUI.AttachTooltip("Open profile of " + _pair.UserData.PreferredName + " in the Sphene Hub");
 
-            // DM shortcut - unread rides as an accent pip on the button so an
-            // incoming message is visible at list level, not just in the inbox.
-            // IndividualPairStatus.None = shell-only contact: the server only
-            // accepts DMs between paired users, so the affordance stays hidden.
             var canMessage = _pair.IndividualPairStatus != API.Data.Enum.IndividualPairStatus.None;
             var hasUnread = _chatService.HasUnread(_pair.UserData.UID);
             if (canMessage || hasUnread)
@@ -1439,7 +1388,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
             }
         }
 
-        // Reload button (only if pair is visible)
         if (_pair.IsVisible)
         {
             currentRightSide -= (reloadButtonSize.X + spacingX);
@@ -1481,7 +1429,6 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
 
         if (!isOneSidedIndividualListEntry)
         {
-            // Pause/Play button (leftmost of the three)
             currentRightSide -= (pauseButtonSize.X + spacingX);
             ImGui.SameLine(currentRightSide);
             if (SpheneUI.Icons.Button(pauseIcon, null, null, null, null, ButtonStyleKeys.Pair_Pause))
@@ -1628,9 +1575,8 @@ public class DrawUserPair : IMediatorSubscriber, IDisposable
         {
             var icon = FontAwesomeIcon.None;
             var text = string.Empty;
-            // Owner/staff identity already rides as the avatar's bottom-edge pip
-            // (crown/shield) - repeating it here would duplicate the same glyph in
-            // one row. Pinned has no avatar marker, so it keeps the inline icon.
+            // Owner/staff identity already rides as the avatar's bottom-edge pip -
+            // repeating it would duplicate the glyph. Pinned has no avatar marker and keeps the inline icon.
             if (!string.Equals(_currentGroup.OwnerUID, _pair.UserData.UID, StringComparison.Ordinal)
                 && _currentGroup.GroupPairUserInfos.TryGetValue(_pair.UserData.UID, out var userinfo)
                 && !userinfo.IsModerator()

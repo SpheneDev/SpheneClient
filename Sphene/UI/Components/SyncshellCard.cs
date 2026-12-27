@@ -9,18 +9,12 @@ using Sphene.UI.Design;
 
 namespace Sphene.UI.Components;
 
-/// <summary>
-/// Venue-style card primitives for syncshell surfaces · cover cards with
-/// bottom scrim and status pills, row cards with thumbs, and equal-width
-/// action tiles. Composes the Aetherphone-flavoured presentation of the
-/// syncshell list and community pages.
-/// </summary>
+/// <summary>Venue-style card primitives for syncshell surfaces - cover cards with scrim + status pills, row cards, equal-width action tiles.</summary>
 internal static class SyncshellCard
 {
     private static readonly Dictionary<string, float> _hoverEase = new(StringComparer.Ordinal);
 
-    /// <summary>Rounded status pill · optional live dot, tinted text on dark fill.</summary>
-    /// <returns>The pill's drawn width in pixels.</returns>
+    /// <summary>Rounded status pill - optional live dot, tinted text on dark fill; returns the pill's drawn width.</summary>
     public static float StatusPill(ImDrawListPtr dl, Vector2 topLeft, string label, Vector4 tint,
         bool dot, float scale)
     {
@@ -47,10 +41,10 @@ internal static class SyncshellCard
         return w;
     }
 
-    /// <summary>Bottom scrim · the dark gradient that makes overlay text readable
-    /// on covers. <paramref name="rounding"/> + <paramref name="corners"/> must
-    /// match the silhouette of the surface underneath so the scrim cannot
-    /// square off rounded card corners.</summary>
+    /// <summary>
+    /// Bottom scrim - the dark gradient that makes overlay text readable on covers;
+    /// rounding + corners must match the silhouette of the surface underneath so the scrim cannot square off rounded corners.
+    /// </summary>
     public static void BottomScrim(ImDrawListPtr dl, Vector2 min, Vector2 max, float share,
         float rounding = 0f, ImDrawFlags corners = ImDrawFlags.RoundCornersBottom)
     {
@@ -62,9 +56,8 @@ internal static class SyncshellCard
     }
 
     /// <summary>
-    /// Cover card for rails: image fills the card, bottom scrim, status pill
-    /// top-left, title + stat line bottom-left, hover lift + accent rim.
-    /// Caller positions it via cursor; returns true when the body was clicked.
+    /// Cover card for rails: image fills the card, bottom scrim, status pill top-left, title + stat line bottom-left,
+    /// hover lift + accent rim - caller positions it via cursor; true when the body was clicked.
     /// </summary>
     public static bool Cover(string id, Vector2 size, Func<IDalamudTextureWrap?> cover,
         string? pill, Vector4 pillTint, string title, string? stat, Vector4 accent)
@@ -78,8 +71,8 @@ internal static class SyncshellCard
         var restMax = ImGui.GetItemRectMax();
         ImGui.PopID();
 
-        // Lift: eased cover zoom inside the fixed frame + rim highlight  · 
-        // the card rect never leaves the item bounds, so nothing clips.
+        // Lift: eased cover zoom inside the fixed frame + rim highlight - the card rect never leaves the item bounds,
+        // so nothing clips.
         var ease = Ease(id, hovered);
         var min = restMin;
         var max = restMax;
@@ -141,8 +134,8 @@ internal static class SyncshellCard
     }
 
     /// <summary>
-    /// Venue row card: thumb left (logo/avatar or icon fallback), title + two
-    /// sub-lines, optional right chevron · the grouped-list variant.
+    /// Venue row card: thumb left (logo/avatar or icon fallback), title + two sub-lines, optional right chevron -
+    /// the grouped-list variant.
     /// </summary>
     public static bool Row(string id, float width, IDalamudTextureWrap? thumb,
         FontAwesomeIcon fallbackIcon, Vector4 accent, string title, string? sub,
@@ -223,9 +216,8 @@ internal static class SyncshellCard
     }
 
     /// <summary>
-    /// Equal-width action tile row (the venue detail "Go There" band) · first
-    /// tile is the prominent accent fill, the rest are ghosted. Returns the
-    /// index of the tile clicked or -1.
+    /// Equal-width action tile row (the venue detail "Go There" band) - first tile is the prominent accent fill,
+    /// the rest are ghosted; returns the clicked index or -1.
     /// </summary>
     public static int ActionTiles(string id, (FontAwesomeIcon Icon, string Label)[] tiles, Vector4 accent)
     {
@@ -294,7 +286,6 @@ internal static class SyncshellCard
         return hit;
     }
 
-    /// <summary>Single-line clipped text · PushClipRect + AddText.</summary>
     private static void ClipText(ImDrawListPtr dl, Vector2 min, Vector2 max, string text, uint col)
     {
         dl.PushClipRect(min, max, true);

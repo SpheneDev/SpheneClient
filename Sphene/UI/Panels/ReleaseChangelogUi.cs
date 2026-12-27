@@ -24,8 +24,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     private string _version = string.Empty;
     private volatile bool _loading;
     private List<ReleaseChangelogViewEntry> _entries = new();
-    /// <summary>Service list the current <see cref="_entries"/> was built
-    /// from - lets <see cref="ApplyEntries"/> no-op on identical payloads.</summary>
+    /// <summary>Service list the current _entries was built from - lets ApplyEntries no-op on identical payloads.</summary>
     private List<ReleaseChangelogViewEntry>? _appliedListSource;
     private bool _showTestBuildReleases;
     private string _pendingExpandVersion = string.Empty;
@@ -73,8 +72,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         });
     }
 
-    /// <summary>Programmatically selects a release (news-card deep links,
-    /// history restore). Applied to the row list on next draw.</summary>
+    /// <summary>Programmatically selects a release (news-card deep links, history restore) - applied to the row list on next draw.</summary>
     public void SelectRelease(string version)
     {
         _selectedVersion = version;
@@ -85,9 +83,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     {
         _entriesRequested = true;
         _pendingExpandVersion = string.Empty;
-        // cached entries render instantly - the list stays put while the
-        // revalidation runs and swaps in one step on change (no clear, no
-        // loader flash); only a cold start shows the loading state
         if (_changelogService.TryGetCachedEntries(out var cached))
         {
             ApplyEntries(cached);
@@ -117,9 +112,10 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         });
     }
 
-    /// <summary>Swaps the rendered list only when the service produced a new
-    /// instance - identical payloads keep the current rows (and their
-    /// scroll/expansion state) untouched.</summary>
+    /// <summary>
+    /// Swaps the rendered list only when the service produced a new instance -
+    /// identical payloads keep the current rows (and their scroll/expansion state) untouched.
+    /// </summary>
     private void ApplyEntries(List<ReleaseChangelogViewEntry> list)
     {
         if (ReferenceEquals(list, _appliedListSource))
@@ -141,7 +137,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
 
     public override void OnClose()
     {
-        // Persist last seen version when user closes the window
         if (!string.IsNullOrEmpty(_version))
         {
             _configService.Current.LastSeenVersionChangelog = _version;
@@ -187,7 +182,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
         if (SpheneUI.Controls.PrimaryButton("Okay close!", FontAwesomeIcon.Check))
         {
-            // Close will persist the last seen version
             IsOpen = false;
         }
     }
@@ -301,9 +295,8 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         sel ??= list[0];
         _selectedVersion = sel.Version;
 
-        // no outer scroll, no table - two sibling scroll areas positioned
-        // per column (DESIGN.md column rule: SetCursorScreenPos +
-        // ContentBounds, never nested scroll children inside scroll cells).
+        // No outer scroll, no table - two sibling scroll areas positioned per column (DESIGN.md column rule:
+        // SetCursorScreenPos + ContentBounds, never nested scroll children inside scroll cells).
         var scale2 = ImGuiHelpers.GlobalScale;
         var origin = ImGui.GetCursorScreenPos();
         var availW = ImGui.GetContentRegionAvail().X;
@@ -311,8 +304,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         var colW0 = availW * 0.36f - gap * 0.5f;
         var colW1 = availW * 0.64f - gap * 0.5f;
 
-        // fixed scroll height from the stable window size - never from
-        // per-frame avail (that shifts while scrolling → flicker).
+        // Fixed scroll height from the stable window size - never from per-frame avail (that shifts while scrolling, flicker).
         var winH = ImGui.GetWindowSize().Y;
         if (_colScrollH <= 0f || MathF.Abs(_colScrollWinH - winH) > 1f)
         {
@@ -321,7 +313,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
                 winH - (origin.Y - ImGui.GetWindowPos().Y) - 8f * scale2);
         }
 
-        // left column · header + scrollable version rail
         var c0min = origin.X;
         SpheneUI.ContentBounds.Push(new Vector2(c0min, c0min + colW0));
         SpheneUI.Text.Colored("Release Notes", SpheneUI.Colors.TextPrimary);
@@ -343,7 +334,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         }
         SpheneUI.ContentBounds.Pop();
 
-        // right column · detail scroll aligned to the same top edge
         var c1min = c0min + colW0 + gap;
         ImGui.SetCursorScreenPos(new Vector2(c1min, origin.Y));
         SpheneUI.ContentBounds.Push(new Vector2(c1min, c1min + colW1));
@@ -355,7 +345,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         }
         SpheneUI.ContentBounds.Pop();
 
-        // land the cursor below both columns
         ImGui.SetCursorScreenPos(new Vector2(origin.X,
             origin.Y + _colScrollH));
     }
@@ -393,7 +382,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
                 8f * scale);
         }
 
-        // line 1 · version + Latest badge + right-aligned date
         var tx = min.X + pad;
         var ty = min.Y + pad;
         dl.AddText(new Vector2(tx, ty), SpheneUI.ColorUtils.ToU32(
@@ -427,7 +415,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted), dateText);
         }
 
-        // line 2 · summary (title or description, ellipsized)
         var sub = !string.IsNullOrWhiteSpace(e.Title) ? e.Title
             : !string.IsNullOrWhiteSpace(e.Description) ? e.Description
             : string.Empty;
@@ -442,7 +429,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             dl.PopClipRect();
         }
 
-        // chevron centered on the right edge
         using (SpheneUI.Icons.PushFont())
         {
             dl.AddText(new Vector2(max.X - pad - chevW,
@@ -463,8 +449,8 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         var accent = SpheneUI.Theme.Current.AccentCyan;
         var scale = ImGuiHelpers.GlobalScale;
         var dl = ImGui.GetWindowDrawList();
-        // card 1 · edge-to-edge banner hero with the release info overlaid
-        // (mockup) - falls back to a plain text card when no banner exists.
+        // Card 1 - edge-to-edge banner hero with the release info overlaid (mockup) -
+        // falls back to a plain text card when no banner exists.
         var bannerBytes = _changelogService.GetCachedImage(e.Banner);
         var wrap = bannerBytes != null
             ? SpheneUI.Media.Texture($"clb:{e.Banner}", () => bannerBytes)
@@ -486,8 +472,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             SpheneUI.Media.ImageInRect(dl, wrap, min, max, ImageFit.Cover,
                 rounding: rnd);
 
-            // mockup fade · left ~40% nearly solid, image emerges on the
-            // right half - same strength as the reference banner.
             var darkL = new Vector4(0f, 0f, 0f, 0.88f);
             var darkL32 = SpheneUI.ColorUtils.ToU32(darkL);
             var darkB = new Vector4(0f, 0f, 0f, 0.55f);
@@ -505,8 +489,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             dl.AddRect(min, max, SpheneUI.ColorUtils.ToU32(
                 SpheneUI.ColorUtils.WithAlpha(accent, 0.35f)), rnd);
 
-            // text block vertically centered (mockup): big version headline,
-            // badge beside it, date, then description with a real gap.
             var pad2 = 16f * scale;
             var white = SpheneUI.ColorUtils.ToU32(Vector4.One);
             var subWhite = SpheneUI.ColorUtils.ToU32(
@@ -568,7 +550,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             }, title: "Description", icon: FontAwesomeIcon.AlignLeft);
         }
 
-        // card 2 · highlights (only when the data actually carries them)
         if (e.Highlights.Count > 0)
         {
             SpheneUI.Layout.SectionCard(() =>
@@ -578,7 +559,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             }, title: "Highlights", icon: FontAwesomeIcon.Star);
         }
 
-        // card 3 · changelog groups, collapsible with counts
         SpheneUI.Layout.SectionCard(() =>
         {
             if (e.Changes.Count == 0)
@@ -612,8 +592,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         }, title: "Changelog", icon: FontAwesomeIcon.Scroll);
     }
 
-    /// <summary>Flattens a change group into plain item lines - headings are
-    /// dropped so the changelog reads as a flat list, not a folder tree.</summary>
+    /// <summary>Flattens a change group into plain item lines - headings are dropped so the changelog reads as a flat list, not a folder tree.</summary>
     private static List<string> FlattenChangeItems(ReleaseChangeView change)
     {
         var items = new List<string>();
@@ -656,8 +635,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         var rowPad = pad * 0.9f;
         var textIndent = pad + 18f * scale;
 
-        // measure the seamless body height up front - the card is ONE rect
-        // that grows when expanded; no second container under the header.
         float bodyH = 0;
         var itemHeights = open ? new float[shown] : null;
         if (open)
@@ -689,7 +666,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.WithAlpha(color,
                 hovered ? 0.35f : 0.18f)), 8f * scale);
 
-        // header row inside the same card
         var icon = ChangeCategoryIcon(category);
         var iconX = min.X + pad;
         using (SpheneUI.Icons.PushFont())
@@ -716,7 +692,6 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.ToggleExpander(gid);
         }
 
-        // items inside the same card - seamless, no extra container
         if (open)
         {
             var iy = min.Y + headerH;

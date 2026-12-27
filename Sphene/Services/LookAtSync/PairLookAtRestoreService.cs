@@ -15,52 +15,29 @@ using TargetInfoType = FFXIVClientStructs.FFXIV.Client.Game.Control.CharacterLoo
 namespace Sphene.Services.LookAtSync;
 
 /// <summary>
-/// Restores native head/eye look-at tracking on pair characters after object recreations.
-///
-/// The game keeps look-at state in two layers: the game layer (Character.LookAt controller
-/// params, embedded in the persistent character struct) survives a redraw, while the render
-/// layer (CharacterBase look-at IK group flags on the draw object) is recreated empty by it.
-/// The game only re-applies the render-layer configuration on state-change events like emote
-/// starts, so a redrawn pair silently loses visible head tracking until something re-triggers
-/// the application - this is observable in vanilla too, Sphene redraws just make it frequent.
-///
-/// This service continuously captures the last known render-layer configuration per pair
-/// (only while the game layer actually shows object-targeted look-at params) and, after a
-/// detected recreation plus settle window, re-enables exactly the groups that were enabled
-/// before with their captured influence. Positions are not written: the game streams them
-/// per frame into enabled groups from the surviving game-layer params.
-///
-/// Safety model mirrors the emote native-call infrastructure: addresses are resolved fresh
-/// from the object table every pass on the framework thread, write invocations run guarded
-/// by a crash sentinel, and render-layer probing only happens while object-targeted look-at
-/// params exist so the common case costs nothing.
+/// Restores native look-at tracking on recreated pair objects -
+/// render-layer IK flags reset on redraw while the game config survives; captures per pair, re-enables after settle.
 /// </summary>
 public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase, IHostedService
 {
     private static readonly TimeSpan SampleInterval = TimeSpan.FromMilliseconds(200);
-    // Empirically the post-redraw destruction takes 2-3 seconds to complete: params flap
-    // back transiently around +1s but drain permanently by +2-3s. Evaluating inside that
-    // window judges a state that is still being destroyed - the evaluation must wait until
-    // the settling is finished. chained redraws re-arm the epoch timer anyway.
+    // Post-redraw destruction takes ~2-3s (params flap back transiently around +1s) -
+    // evaluating inside that window judges a state still being destroyed.
     private static readonly TimeSpan RecreateSettleWindow = TimeSpan.FromMilliseconds(3500);
-    // after the settle window the reassert phase runs for this long: injections only ever
-    // rewrite slots the game cleared itself, so repeating them is convergence-safe and
-    // survives the game's own multi-wave post-recreation cleanup passes
+    // After the settle window the reassert phase runs this long - injections only rewrite slots the game cleared itself,
+    // so repeating survives the game's own cleanup waves.
     private static readonly TimeSpan ReassertWindow = TimeSpan.FromMilliseconds(6000);
     private const int MaxLookAtParams = 6;
     private const int MaxLookAtGroups = 16;
-    // verified layout of CharacterLookAtController: _params fixed array of 6 x 480-byte
-    // CharacterLookAtControlParam structs at +0x20; within each param struct TargetParam
-    // sits at +0x10 with Type at +0x8 and TargetId at +0x10 inside it
+    // Verified layout of CharacterLookAtController:
+    // _params fixed array of 6 x 480-byte param structs at +0x20.TargetParam at +0x10 within each (Type +0x8, TargetId
+    // +0x10).
     private const int ParamStructByteSize = 480;
     private const int ParamsFixedArrayOffset = 0x20;
     private const int ParamTypeOffset = 0x18;
     private const int ParamTargetIdOffset = 0x20;
-    // the full LookAtContainer is 3040 bytes: header (interface vtable + owner) + the
-    // 2960-byte controller at +0x10 + a 64-byte tail holding the camera vector smoothing
-    // state. param-only reinjection gets rejected frame-by-frame after the wipe, so the
-    // capture covers the entire container - whatever bookkeeping the legitimate
-    // application path writes beyond the params lives inside this memory
+    // The full LookAtContainer is 3040 bytes: header + 2960-byte controller at +0x10 + 64-byte tail.
+    // Param-only reinjection gets rejected after the wipe, so the capture covers the whole container.
     private const int LookAtContainerByteSize = 3040;
 
     private readonly ILogger<PairLookAtRestoreService> _logger;
@@ -69,8 +46,7 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
     private readonly IFramework _framework;
     private readonly IObjectTable _objectTable;
     private readonly ConcurrentDictionary<string, PairLookAtState> _states = new(StringComparer.Ordinal);
-    // direct redraw notifications from Sphene's own redraw pipeline - reliable triggers,
-    // unlike object-identity heuristics which can miss when the allocator reuses memory
+    // Direct redraw notifications from Sphene's own redraw pipeline - reliable triggers, unlike object-identity heuristics.
     private readonly ConcurrentDictionary<nint, DateTime> _redrawEvents = new();
     private readonly Dictionary<string, nint> _liveAddresses = new(StringComparer.Ordinal);
     private DateTime _lastSampleUtc = DateTime.MinValue;
@@ -84,14 +60,13 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
         public List<(int Group, float Influence)>? GoodGroups { get; set; }
         public DateTime GoodGroupsCapturedUtc { get; set; } = DateTime.MinValue;
         public int ActiveTargetCount { get; set; }
-        // game-layer capture as full 480-byte struct snapshots per slot: partial field
-        // writes risk missing validity data the game uses to accept a param, so the capture
-        // is byte-identical to what the game itself maintains
+        // Game-layer capture as full 480-byte struct snapshots per slot -
+        // byte-identical to what the game maintains. Partial writes risk missing validity data.
         public byte[][]? CapturedParamBytes { get; set; }
         public byte[]? CapturedContainerBytes { get; set; }
         public DateTime ParamsCapturedUtc { get; set; } = DateTime.MinValue;
-        // while a redraw epoch runs the destruction flap would overwrite healthy captures
-        // with half-drained states - frozen captures keep the pre-redraw truth
+        // During a redraw epoch the destruction flap would overwrite healthy captures with half-drained states -
+        // frozen captures keep the pre-redraw truth.
         public DateTime CaptureFrozenUntil { get; set; } = DateTime.MinValue;
         public bool ReassertHealedLogged { get; set; }
         public int ReassertInjections { get; set; }
@@ -227,9 +202,8 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
 
     private unsafe void RefreshLiveAddresses()
     {
-        // Same safety contract as the emote reconciliation: pair addresses can be stale for
-        // the frames in which a redraw destroys the object, so every pass resolves the
-        // object table slot and content-id identity fresh on the framework thread.
+        // Same safety contract as the emote reconciliation -
+        // every pass resolves the object-table slot and identity fresh on the framework thread.
         _liveAddresses.Clear();
         for (var index = 0; index < 200; index += 2)
         {
@@ -291,8 +265,7 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
             activeTargets = CountObjectTargetedLookAtParams((NativeCharacter*)address);
         }
 
-        // Recreation detection identical to the emote reconciliation: address or draw object
-        // identity changed while the pair stayed visible - the signature of a redraw respawn.
+        // Recreation detection identical to the emote reconciliation - identity changed while the pair stayed visible.
         var hadObject = state.Address != nint.Zero && state.DrawObject != nint.Zero;
         var hasObject = address != nint.Zero && drawObject != nint.Zero;
         var objectRecreated = (hadObject && !hasObject)
@@ -304,9 +277,8 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
             CaptureGameLayerParams(state, (NativeCharacter*)address, now);
         }
 
-        // primary trigger: Sphene's own redraw pipeline notified this object's redraw.
-        // state.Address still holds the pre-redraw address in the passes right after it,
-        // which is exactly the key the notification arrives under.
+        // Primary trigger: Sphene's own redraw pipeline notified this object's redraw -
+        // state. Address still holds the pre-redraw address the notification arrives under.
         var redrawNotified = state.Address != nint.Zero
             && _redrawEvents.TryGetValue(state.Address, out var redrawUtc)
             && redrawUtc > state.LastRecreationUtc
@@ -314,10 +286,9 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
 
         if (objectRecreated || redrawNotified)
         {
-            // race-free scheduling: the recreation epoch is remembered unconditionally,
-            // because the wipe makes activeTargets drop to zero in exactly the passes where
-            // the recreation becomes visible - conditioning on them would never fire.
-            // whether anything needs restoring is evaluated once after the settle window.
+            // Race-free scheduling: the epoch is remembered unconditionally -
+            // the wipe drops activeTargets to zero in exactly the passes where recreation becomes visible. Whether anything needs
+            // restoring is evaluated after the settle window.
             state.LastRecreationUtc = now;
             state.RestoreAttemptedForEpoch = false;
             state.CaptureFrozenUntil = now + RecreateSettleWindow + ReassertWindow + TimeSpan.FromSeconds(1);
@@ -355,8 +326,8 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
                 EvaluateRestore(uid, state, (NativeCharacter*)address, drawObject, activeTargets, now);
             }
 
-            // dense observation after the single injection: whether injected params persist
-            // undisturbed is the decisive evidence for or against memory restoration
+            // Dense observation after the single injection -
+            // whether injected params persist undisturbed decides for/against memory restoration.
             if (epochAge >= RecreateSettleWindow && epochAge < TimeSpan.FromSeconds(19)
                 && now - state.LastParamDumpUtc > TimeSpan.FromSeconds(1))
             {
@@ -368,9 +339,6 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
 
     private unsafe void DumpLookAtState(string uid, NativeCharacter* character, nint drawObject, bool recreationContext)
     {
-        // raw diagnostic dump, unfiltered on purpose: the semantics of which param types the
-        // game uses for network-replicated look-at tracking are exactly what this establishes.
-        // ownerObject==characterAddress is the sanity anchor proving the struct reads are sound.
         var controller = &character->LookAt.Controller;
         var ownerValid = (nint)controller->OwnerObject == (nint)character;
         var parts = new System.Text.StringBuilder();
@@ -489,13 +457,10 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
     {
         if (_nativeWritesDisabled) return;
 
-        // stage 1: game-layer reassertion. the destruction does not always complete in one
-        // pass - the game runs further cleanup waves after recreation (observed: a clean
-        // injection at +4.3s wiped again by +5s). this pass therefore re-runs for the whole
-        // reassert window, rewriting full 480-byte struct snapshots into slots the game
-        // cleared. byte-identical copies are used because partial field writes risk missing
-        // validity data the game consults before accepting a param. live slots are never
-        // overwritten, which keeps native healing strictly dominant over the reassertion.
+        // Stage 1: game-layer reassertion. Destruction does not complete in one pass (observed:
+        // clean injection at +4.3s wiped again by +5s),
+        // so this pass re-runs for the whole window rewriting full struct snapshots into cleared slots -
+        // live slots are never overwritten, keeping native healing dominant.
         var injectedSlots = 0;
         if (state.CapturedParamBytes != null
             && now - state.ParamsCapturedUtc < TimeSpan.FromSeconds(30))
@@ -521,8 +486,7 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
                 {
                     if (capturedContainer != null)
                     {
-                        // full-container copy: the header bytes (vtable + owner object pointer)
-                        // are identical because this is the same character the capture came from
+                        // Full-container copy - header bytes are identical because this is the same character the capture came from.
                         fixed (byte* src = capturedContainer)
                         {
                             Buffer.MemoryCopy(src, &character->LookAt, LookAtContainerByteSize, LookAtContainerByteSize);
@@ -543,8 +507,7 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
                 });
                 if (success)
                 {
-                    // readback verification: distinguishes "write never landed" from
-                    // "game actively wiped it again" in the diagnostic timeline
+                    // Readback verification: distinguishes "write never landed" from "game wiped it again".
                     var verified = 0;
                     foreach (var slot in writePlan)
                     {
@@ -569,8 +532,8 @@ public sealed class PairLookAtRestoreService : DisposableMediatorSubscriberBase,
             }
         }
 
-        // stage 2: render-layer reassertion. same convergence rule as stage 1 - only act
-        // while no single group is enabled, so any native re-application wins untouched.
+        // Stage 2: render-layer reassertion - same convergence rule:
+        // only act while no group is enabled so native re-application wins.
         if (activeTargets == 0 || state.GoodGroups is not { Count: > 0 })
         {
             return;

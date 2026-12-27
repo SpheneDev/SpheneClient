@@ -37,12 +37,11 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
 {
     private const float IconSize = 20f;
     private const float IconGap = 4f;
-    /// <summary>Embedded default icon is edge-to-edge opaque while other
-    /// icons keep glyph padding (the halo's solid core fills only ~69% of its
-    /// box) - draw it at this factor so the options read the same size.</summary>
+    /// <summary>
+    /// The embedded default icon is edge-to-edge opaque while other icons keep glyph padding -
+    /// draw it at this factor so options read the same size.
+    /// </summary>
     internal const float DefaultIconScale = 0.7f;
-    // the nameplate bake renders glyphs a third larger than the font's own
-    // units - the fixed font resolution the plates' text is baked at
     private const float NameplateBakeFactor = 4f / 3f;
     private const int MaxNamePlateObjects = NameplateReader.MaxNamePlateObjects;
     private const int IconSlots = NameplateReader.IconSlots;
@@ -71,8 +70,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         bool LabelGlowEnabled, ushort LabelGlowKey,
         bool IconEnabled, string IconId, bool IconLabelEnabled, string IconLabelText, uint IconLabelColor,
         bool IconLabelEdgeEnabled, uint IconLabelEdgeColor,
-        // names a registered NameplateFx id - supporter-picked and synced
-        // through SupporterStyleDto; empty disables the plate's effect
         string FxId);
 
     private readonly INamePlateGui _namePlateGui;
@@ -90,8 +87,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     private readonly NameplateReader _plates;
     private ISharedImmediateTexture? _iconTexture;
     private IReadOnlyList<IconDrawPosition> _iconPositions = [];
-    // per-plate effect assignment resolved from the matched supporter style -
-    // the server-prepared path; debug toggles bypass it and apply to all plates
+    // Per-plate effect assignment from the matched supporter style - debug toggles bypass it and apply to all plates.
     private readonly string?[] _plateFxId = new string?[MaxNamePlateObjects];
     private readonly int[] _fxPlateOrder = new int[MaxNamePlateObjects];
     private bool _hasPlateFx;
@@ -99,16 +95,13 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     private readonly Vector4[] _maskScreen = new Vector4[GpuNameplateImGuiMask.MaxPlateMasks];
     private readonly Vector4[] _maskUv = new Vector4[GpuNameplateImGuiMask.MaxPlateMasks];
     private readonly int[] _maskTex = new int[GpuNameplateImGuiMask.MaxPlateMasks];
-    // per-region list of distinct texture SRVs the emitted masks reference -
-    // _atlasTextures slots get rebound per plate, so masks carry the resolved
-    // SRV's index here instead of the fleeting slot number
+    // Distinct texture SRVs the emitted masks reference - _atlasTextures slots rebind per plate,
+    // so masks carry the resolved SRV's index.
     private readonly nint[] _maskTexSrvs = new nint[64];
     private readonly uint[] _maskTexKeys = new uint[64];
     private int _maskTexSrvCount;
     private readonly float[] _maskChannel = new float[GpuNameplateImGuiMask.MaxPlateMasks];
     private readonly float[] _maskTexSel = new float[GpuNameplateImGuiMask.MaxPlateMasks];
-    // outline bleed radius per mask in screen px, packed x*64+y - the game's
-    // edge pass dilates glyph ink past the ink box, so the cutout must too
     private readonly float[] _maskEdge = new float[GpuNameplateImGuiMask.MaxPlateMasks];
     private readonly float[] _plateEdgePx = new float[MaxNamePlateObjects];
     private readonly Vector4[] _maskDebugQuads = new Vector4[GpuNameplateImGuiMask.MaxPlateMasks];
@@ -117,17 +110,12 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     private readonly int[] _maskPlateIdx = new int[GpuNameplateImGuiMask.MaxPlateMasks];
     private readonly int[] _maskDebugPlate = new int[GpuNameplateImGuiMask.MaxPlateMasks];
     private int _maskDebugCount;
-    // which image-node icon bits (1<<slot) a mask entry carries - chrome
-    // subtraction skips a node's rect only while its pixel mask survives
+    // Which image-node icon bits a mask entry carries -
+    // chrome subtraction skips a node's rect only while its pixel mask survives.
     private readonly byte[] _maskIcon = new byte[GpuNameplateImGuiMask.MaxPlateMasks];
-    // masks flagged 1 skip the coverage bake and pin their own texture slot -
-    // the big status field (ic0) fades by real alpha like the target cursor,
-    // which the baked smoothstep path can't express
+    // Masks flagged 1 skip the coverage bake and pin their texture slot - ic0 fades by real alpha,
+    // which the baked smoothstep path cannot express.
     private readonly byte[] _maskBypass = new byte[GpuNameplateImGuiMask.MaxPlateMasks];
-    // the frame's emitted mask set - emitted once per draw pass covering every
-    // visible plate, then re-filtered per element (order + bounds) into the
-    // _mask* arrays the shader consumes; identical output to collecting per
-    // element at a fraction of the glyph-emission cost
     private readonly Vector4[] _frmScreen = new Vector4[GpuNameplateImGuiMask.MaxPlateMasks];
     private readonly Vector4[] _frmUv = new Vector4[GpuNameplateImGuiMask.MaxPlateMasks];
     private readonly float[] _frmChannel = new float[GpuNameplateImGuiMask.MaxPlateMasks];
@@ -203,10 +191,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         GameFontFamilyAndSize.Axis18,
     ];
 
-    /// <summary>
-    /// Places a measured text box inside a node rect the same way the text
-    /// renderer does: alignment nibble picks the anchor edge or center.
-    /// </summary>
+    /// <summary>Places a measured text box inside a node rect like the text renderer - alignment nibble picks anchor edge or center.</summary>
     private static Vector4 AlignToNode(Vector4 node, float w, float h, int align)
     {
         var x = (align % 3) switch
@@ -257,11 +242,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         };
         _depthSampler = new SceneDepthSampler(logger);
         _gpuMask = new GpuNameplateImGuiMask(logger, pluginInterface.ConfigDirectory.FullName);
-        // post-data-update reads every plate's FINAL state for this pass -
-        // other plugins (Honorific title swaps etc.) mutate nameplate fields
-        // during the per-plate handlers, so collecting in OnDataUpdate would
-        // reconstruct masks from pre-mutation text that disagrees with the
-        // rendered glyphs by a frame every time the content changes
+        // Post-data-update reads every plate's FINAL state -
+        // plugins mutating fields during per-plate handlers would leave OnDataUpdate-collected masks a frame stale.
         _namePlateGui.OnPostDataUpdate += OnPostDataUpdate;
         _namePlateGui.OnNamePlateUpdate += OnNamePlateTextUpdate;
         _pluginInterface.UiBuilder.Draw += DrawSupporterIcons;
@@ -313,10 +295,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return true;
     }
 
-    /// <summary>Startup gating diagnostic - logs every prerequisite of the
-    /// cutout pipeline as a compact signature whenever it changes (and every
-    /// 10s while startup is incomplete), so cold-start latency shows which
-    /// gate actually kept cutouts from working.</summary>
+    /// <summary>Startup gating diagnostic - logs the compact prerequisite signature on change (and every 10s while incomplete).</summary>
     private unsafe void LogStartupGates()
     {
         if (!_configService.Current.SupporterNameplateDebugLog)
@@ -365,8 +344,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var styles = new Dictionary<string, SupporterStyleDto>(StringComparer.OrdinalIgnoreCase);
-        // A disconnected client has no live style truth at all: every cached decoration is stale
-        // data from a session that no longer exists and must not be republished into plates.
+        // A disconnected client has no live style truth - cached decoration is stale and must not be republished into plates.
         if (!_apiController.IsConnected)
         {
             _supporterNameCache = names;
@@ -381,8 +359,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 continue;
             if (!pair.UserData.IsSupporter)
                 continue;
-            // Pausing means the owner wants nothing from that pair affecting their client -
-            // the supporter decoration is part of what the pair publishes, so it must vanish too.
             if (pair.IsPaused)
                 continue;
             var playerName = pair.PlayerName;
@@ -472,8 +448,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             s.LabelGlowEnabled, (ushort)Math.Clamp(s.LabelGlowKey, 0, ushort.MaxValue),
             s.IconEnabled, s.IconId ?? string.Empty,
             s.IconLabelEnabled, s.IconLabelText ?? string.Empty, s.IconLabelColor,
-            // Remote styles carry no edge - default dark outline like the
-            // nameplate text edge every other supporter part falls back to.
             IconLabelEdgeEnabled: true, IconLabelEdgeColor: 0xFF000000u,
             FxId: s.FxId ?? string.Empty);
     }
@@ -504,18 +478,11 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         };
     }
 
-    /// <summary>Foreground/edge color extracted from a nameplate SeString's
-    /// payloads - plugins like Honorific color title, name or FC tag via
-    /// UIForeground/UIGlow payloads rather than the plate color fields.</summary>
+    /// <summary>Foreground/edge color extracted from a nameplate SeString - plugins like Honorific color via UIForeground/UIGlow payloads.</summary>
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     public readonly record struct PlateTextColors(uint? Foreground, uint? Edge);
 
-    /// <summary>
-    /// Snapshot of the local player's real nameplate data (name as displayed,
-    /// quoted title + FC tag, title flags, name-icon slot id, payload colors
-    /// and text colors) captured during nameplate updates. Used by the
-    /// settings preview to mirror the actual in-game nameplate.
-    /// </summary>
+    /// <summary>Snapshot of the local player's real nameplate data captured during nameplate updates - used by the settings preview.</summary>
     public readonly record struct LocalPlateInfo(
         string Name,
         PlateTextColors NameColors,
@@ -535,8 +502,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     private bool? _honorificTitleIsPrefix;
     private bool _honorificTitleRequested;
 
-    /// <summary>The most recent local-player nameplate snapshot, if the self
-    /// plate was present in a recent nameplate update.</summary>
+    /// <summary>The most recent local-player nameplate snapshot.</summary>
     public LocalPlateInfo? LocalPlate => _localPlate;
 
     /// <summary>The embedded default supporter icon wrap, if loaded.</summary>
@@ -547,12 +513,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     }
 
     /// <summary>
-    /// Reads the effective foreground/glow color a nameplate field renders its
-    /// text in. Handler fields keep their last-rendered contents, so plugin
-    /// colors (e.g. Honorific) are visible here - but so are our own injected
-    /// supporter marks, which is why the state is tracked across payloads and
-    /// sampled at the payload carrying the field's real text, skipping any
-    /// text belonging to our supporter mark.
+    /// Reads the effective color a nameplate field renders in,
+    /// sampled at the payload carrying the field's real text (skipping our own supporter marks).
     /// </summary>
     private PlateTextColors SeStringColors(SeString? s, string needle)
     {
@@ -576,9 +538,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             }
             else if (payload is RawPayload raw)
             {
-                // Color/EdgeColor macros (Honorific writes these via
-                // PushColorRgba) have no dedicated payload class in this
-                // Dalamud version - they decode as RawPayload.
+                // Color/EdgeColor macros decode as RawPayload in this Dalamud version.
                 if (NameplateReader.TryDecodeMacroColor(raw, NameplateReader.MacroColor, out var macroFg))
                 {
                     curFg = macroFg;
@@ -646,15 +606,12 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         }
     }
 
-    /// <summary>Runs after every nameplate handler has been processed for this
-    /// pass - plate strings, icon ids and visibility reflect the final mutated
-    /// state, so the masks we reconstruct match what the renderer draws.</summary>
+    /// <summary>Runs after every nameplate handler - plate state reflects the final mutated pass so reconstructed masks match the renderer.</summary>
     private void OnPostDataUpdate(INamePlateUpdateContext ctx, IReadOnlyList<INamePlateUpdateHandler> handlers)
     {
         RefreshHonorificTitleColors();
         CaptureLocalPlate(handlers);
-        // The cache feeds the settings key, so it must refresh first - otherwise a emptied cache
-        // (disconnect, pause) is detected one pass late or, behind the early gates, never at all.
+        // The cache feeds the settings key - refresh it first or an emptied cache is detected late or never.
         RefreshSupporterNameCache();
         RequestRedrawIfSettingsChanged();
 
@@ -747,9 +704,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
 
         if (iconPos is { Count: > 0 })
         {
-            // painter's order between players: the game's plate priority
-            // decides which overlay wins on overlap - collection order is
-            // handler firing order and has no relation to depth
             var sorted = iconPos.ToArray();
             for (var i = 1; i < sorted.Length; i++)
             {
@@ -790,24 +744,19 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     }
 
     /// <summary>
-    /// Refreshes the color portion of the local plate snapshot from the
-    /// handler's live string fields. Fields at this point carry whatever the
-    /// game and earlier-ran plugins (e.g. Honorific) wrote this pass - the
-    /// InfoView snapshot taken in OnDataUpdate never contains their payloads.
+    /// Refreshes the local plate snapshot's colors from the handler's live string fields (the OnDataUpdate snapshot never
+    /// contains plugin payloads).
     /// </summary>
     /// <summary>
-    /// Color fields can be pristine in one event and carry plugin payloads in
-    /// the other, so an empty extraction never overwrites a previously
-    /// captured color.
+    /// Color fields can be pristine in one event and carry plugin payloads in the other -
+    /// an empty extraction never overwrites a captured color.
     /// </summary>
     private static PlateTextColors MergeColors(PlateTextColors next, PlateTextColors fallback)
         => next.Foreground.HasValue || next.Edge.HasValue ? next : fallback;
 
     /// <summary>
-    /// Keeps <see cref="_honorificTitleColors"/> in sync with Honorific's IPC
-    /// data. Only re-parses when the reported TitleData JSON changed; kicks off
-    /// a one-shot fetch when Honorific is up but nothing was reported yet
-    /// (Honorific loaded before this plugin).
+    /// Keeps _honorificTitleColors in sync with Honorific's IPC data - re-parses only on changed JSON;
+    /// fetches once when nothing was reported yet.
     /// </summary>
     private void RefreshHonorificTitleColors()
     {
@@ -977,10 +926,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 {
                     if (string.IsNullOrEmpty(partText)) return;
                     if (!first) builder.AddText(" ");
-                    // A colored part always carries its paired edge glow: the
-                    // game recolors names contextually (party/alliance/etc.)
-                    // and a bare UiForeground without the glow pair renders
-                    // broken in those states. Key 1 is the standard dark edge.
+                    // A colored part always carries its paired edge glow -
+                    // a bare UiForeground renders broken in contextual recolors. Key 1 = standard dark edge.
                     var effectiveGlow = glowEnabled || partColorKey != 0;
                     var effectiveKey = glowKey != 0 ? glowKey : (ushort)1;
                     if (effectiveGlow)
@@ -1068,11 +1015,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         }
     }
 
-    /// <summary>
-    /// Effective title layout for a plate - whatever the game (or Honorific)
-    /// last wrote to the handler, so the icon anchors to the line the title
-    /// actually renders on.
-    /// </summary>
+    /// <summary>Effective title layout for a plate - whatever the game or Honorific last wrote to the handler.</summary>
     private static (bool Display, bool Prefix) EffectiveTitleLayout(INamePlateUpdateHandler handler)
         => (handler.DisplayTitle, handler.IsPrefixTitle);
 
@@ -1103,14 +1046,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
 
 
 
-    /// <summary>
-    /// Subtracts the rects of nameplates drawn in front of this entry from the
-    /// icon rect, one pass producing both clip sets: <paramref name="plateRects"/>
-    /// covers full content (CPU-fallback clipping), <paramref name="chromeRects"/>
-    /// only non-text chrome plus icon slots that produced no pixel mask - the
-    /// shader masks text per pixel instead. Null means unobstructed, empty
-    /// means fully covered.
-    /// </summary>
+    /// <summary>Subtracts rects of plates drawn in front from the icon rect - null = unobstructed, empty = covered.</summary>
     private void SubtractPlateOccluders(Vector2 min, Vector2 max, in IconDrawPosition entry,
         out List<Vector4>? plateRects, out List<Vector4>? chromeRects)
     {
@@ -1143,8 +1079,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 chromeRects ??= new List<Vector4>(8) { new Vector4(min.X, min.Y, max.X, max.Y) };
                 SubtractRect(chromeRects, chr);
             }
-            // icon nodes carry per-pixel masks in the gpu pass - their rect
-            // only subtracts where emission failed or the mask got filtered
             if (chromeRects is not { Count: 0 })
             {
                 for (var j = 0; j < IconSlots; j++)
@@ -1175,11 +1109,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     }
 
     /// <summary>
-    /// Emits every visible plate's occluder masks once per frame into the
-    /// shared _mask* scratch arrays, then snapshots them into the _frm* store.
-    /// Per-element collection afterwards is a cheap filter over that store -
-    /// the expensive glyph/icon/bake work below runs a single time no matter
-    /// how many icons or effect layers consume it.
+    /// Emits every visible plate's occluder masks once per frame into the _mask* scratch arrays,
+    /// then snapshots into the _frm* store; per-element collection is a cheap filter afterwards.
     /// </summary>
     private unsafe void EmitFrameMasks()
     {
@@ -1202,8 +1133,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         Array.Clear(_maskIcon, 0, _maskIcon.Length);
         Array.Clear(_maskBypass, 0, _maskBypass.Length);
         Array.Clear(_plates.IconLive, 0, _plates.IconLive.Length);
-        // emission runs unbounded - every plate's full mask set goes into the
-        // store and per-element selection clips by that element's bounds
+        // Emission runs unbounded - per-element selection clips by that element's bounds.
         var min = new Vector2(-1e6f);
         var max = new Vector2(1e6f);
         count = AppendCursorMasks(min, max, count);
@@ -1214,16 +1144,14 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         }
         for (var i = 0; i < MaxNamePlateObjects && count < GpuNameplateImGuiMask.MaxPlateMasks; i++)
         {
-            // fold the previous plate's masks into coverage slots on the fly -
-            // a crowd of front plates would otherwise exhaust the mask budget
-            // with raw glyph quads before the final bake pass gets to run
+            // Fold the previous plate's masks into coverage slots on the fly -
+            // a crowd of front plates would exhaust the mask budget with raw quads.
             if (count > 0)
                 count = BakeCoverageMasks(count);
             if (!_plates.HasRect[i])
                 continue;
             _plateEdgePx[i] = 0f;
-            // image-node icons sit outside the text block - emit before the
-            // ink-rect check so they still mask when the text misses the icon
+            // Image-node icons sit outside the text block - emit before the ink-rect check.
             count = AppendIconNodeMasks(i, min, max, count);
             var before = count;
             var block = _plates.InkRect[i];
@@ -1236,18 +1164,12 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                         .Append(block.Z.ToString("0")).Append(',').Append(block.W.ToString("0")).Append(") ");
                 continue;
             }
-            // baked plates: mask with the texture the game itself rendered -
-            // pixel-exact letterforms, outlines and icons, no layout guessing.
-            // DrawOriginalText plates still hold a valid bake while flagged
-            // baked - the atlas region keeps the text until re-baked.
             if (_plates.IsBaked[i] && _plates.BakeSrv != 0
                 && _plates.BakeSize.X > 0 && _plates.BakeSize.Y > 0 && _plates.GameRect[i] != Vector4.Zero)
             {
                 count = AppendBakeMask(i, min, max, count);
                 if (count != before)
                 {
-                    // the bake already contains the edge pass - reconstructed
-                    // quads are the only masks needing the dilation radius
                     for (var k = before; k < count; k++)
                     {
                         _maskPlateIdx[k] = i;
@@ -1257,8 +1179,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                     continue;
                 }
             }
-            // live-text plates: lay the real game font's glyphs over the line
-            // bands - the mask samples the same atlas pixels the renderer does
             if ((_plates.Name[i] != null || _plates.Title[i] != null)
                 && count < GpuNameplateImGuiMask.MaxPlateMasks)
             {
@@ -1305,8 +1225,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                     _maskEdge[k] = _plateEdgePx[i];
             }
         }
-        // tuning post-pass for the cumulative-advance drift case - quads stay
-        // tight on the atlas glyph and the outline bleed is a shader-side tap
+        // Tuning post-pass for cumulative-advance drift - quads stay tight, outline bleed is a shader-side tap.
         for (var k = 0; k < count; k++)
         {
             if (_maskPlateIdx[k] < 0)
@@ -1417,8 +1336,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             var dpl = _plates.Payload[_plates.DiagPlate];
             if (dpl != null)
             {
-                // raw payload - macros the seq decode skips stay visible here,
-                // so measured widths can be mapped to real byte positions
+                // Raw payload - macros the seq decode skips stay visible here.
                 _occRejectDebug.Append(" pl(");
                 var lim = Math.Min(dpl.Length, 160);
                 for (var k = 0; k < lim; k++)
@@ -1479,9 +1397,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         FinishFrameEmission(count);
     }
 
-    /// <summary>Snapshots the emitted scratch masks into the frame store and
-    /// records which icon-node slots produced real occlusion - chrome
-    /// subtraction falls back to node rects for slots without one.</summary>
+    /// <summary>Snapshots emitted scratch masks into the frame store and records which icon slots produced real occlusion.</summary>
     private void FinishFrameEmission(int count)
     {
         _frameMaskCount = Math.Min(count, _frmScreen.Length);
@@ -1505,9 +1421,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         _frameEmitDebug.Append(_occRejectDebug);
     }
 
-    /// <summary>Runs the frame emission once per draw pass - every mask a
-    /// plate could contribute is baked/kept in the store before the first
-    /// element asks for its filtered subset.</summary>
+    /// <summary>Runs the frame emission once per draw pass before the first element asks for its subset.</summary>
     private void EnsureFrameMasks()
     {
         if (_frameMasksEmitted)
@@ -1517,11 +1431,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     }
 
     /// <summary>
-    /// Fills the shader's mask list with the frame's emitted masks filtered to
-    /// this element: plates in front of it (or its own when
-    /// <paramref name="forceSelf"/>/the self-mask test applies) and masks
-    /// intersecting its bounds - per-glyph rects of real letter ink laid out
-    /// with the game font, so icon pixels are only occluded by actual ink.
+    /// Fills the shader mask list with the frame's masks filtered to this element - per-glyph rects of real ink,
+    /// so icons are only occluded by actual ink.
     /// </summary>
     private unsafe int CollectTextMasks(Vector2 min, Vector2 max, in IconDrawPosition entry,
         bool forceSelf = false, bool honorSelfMaskTest = true)
@@ -1556,10 +1467,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             _maskBypass[count] = _frmBypass[k];
             count++;
         }
-        // HUD chrome draws over our overlay - capture its image nodes fresh
-        // against this element's exact bounds so distant windows cost nothing
-        // (the debug full-bound captures everything on screen for the overlay,
-        // mask emission stays clipped to this element)
+        // HUD chrome draws over our overlay -
+        // capture its nodes fresh against this element's bounds (the debug full-bound captures everything for the overlay).
         var bound = new Vector4(min.X, min.Y, max.X, max.Y);
         if (_configService.Current.SupporterNameplateHudFullBound)
         {
@@ -1620,9 +1529,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     }
 
     /// <summary>
-    /// Resolves the plate's own font from AtkFontManager and emits one mask quad
-    /// per glyph over the measured line bands - the shader samples the exact
-    /// atlas texels and channel the game draws the letters from.
+    /// Resolves the plate's own font and emits one mask quad per glyph over the measured bands -
+    /// the shader samples the exact atlas texels.
     /// </summary>
     private unsafe int AppendGameGlyphs(int plate, Vector2 min, Vector2 max, int count)
     {
@@ -1669,8 +1577,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         _imguiFont = null;
         _imguiTexBase = 0;
         _imguiFontSize = 0f;
-        // the supporter preview proves the shared ImGui atlas carries « » -
-        // scan every font in it (game-font handles plus the default stack)
+        // The shared ImGui atlas carries « » - scan every font in it.
         var atlas = ImGui.GetIO().Fonts;
         if (atlas.Handle != null)
         {
@@ -1702,8 +1609,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             }
             if (_imguiFont == null && !atlasLocked)
             {
-                // glyphs rasterize lazily - drawing the characters once with an
-                // invisible off-screen color makes the shared atlas build them
+                // Glyphs rasterize lazily - draw the characters once with an invisible color to force atlas builds.
                 var drawList = ImGui.GetBackgroundDrawList();
                 for (var fi = 0; fi < fonts.Size; fi++)
                 {
@@ -1716,13 +1622,11 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 }
             }
         }
-        // the gfd icon sheet - literal « » on plates are icons 54/55, not font
-        // glyphs; the shader samples real icon pixels through this slot
         if (EnsureGfd(_altNextSlot) >= 0)
             _altNextSlot++;
         for (var p = _altNextSlot; p < _atlasTextures.Length; p++)
             _atlasTextures[p] = 0;
-        // the node's own text - exact characters and icon payloads as rendered
+        // The node's own text - exact characters and icon payloads as rendered.
         var seq = _plates.GlyphSeq[plate];
         if (seq != null)
             return AppendGameSequence(fontSet, font, seq, plate, min, max, count);
@@ -1763,8 +1667,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     private int _gfdTexSlot = -1;
     private bool _gfdTried;
     private readonly HashSet<int> _inlineIconSigs = new();
-    // inline text-icon mask tuning resolves per plate via ResolvePlateTune -
-    // the gfd emit keeps its renderer-derived rect unless values deviate
     private readonly float[] _fontDiag = new float[26];
     private bool _fontDiagSet;
     private readonly int[] _fontIconIds = new int[8];
@@ -1785,9 +1687,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
 
 
 
-    /// <summary>Recovers the unicode codepoint from a packed utf-8 key - the
-    /// game stores the utf-8 bytes big-endian in the glyph map key, so the
-    /// lead byte sits in the highest used byte position.</summary>
+    /// <summary>Recovers the codepoint from a packed utf-8 key - bytes stored big-endian, lead byte highest.</summary>
     private static int UnpackUtf8Value(int v)
     {
         var n = (uint)v;
@@ -1804,11 +1704,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     }
 
 
-    /// <summary>
-    /// Splits the decoded node text at line breaks and lays each line into its
-    /// measured band - document order maps to the vertical order the prefix
-    /// flag implies (prefix title on top, suffix title below the name).
-    /// </summary>
+    /// <summary>Splits decoded text at line breaks and lays each line into its measured band (prefix title on top, suffix below).</summary>
     private unsafe int AppendGameSequence(AtkFontManager.FontSet* fontSet, AtkFontManager.Font* font,
         int[] seq, int plate, Vector2 min, Vector2 max, int count)
     {
@@ -1826,7 +1722,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             var band = line == 0
                 ? (prefix ? _plates.TitleLine[plate] : _plates.NameLine[plate])
                 : (prefix ? _plates.NameLine[plate] : _plates.TitleLine[plate]);
-            // the node's own per-line draw width beats any tdW/titleW guessing
             var lineW = _plates.LineSize[plate * 2 + line].X;
             var measuredW = lineW > 1f ? lineW : line == 0
                 ? (prefix ? titleW : nameW)
@@ -1847,8 +1742,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return count;
     }
 
-    /// <summary>Binary search in the font's kerning table - pairs are stored
-    /// ordered by (left, right) utf8 key.</summary>
+    /// <summary>Binary search in the font's kerning table - pairs ordered by (left, right) utf8 key.</summary>
     private static unsafe int FindKerning(AtkFontManager.Font* font, uint left, uint right)
     {
         var kern = font->Kerning;
@@ -1870,9 +1764,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return 0;
     }
 
-    /// <summary>Binds the font's atlas pages into texture slots
-    /// starting at <paramref name="baseSlot"/> - glyph TextureIndex maps to
-    /// baseSlot + index.</summary>
+    /// <summary>Binds the font's atlas pages into slots starting at baseSlot - glyph TextureIndex maps to baseSlot + index.</summary>
     private unsafe int CaptureGameFontPages(AtkFontManager.Font* font, int baseSlot)
     {
         var pages = Math.Min((int)font->TextureCount, _atlasTextures.Length - baseSlot);
@@ -1889,17 +1781,16 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return ready;
     }
 
-    /// <summary>Looks the utf8 key up in the primary font, then in the
-    /// secondary fallback font the game itself uses for glyphs the primary
-    /// lacks (e.g. the « » quotes). Returns the owning font, the metric
-    /// scale ratio and the texture-slot base for the glyph's page index.</summary>
+    /// <summary>
+    /// Looks the utf8 key up in the primary font, then the game's secondary fallback. Returns owning font,
+    /// metric scale ratio and texture-slot base.
+    /// </summary>
     private unsafe AtkFontManager.Glyph* ResolveGameGlyph(AtkFontManager.FontSet* fontSet,
         AtkFontManager.Font* font, uint key, out AtkFontManager.Font* src,
         out float ratio, out int texBase)
     {
         var cp = key > 0x7F ? UnpackUtf8Value((int)key) : (int)key;
-        // literal « » in plate text are drawn as the se-icon auto-translate
-        // glyphs - PUA codepoints 0xE040/0xE041, not latin-1 0xAB/0xBB
+        // Literal « » in plate text are the se-icon auto-translate glyphs - PUA 0xE040/0xE041, not latin-1.
         var iconCp = cp == 0xAB ? 0xE040 : cp == 0xBB ? 0xE041 : -1;
         var iconKey = iconCp >= 0 ? PackUtf8Value(iconCp) : 0u;
         src = font;
@@ -1941,8 +1832,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return g;
     }
 
-    /// <summary>Every key form a char can take: packed utf-8, raw codepoint,
-    /// the se-icon PUA codepoint for « », plus a linear scan as the last word.</summary>
+    /// <summary>Every key form a char can take: packed utf-8, raw codepoint, the se-icon PUA codepoint, plus a linear scan last.</summary>
     private static unsafe AtkFontManager.Glyph* LookupGameGlyph(AtkFontManager.FontSet* fontSet,
         AtkFontManager.Font* font, uint key, int cp, uint iconKey, int iconCp)
     {
@@ -1960,11 +1850,10 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
 
 
 
-    /// <summary>When the plate's own font family lacks a codepoint entirely
-    /// (fc « » quotes are not in the nameplate font), search the game's whole
-    /// fallback world: first the full Secondary chain (it goes deeper than
-    /// one link), then every loaded font in the manager - symbol fonts live
-    /// outside the six font sets and are never returned by PickFont.</summary>
+    /// <summary>
+    /// When the plate's font family lacks a codepoint, search the whole fallback world: the full Secondary chain,
+    /// then every loaded font (symbol fonts live outside the font sets).
+    /// </summary>
     private unsafe void TryCaptureAltFont(AtkFontManager.Font* font)
     {
         var module = RaptureAtkModule.Instance();
@@ -1997,8 +1886,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         }
     }
 
-    /// <summary>Binds an alternate font's atlas pages behind the slots already
-    /// used and records it as the cross-font fallback source.</summary>
+    /// <summary>Binds an alternate font's atlas pages behind the used slots as the cross-font fallback source.</summary>
     private unsafe bool TryBindAltFont(AtkFontManager.Font* alt, AtkFontManager.Font* font)
     {
         var pages = CaptureGameFontPages(alt, _altNextSlot);
@@ -2011,9 +1899,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return true;
     }
 
-    /// <summary>Linear scan of the font's glyph array matching the decoded
-    /// codepoint - Utf8Value is the map key the renderer itself uses, so this
-    /// finds a glyph regardless of which key form GetGlyph expects.</summary>
+    /// <summary>Linear scan of the font's glyph array matching the codepoint - finds a glyph regardless of which key form GetGlyph expects.</summary>
     private static unsafe AtkFontManager.Glyph* FindGlyphByCodepoint(AtkFontManager.Font* font, int codepoint)
     {
         var glyphs = font->Glyphs;
@@ -2031,9 +1917,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     }
 
     /// <summary>
-    /// Advances a pen through <paramref name="text"/> with the game's own glyph
-    /// metrics - advance = glyph width + CharSpacing - centering the line on its
-    /// measured band and emitting one screen+UV quad per glyph.
+    /// Advances a pen through text with the game's own glyph metrics (width + CharSpacing),
+    /// emitting one screen+UV quad per glyph centered on its band.
     /// </summary>
     private unsafe int AppendGameSeq(AtkFontManager.FontSet* fontSet, AtkFontManager.Font* font,
         int[] seq, int start, int end, Vector4 band, float measuredW,
@@ -2045,8 +1930,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         if (alphas != null && alphas.Length != seq.Length)
             alphas = null;
         var nodeA = _plates.NodeAlpha[plate] / 255f;
-        // the bake is a fixed raster the game resamples linearly - pens scale
-        // with it, so stale-at-build-width cells just need the current ratio
+        // The bake is a fixed raster the game resamples linearly - stale-at-build-width cells just need the current ratio.
         var cellScale = cells != null && cellsW > 0.5f && measuredW > 0.5f
             ? measuredW / cellsW
             : 1f;
@@ -2054,13 +1938,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         if (bandH < 2f)
             return count;
         var lineH = font->LineHeight > 0 ? font->LineHeight : Math.Max(4f, font->Size);
-        // nameplates lay text out at the node's requested point size
-        // (FontSize 36 on these plates - the bake texture renders at 2x
-        // layout, bk468 ~= 2*tw226), the fontset resamples the 14pt font up
-        // to that request, and the text node's own transform (ns = pz/2)
-        // shrinks the bake back to screen. font-nominal -> screen is
-        // therefore resample * nodeScale, which lands within ~1% of the
-        // measured m/drawRight fit
         var reqSize = _plates.FontSize[plate] > 0
             ? _plates.FontSize[plate]
             : fontSet->CurrentFontSize;
@@ -2069,23 +1946,16 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         if (nodeScale <= 0.01f)
             nodeScale = _plates.GameRect[plate].Z / 200f;
         var s = nodeScale > 0.01f ? nodeScale * resample : bandH / lineH;
-        // nameplates bake their text once at a fixed font resolution - 4/3
-        // over the font's units - and OnRequestedUpdate stores the current
-        // resample factor in BakeData.Alpha as factor^(1/4)*255, so the real
-        // glyph scale is bake factor × alpha^4 (FontChanger documents this)
         var bakeA4 = _plates.IsBaked[plate] && _plates.BakeAlpha[plate] > 0
             ? MathF.Pow(_plates.BakeAlpha[plate] / 255f, 4f)
             : 0f;
         var sx = bakeA4 > 0f ? NameplateBakeFactor * bakeA4 : s;
-        // the line's slot height at render scale - feeds the band/anchor layout:
-        // the anchor sits one slot below the last line's origin
         _plates.LineStep[plate * 2 + 1] = lineH * sx;
         var topBand = ((int)_plates.GameRect[plate].W & 0x1) != 0
             ? _plates.TitleLine[plate]
             : _plates.NameLine[plate];
         if (band == topBand)
-            // the layout's line-to-line pitch is the fontset's scaled size, not
-            // the LineHeight slot - nameplate lines pack tighter than their boxes
+            // Line-to-line pitch is the fontset's scaled size, not the LineHeight slot - lines pack tighter than their boxes.
             _plates.LineStep[plate * 2] = fontSet->ScaledSizeY * s;
         var charSp = _plates.CharSpacing[plate];
         if (_plates.DiagPlate == -1)
@@ -2110,22 +1980,18 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             var g = ResolveGameGlyph(fontSet, font, (uint)v, out _, out var gRatio, out _);
             if (g == null && v > 0x7F)
             {
-                // an unresolved wide char is most likely an icon glyph whose
-                // advance comes from the measured line, not a half-size guess
+                // An unresolved wide char is most likely an icon glyph - its advance comes from the measured line.
                 icons++;
                 prev = 0;
                 continue;
             }
             if (prev != 0)
                 textAdv += FindKerning(font, prev, (uint)v);
-            // glyph advance is BoundingWidth + NextOffsetX (stored as
-            // Glyph.OffsetX) - Width alone is only the ink box
             textAdv += (g != null ? (g->Width + g->OffsetX) * gRatio : font->Size * 0.5f) + charSp;
             prev = (uint)v;
         }
-        // icons (fc brackets, status marks) have no glyph metrics - their real
-        // advance is whatever the measured line leaves after the text, shared
-        // evenly across the icon slots in this line
+        // Icons have no glyph metrics - their advance is whatever the measured line leaves after the text,
+        // shared across the icon slots.
         var iconW = font->Size * 0.55f;
         if (measuredW > 1f && icons > 0)
         {
@@ -2133,9 +1999,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             if (perIcon > 0.05f && perIcon < font->Size * 3f)
                 iconW = perIcon;
         }
-        // draw-size span - GetTextDrawSize reports the game's own layout
-        // result: max over glyphs of (penX + max(BoundingWidth, AdvanceWidth))
-        // per Dalamud's GameFontLayoutPlan, not a pure ink box
         var inkMin = float.MaxValue;
         var inkMax = float.MinValue;
         var drawRight = 0f;
@@ -2151,8 +2014,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             var v = seq[i];
             if (v is -2 or <= -1000)
             {
-                // icon ink centers inside its cell - treating the whole cell as
-                // ink would skew the line center by the icon's bearings
+                // Icon ink centers inside its cell - treating the whole cell as ink would skew the line center.
                 inkMin = Math.Min(inkMin, pen + iconW * 0.2f);
                 inkMax = Math.Max(inkMax, pen + iconW * 0.8f);
                 drawRight = Math.Max(drawRight, pen + iconW);
@@ -2197,19 +2059,12 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             return count;
         if (minOffY > 900f)
             minOffY = 0f;
-        // without a bake alpha the measured span is the next-best estimate -
-        // lines rendered in a bigger name font sit far outside the primary
-        // font's band ratio, so only an absolute sanity clamp applies here
+        // Without a bake alpha the measured span is the next-best estimate - only an absolute sanity clamp applies.
         if (bakeA4 <= 0f && measuredW > 1f)
             sx = Math.Clamp(measuredW / drawRight, 0.4f, 2.5f);
-        // with measured pens the cells carry the layout - sx is only a
-        // width-fit fallback then; glyph bitmaps want the true render scale
-        // (line-height ratio) or the reconstructed-advance error leaks into
-        // every quad's width
+        // With measured pens sx is only a width-fit fallback - glyph bitmaps want the true render scale (line-height ratio).
         var gs = cells != null ? s : sx;
-        // the node's edge pass dilates each glyph's ink ~1 font unit past its
-        // box - the shader's cutout taps must reach equally far or a ring of
-        // letter pixels survives around every hole
+        // The edge pass dilates each glyph's ink ~1 font unit - the shader's cutout taps must reach equally far.
         var edgeU = EdgeUnits(plate);
         _plateEdgePx[plate] = PackEdge(edgeU, gs);
         if (_plates.DiagPlate == plate && _glyphTrace.Length < 3000)
@@ -2234,8 +2089,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 }
                 _glyphTrace.Append(')');
             }
-            // dump the kerning pairs that could play in this line so real
-            // layout steps can be checked against what we apply
             var kc = (int)font->KerningCount;
             if (font->Kerning != null && kc > 0)
             {
@@ -2295,9 +2148,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             _fontDiag[24] = _plates.TextH[plate];
             _fontDiag[25] = _plates.Measured[plate].Y;
         }
-        // the measured rect's left edge is the first glyph's pen - glyphs
-        // carry no left bearing in this font model (box at pen), so anchoring
-        // the pen there beats re-centering our independently summed span
+        // The measured rect's left edge is the first glyph's pen (no left bearing in this font model) -
+        // anchoring the pen beats re-centering a summed span.
         var penX = band.X;
         var firstIconIdx = -1;
         var lastIconIdx = -1;
@@ -2348,8 +2200,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                     && band.W >= min.Y && band.Y <= max.Y;
                 if (iconId >= 0 && inRange)
                 {
-                    // icon payloads draw from the gfd icon sheet - not from the
-                    // font - and only icon2 (0x1E) goes through the remap table
+                    // Icon payloads draw from the gfd sheet, not the font. Only icon2 (0x1E) goes through the remap table.
                     if (TryEmitGfdIcon(iconId, plate, cellX, font->Size * gs, band,
                             min, max, ref count, remap: v <= -2000, maskA, out emitRect))
                     {
@@ -2359,9 +2210,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                     }
                     else if (icons == 2)
                     {
-                        // a lone icon pair wrapping text is the free-company
-                        // « » quotes - fall back to the font's real guillemet
-                        // glyphs when the icon sheet is unavailable
                         var quote = i == firstIconIdx ? 0xC2ABu : (i == lastIconIdx ? 0xC2BBu : 0u);
                         AtkFontManager.Font* giFont = null;
                         var giRatio = 1f;
@@ -2375,8 +2223,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                             : _atlasTextures.Length;
                         if (texSlot2 < _atlasTextures.Length && _atlasTextures[texSlot2] != 0)
                         {
-                            // the glyph stands in for an icon payload - center
-                            // it in the icon cell the way the icon is drawn
+                            // The glyph stands in for an icon payload - center it in the icon cell.
                             var gw2 = gi->Width * giRatio * gs;
                             var ix0 = cellX + (penX - cellX - gw2) * 0.5f;
                             var iy0 = band.Y + gi->OffsetY * giRatio * gs;
@@ -2424,8 +2271,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             float cellX2;
             if (cell0 >= 0f)
             {
-                // the suffix measure recovered the element's true pen - the
-                // game's own layout, kerning and icon advances included
+                // The suffix measure recovered the element's true pen - kerning and icon advances included.
                 cellX2 = band.X + cell0 * cellScale;
                 penX = cell1 >= 0f ? band.X + cell1 * cellScale : cellX2 + (adv + charSp) * gs;
             }
@@ -2464,8 +2310,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             {
                 if (v > 0x7F)
                 {
-                    // literal « » are gfd icons 54/55 - the same auto-translate
-                    // chevrons the game draws, not font glyphs
+                    // Literal « » are gfd icons 54/55 - the auto-translate chevrons, not font glyphs.
                     var cp2 = UnpackUtf8Value(v);
                     var gfdId = cp2 == 0xAB ? 54 : cp2 == 0xBB ? 55 : -1;
                     if (gfdId > 0 && penX - cellX2 > 0.5f
@@ -2492,12 +2337,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             if (texSlot >= _atlasTextures.Length || _atlasTextures[texSlot] == 0)
                 continue;
             var texId = MaskTexIndex(texSlot);
-            // ink sits at the pen position - the glyph box starts at the pen
-            // with no left bearing (FontChanger confirms), and OffsetX is the
-            // advance delta. The quad spans exactly W·gs x H·gs: any padding
-            // stretches the atlas mapping and skews internal stems. OffsetY is
-            // relative to the line's pen origin - band.Y already is that
-            // origin. gs is the real render scale
             var x0 = cellX2;
             var y0 = band.Y + g->OffsetY * gRatio * gs;
             var x1 = x0 + g->Width * gRatio * gs;
@@ -2527,15 +2366,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return count;
     }
 
-    /// <summary>Every distance-tunable value for one plate - when presets exist
-    /// the two nearest to the plate's real yalm distance interpolate and
-    /// replace the global sliders entirely. Offsets apply per line: the title
-    /// band shifts by <see cref="TitleOffset"/>, the name band by
-    /// <see cref="NameOffset"/> - resolved from the name-only pair on plates
-    /// without a title line, from the name-line pair otherwise. Falls back to
-    /// the globals when no presets exist or the plate's distance is unknown -
-    /// the own plate always uses the globals; presets only tune other plates.
-    /// </summary>
+    /// <summary>Every distance-tunable value for one plate - nearest presets interpolate and replace globals; the own plate always uses globals.</summary>
     private PlateTune ResolvePlateTune(int plate)
     {
         var cfg = _configService.Current;
@@ -2555,7 +2386,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 Math.Clamp(cfg.SupporterNameplateGfdMaskOffsetX, -32, 32),
                 Math.Clamp(cfg.SupporterNameplateGfdMaskOffsetY, -32, 32)));
         var presets = cfg.SupporterNameplateDistancePresets;
-        // the own plate is exempt - distance presets only tune other plates
         if (plate == _plates.SelfPlate || presets is not { Count: > 0 })
             return globalTune;
         var dist = _plates.ObjDist[plate];
@@ -2590,9 +2420,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             new Vector2(p.GfdMaskOffsetX, p.GfdMaskOffsetY));
     }
 
-    /// <summary>Edge bleed radius in font units per axis - the tuning sliders
-    /// override, otherwise the node's edge flag + edge alpha decide (the game
-    /// only draws the outline pass when both are present).</summary>
+    /// <summary>Edge bleed radius per axis - sliders override, else the node's edge flag + alpha decide.</summary>
     private Vector2 EdgeUnits(int plate)
     {
         if (!_configService.Current.SupporterNameplateEdgeMask)
@@ -2605,8 +2433,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return new Vector2(px > 0.001f ? px : auto, py > 0.001f ? py : auto);
     }
 
-    /// <summary>Packs a screen-px bleed radius into one float for maskChannel.w
-    /// - half-pixel steps, x occupying the high digits (hx*512 + hy).</summary>
+    /// <summary>Packs a screen-px bleed radius into one float for maskChannel.w - half-pixel steps, x in the high digits.</summary>
     private static float PackEdge(Vector2 units, float scale)
     {
         if (units == Vector2.Zero)
@@ -2616,8 +2443,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return hx * 512f + hy;
     }
 
-    /// <summary>Packs the UTF-8 bytes of the character at <paramref name="i"/>
-    /// big-endian - the key form the game's glyph map uses.</summary>
+    /// <summary>Packs the UTF-8 bytes at i big-endian - the glyph map's key form.</summary>
     private static uint PackUtf8Value(string text, ref int i)
     {
         var code = char.ConvertToUtf32(text, i);
@@ -2626,9 +2452,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return PackUtf8Value(code);
     }
 
-    /// <summary>Packs a codepoint into the big-endian utf-8 key form the
-    /// game's glyph map uses - the lead byte ends up in the highest used
-    /// byte position (« is C2 AB -> 0xC2AB).</summary>
+    /// <summary>Packs a codepoint into the big-endian utf-8 key form (« is C2 AB > 0xC2AB).</summary>
     private static uint PackUtf8Value(int code)
     {
         var c = (uint)code;
@@ -2642,8 +2466,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         };
     }
 
-    /// <summary>One record of gfdata.gfd - Left/Top/Width/Height address the
-    /// 512x1024 bitmap font icon sheet the game draws se-string icons from.</summary>
+    /// <summary>One gfdata.gfd record - addresses the 512x1024 bitmap icon sheet.</summary>
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct GfdEntryLite
     {
@@ -2655,14 +2478,12 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         public ushort Redirect;
     }
 
-    /// <summary>Parses gfdata.gfd once via the data manager and binds the gfd
-    /// icon sheet (<c>AtkFontManager.Gfd-&gt;Texture</c>) into a free atlas
-    /// slot - the same source the game and Dalamud's se-string renderer draw
-    /// icons (the FC « » brackets are gfd icons 54/55) from.</summary>
+    /// <summary>
+    /// Parses gfdata.gfd once and binds the gfd sheet (AtkFontManager.Gfd->Texture) into a free atlas slot - the same source
+    /// the game draws se-string icons from.
+    /// </summary>
     private unsafe int EnsureGfd(int baseSlot)
     {
-        // the offered slot shifts per plate - the gfd sheet has to be re-bound
-        // at whatever slot this plate left free
         _gfdTexSlot = -1;
         if (!_gfdTried)
         {
@@ -2706,8 +2527,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return _gfdTexSlot;
     }
 
-    /// <summary>Looks an icon id up in the parsed gfd table - direct index for
-    /// the contiguous ids, binary search otherwise, redirects followed.</summary>
+    /// <summary>Looks an icon id up in the gfd table - direct index or binary search, redirects followed.</summary>
     private bool TryGetGfdEntry(int id, out GfdEntryLite entry)
     {
         entry = default;
@@ -2741,8 +2561,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return entry.W > 0 && entry.H > 0;
     }
 
-    /// <summary>Maps icon2 macro ids through the game's remap table -
-    /// controller button icons depend on the button layout.</summary>
+    /// <summary>Maps icon2 macro ids through the game's remap table - controller icons depend on the button layout.</summary>
     private static unsafe int RemapIcon2(int iconId)
     {
         var module = RaptureAtkModule.Instance();
@@ -2759,11 +2578,10 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return iconId;
     }
 
-    /// <summary>Emits a gfd icon as a real pixel-shaped mask quad. The text
-    /// renderer draws icon payloads at a fixed 20px height for fonts up to
-    /// 19px and at the font size above that - switching to the sheet's
-    /// high-res half past the threshold - pen-aligned horizontally and
-    /// vertically centered on the line, never stretched over the band.</summary>
+    /// <summary>
+    /// Emits a gfd icon as a pixel-shaped mask quad - drawn at fixed 20px up to 19px fonts, font size above; pen-aligned,
+    /// vertically centered, never stretched.
+    /// </summary>
     private bool TryEmitGfdIcon(int iconId, int plate, float cellX, float fontPx,
         Vector4 band, Vector2 min, Vector2 max, ref int count, bool remap, float alpha,
         out Vector4 emitRect)
@@ -2804,8 +2622,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 (e.Left + e.W) / 256f, (e.Top + e.H + 170.5f) / 512f)
             : new Vector4(e.Left / 512f, e.Top / 1024f,
                 (e.Left + e.W) / 512f, (e.Top + e.H) / 1024f);
-        // dump the whole sheet once and the exact sampled region per icon -
-        // shows precisely which pixels (and alpha edges) the cutout taps
         var cov = GetCoverageBake();
         if (_configService.Current.SupporterNameplateIconDump && cov.EnsureDevice())
         {
@@ -2820,11 +2636,10 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return true;
     }
 
-    /// <summary>Emits the plate's image-node icons (duty/party/marker) as
-    /// textured masks sampling their own uld part - the coverage bake folds
-    /// the icon's real pixels into the plate's slot, replacing the old
-    /// node-rect cutout. Plates whose chrome already covers everything keep
-    /// the rect; unresolved textures keep the rect too.</summary>
+    /// <summary>
+    /// Emits the plate's image-node icons as textured masks sampling their uld part - replaces the node-rect cutout;
+    /// unresolved textures keep the rect.
+    /// </summary>
     private int AppendIconNodeMasks(int plate, Vector2 min, Vector2 max, int count)
     {
         if (_plates.TextRect[plate] == Vector4.Zero || _plates.Chrome[plate] == _plates.Rects[plate])
@@ -2832,8 +2647,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         var cov = GetCoverageBake();
         if (!cov.EnsureDevice())
             return count;
-        // the reader bakes the global mask scale into captured rects - compose
-        // the plate's resolved (possibly preset-driven) scale on top of it
         var globalScale = _plates.IconMaskScale;
         var iconScale = globalScale > 0.001f
             ? ResolvePlateTune(plate).IconMaskScale / globalScale : 1f;
@@ -2876,8 +2689,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             _maskScreen[count] = rect;
             _maskUv[count] = new Vector4(uv.X * s / page.Width, uv.Y * s / page.Height,
                 uv.Z * s / page.Width, uv.W * s / page.Height);
-            // ic0 (the big status field) fades by real alpha like the cursor -
-            // it keeps its plate index for bookkeeping but bypasses the bake
+            // ic0 fades by real alpha like the cursor - keeps its plate index but bypasses the bake.
             var bypass = j == 0;
             _maskChannel[count] = bypass ? 7f : 3f;
             _maskAlpha[count] = _plates.IconAlpha[idx];
@@ -2891,11 +2703,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return count;
     }
 
-    /// <summary>
-    /// Emits texture masks for HUD units captured above the nameplate layer -
-    /// chat windows, menus and dialogs render over our overlay, so their real
-    /// image pixels cut our elements wherever they overlap.
-    /// </summary>
+    /// <summary>Emits texture masks for HUD units above the nameplate layer - their real pixels cut our elements wherever they overlap.</summary>
     private int AppendHudMasks(Vector2 min, Vector2 max, int count)
     {
         if (_plates.HudCount == 0)
@@ -2914,11 +2722,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 continue;
             if (srv <= 0)
             {
-                // negative srv marks a collision-node occluder - solid cut,
-                // no texture to sample. Zero marks the node's resource being
-                // present while its kernel texture still streams - the same
-                // conservative cover; a node drops only when its pixels are
-                // neither cached nor still pending
+                // Negative srv = collision-node occluder (solid cut). Zero = kernel texture still streaming (same conservative cover; a
+                // node drops only when its pixels are neither cached nor pending).
                 if (srv < 0)
                     EmitHudSolidMask(count, rect, _plates.HudAlpha[j], 'h', j);
                 else if (cov.HasPage(_plates.HudTexKey[j]))
@@ -2936,10 +2741,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             var page = cov.GetPage(srv, _plates.HudTexKey[j]);
             if (page == null || page.Width <= 0 || page.Height <= 0)
             {
-                // a live-SRV node always covers: 'p' while its pixels are
-                // still streaming in, 'f' once the readback failed out - a
-                // drawn window part that cannot be sampled still occludes,
-                // so dropping the mask would let overlays shine through
+                // A live-SRV node always covers - an unsampled drawn window part still occludes.
                 EmitHudSolidMask(count, rect, _plates.HudAlpha[j],
                     cov.PagePending(srv, _plates.HudTexKey[j]) ? 'p' : 'f', j);
                 count++;
@@ -2947,10 +2749,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             }
             if (!page.Settled)
             {
-                // the readback cached a page whose pixels are unproven - a
-                // mid-upload snapshot's still-empty regions would quietly
-                // release this mask, so hold the solid cover until the
-                // confirm read settles it
+                // A cached page with unproven pixels - hold the solid cover until the confirm read settles it.
                 EmitHudSolidMask(count, rect, _plates.HudAlpha[j], 'u', j);
                 count++;
                 continue;
@@ -2986,11 +2785,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             }
             _maskChannel[count] = 11f; // alpha channel + hard-edge flag
             _maskAlpha[count] = _plates.HudAlpha[j];
-            // .w packs three values: the region's max alpha (fraction), the
-            // bitmask of sides it ramps on (1|2|4|8 l/r/t/b, *2), and how
-            // far in the silhouette sits (*32, screen px). Inside every
-            // ramped side's silhouette the shader floors the cut at the
-            // plateau so the overlay dims uniformly behind the frame band
+            // .w packs max alpha fraction, ramp-side bitmask (1|2|4|8 l/r/t/b) and silhouette depth -
+            // the shader floors the cut at the plateau inside ramped sides.
             var edgeSide = cov.RegionEdgeSide(page,
                 MathF.Min(uv.X, uv.Z) * s, MathF.Min(uv.Y, uv.W) * s,
                 MathF.Max(uv.X, uv.Z) * s, MathF.Max(uv.Y, uv.W) * s,
@@ -3009,8 +2805,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         }
         if (j < _plates.HudCount)
         {
-            // the mask array ran full - HUD occluders past the cap drop
-            // silently otherwise, which reads as an intermittent window edge
+            // A full mask array drops HUD occluders silently - reads as an intermittent window edge.
             _occRejectDebug.Append('!').Append(_plates.HudCount - j);
             if (Environment.TickCount64 - _maskCapLoggedAt > 60000)
             {
@@ -3023,10 +2818,10 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return count;
     }
 
-    /// <summary>Emits a conservative full-rect mask for a HUD node whose real
-    /// pixels are not proven yet - collision occluders, pending resources and
-    /// unsettled pages all cover until evidence says otherwise. The marker
-    /// distinguishes the reason in the debug string.</summary>
+    /// <summary>
+    /// Emits a conservative full-rect mask for a HUD node whose pixels are not proven yet -
+    /// the marker distinguishes the reason in the debug string.
+    /// </summary>
     private void EmitHudSolidMask(int count, Vector4 rect, float alpha, char marker, int j)
     {
         _maskTex[count] = -1;
@@ -3041,12 +2836,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         _occRejectDebug.Append(marker).Append(j);
     }
 
-    /// <summary>
-    /// Emits texture masks for the TargetCursor addon's image nodes - the big
-    /// arrow hovers over every plate, so it joins the occluder set with the
-    /// sentinel plate index (-1): no plate bookkeeping, just real arrow pixels
-    /// cutting whatever we draw underneath.
-    /// </summary>
+    /// <summary>Emits texture masks for the TargetCursor addon's image nodes - joins the occluder set with sentinel plate index -1.</summary>
     private int AppendCursorMasks(Vector2 min, Vector2 max, int count)
     {
         if (_plates.CursorCount == 0)
@@ -3099,10 +2889,10 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return count;
     }
 
-    /// <summary>The texel scale for one icon part on its page - the global
-    /// uld scale first, then whole-asset parts (icon files via
-    /// LoadIconTexture) snap to whichever scale lands the part's far edge on
-    /// the page edge, since authored and loaded resolutions can differ.</summary>
+    /// <summary>
+    /// The texel scale for one icon part - global uld scale first,
+    /// then whole-asset parts snap to the scale landing the far edge on the page edge.
+    /// </summary>
     private static float IconSampleScale(Vector4 uv, int pageW, int pageH, int partCnt)
     {
         var px = MathF.Min(uv.X, uv.Z);
@@ -3111,8 +2901,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         var ph = MathF.Max(uv.Y, uv.W) - py;
         if (pw <= 0f || ph <= 0f)
             return 1f;
-        // a one-part list means the part IS the whole authored sheet - the
-        // loaded texture maps exactly onto it, no snapping needed
         if (partCnt == 1 && px <= 0.5f && py <= 0.5f)
         {
             var sx = pageW / pw;
@@ -3138,9 +2926,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return s;
     }
 
-    /// <summary>Draws every captured icon slot's sampled texture region right
-    /// over its screen rect - the mask's own view of the icon, so a wrong
-    /// region or texture is visible instead of guessed.</summary>
+    /// <summary>Draws each captured icon slot's sampled texture over its screen rect - the mask's own view of the icon.</summary>
     private void DrawIconTextureDebug()
     {
         var cov = _coverageBake;
@@ -3175,8 +2961,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                             MathF.Max(uv.X, uv.Z) * s, MathF.Max(uv.Y, uv.W) * s)
                         .AMax >= NameplateCoverageBake.CoverageThreshold;
                 }
-                // dimmed = captured but skipped for transparency - no mask,
-                // so what shows here is only the indicator, never a cutout
+                // Dimmed = captured but skipped for transparency - indicator only, never a cutout.
                 var boxCol = emits ? 0xFF00FFFF : 0x66FFFFFF;
                 var imgCol = emits ? 0x88FF00FF : 0x33FFFFFF;
                 draw.AddRect(min - new Vector2(1f), max + new Vector2(1f), boxCol, 0f, ImDrawFlags.None, 1f);
@@ -3186,12 +2971,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         }
     }
 
-    /// <summary>Draws each captured HUD occluder's sampled texture over its
-    /// emitted mask rect - the mask's own view of the window chrome, so the
-    /// nine-grid edge mapping can be eyeballed directly against the painted
-    /// window on screen.</summary>
-    // one hue per game depth layer (bits 0-12), white for the docked/hosted
-    // linked-unit group - the quad color identifies which layer emitted it
+    /// <summary>Draws each captured HUD occluder's sampled texture over its mask rect - one hue per game depth layer, white for the linked group.</summary>
     private static readonly uint[] HudLayerColors = BuildHudLayerColors();
 
     private static uint[] BuildHudLayerColors()
@@ -3255,9 +3035,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             var lc = HudLayerColors[layer];
             if (solid)
             {
-                // solid collision occluders emit a rect cut with a 3px inner
-                // feather and were previously invisible here - draw them so a
-                // soft edge can be attributed to the mask that produces it
+                // Solid collision occluders emit a rect cut with 3px feather - draw them so a soft edge can be attributed.
                 var sc = (lc & 0x00FFFFFFu) | 0xDD000000u;
                 draw.AddRect(min - new Vector2(1f), max + new Vector2(1f), sc, 0f, ImDrawFlags.None, 2f);
                 draw.AddText(min + new Vector2(0f, -13f), sc,
@@ -3267,18 +3045,15 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             var boxCol = emits ? lc : (lc & 0x00FFFFFFu) | 0x66000000u;
             var imgCol = emits ? 0x88FFFFFF : 0x33FFFFFF;
             draw.AddRect(min - new Vector2(1f), max + new Vector2(1f), boxCol, 0f, ImDrawFlags.None, 1f);
-            // 'D' marks masks rescued by the linked/docked pass - their units
-            // paint inside a host, so a stale-positioned dock node is the
-            // first suspect when an area cuts without drawing pixels
+            // 'D' marks masks rescued by the linked/docked pass -
+            // a stale-positioned dock node is the first suspect when an area cuts without pixels.
             draw.AddText(min + new Vector2(0f, -13f), boxCol,
                 $"h{j} {(layer >= 13 ? "lD" : $"l{layer + 1}")} p{_plates.HudPartIdx[j]}");
             draw.AddImage(new ImTextureID(srv), min, max, uvMin, uvMax, imgCol);
         }
     }
 
-    /// <summary>The scale between uld part texels and the loaded sheet -
-    /// the game loads _hr1 textures at 2x while part rects stay authored
-    /// against the base resolution.</summary>
+    /// <summary>The scale between uld part texels and the loaded sheet - _hr1 textures load at 2x the base resolution.</summary>
     private static unsafe float IconTextureScale()
     {
         var rapture = RaptureAtkModule.Instance();
@@ -3288,9 +3063,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return s is >= 1 and <= 4 ? s : 1f;
     }
 
-    /// <summary>Logs an icon node's resolved texture region once per change -
-    /// the part rect vs texture size shows when the sampled pixels can't be
-    /// the drawn icon (wrong asset, hd scale, stale uv).</summary>
     private void LogIconNode(int plate, int slot, nint srv, Vector4 rect, NameplateCoverageBake.Page? page, float s = 1f, bool cov = true, byte aMax = 0, int aCnt = 0)
     {
         if (!_configService.Current.SupporterNameplateDebugLog)
@@ -3310,10 +3082,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             rect.X, rect.Y, rect.Z, rect.W, _plates.IconAlpha[idx], cov ? 1 : 0, aMax, aCnt);
     }
 
-    /// <summary>Logs what an inline icon payload in a plate's text turned into
-    /// - which sheet region it samples and where the quad lands - once per
-    /// icon/outcome change so toggling statuses shows each variant exactly
-    /// once. Fires per plate even when positions move.</summary>
+    /// <summary>Logs what an inline icon payload turned into (sampled region + quad position) once per icon/outcome change.</summary>
     private void LogInlineIcon(int plate, int v, int iconId, float cellX, float penX,
         Vector4 band, string outcome, Vector4 emit)
     {
@@ -3328,10 +3097,10 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             outcome, emit.X, emit.Y, emit.Z, emit.W);
     }
 
-    /// <summary>Resolves an <see cref="_atlasTextures"/> slot to a stable
-    /// per-region texture id. Slots get rebound as each plate captures its own
-    /// font pages, so a glyph mask emitted for an earlier plate would sample a
-    /// stranger's atlas - the same SRV always maps to the same id here.</summary>
+    /// <summary>
+    /// Resolves an _atlasTextures slot to a stable per-region texture id - slots rebind per plate,
+    /// so masks must not sample a stranger's atlas.
+    /// </summary>
     private int MaskTexIndex(int texSlot)
     {
         var srv = texSlot >= 0 && texSlot < _atlasTextures.Length
@@ -3350,9 +3119,9 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         }
         if (_maskTexSrvCount >= _maskTexSrvs.Length)
             return int.MaxValue;
-        // borrowed game SRV - keep the COM resource alive until the registry
-        // resets next frame, otherwise a released texture leaves a dangling
-        // pointer bound in the mask shader (driver-level access violation)
+        // Borrowed game SRV -
+        // keep the COM resource alive until the registry resets or a released texture leaves a dangling pointer in the shader
+        // (access violation).
         SrvAddRef(srv);
         _maskTexSrvs[_maskTexSrvCount] = srv;
         _maskTexKeys[_maskTexSrvCount] = texKey;
@@ -3384,22 +3153,19 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         ((delegate* unmanaged[Stdcall]<nint, uint>)((nint*)vt)[2])(srv);
     }
 
-    /// <summary>Keeps glyphs of the two most common atlas textures - the
-    /// shader binds both, so fallback-font glyphs keep their real shape.</summary>
+    /// <summary>Keeps glyphs of the two most common atlas textures - the shader binds both.</summary>
     private int FilterDominantTexture(int count)
     {
         if (count == 0)
             return 0;
-        // cursor, bypass-icon and coverage masks pin their textures - the
-        // arrow's, the status icon's and the reconstructed-glyph coverage
-        // pixels must never degrade to a rect; slots 2..7 are theirs
+        // Cursor, bypass-icon and coverage masks pin their textures -
+        // their pixels must never degrade to a rect. Slots 2..7 are theirs.
         Span<int> pins = stackalloc int[6];
         var pinCount = 0;
         for (var i = 0; i < count; i++)
         {
             var t = _maskTex[i];
-            // unregistered indices (table full -> int.MaxValue) are not
-            // pinnable - _maskTexSrvs[t] would index past the array
+            // Unregistered indices (table full) are not pinnable - _maskTexSrvs would index past the array.
             if (t < 0 || t >= _maskTexSrvCount
                 || (_maskPlateIdx[i] >= 0 && _maskBypass[i] == 0))
                 continue;
@@ -3474,8 +3240,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             if (sel < 0f && tex == second) sel = 1f;
             if (tex != -1 && sel < 0f)
             {
-                // its atlas won neither bound slot - keep the plate's rect
-                // as a solid mask rather than dropping its occlusion
                 _maskScreen[kept] = _maskScreen[i];
                 _maskUv[kept] = new Vector4(0f, 0f, -1f, 0f);
                 _maskPlateIdx[kept] = _maskPlateIdx[i];
@@ -3498,14 +3262,11 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return kept;
     }
 
-    /// <summary>Replaces every reconstructed textured mask with one baked
-    /// coverage mask per plate - the plate's glyph bitmaps are re-rendered
-    /// into a shared R8 texture (pen placement unchanged, coverage exact),
-    /// so the shader samples the bake like it samples the game's own bake.
-    /// Plates served by the game's bake texture stay untouched.</summary>
-    /// <summary>Lazily creates the coverage bake and points its PNG dumps at a
-    /// folder inside the plugin config directory - dev builds need the files
-    /// somewhere findable, not buried in %TEMP%.</summary>
+    /// <summary>
+    /// Replaces every reconstructed textured mask with one baked coverage mask per plate -
+    /// glyphs re-rendered into a shared R8 texture; plates served by the game's bake stay untouched.
+    /// </summary>
+    /// <summary>Lazily creates the coverage bake; PNG dumps point inside the plugin config directory (findable, not %TEMP%).</summary>
     private NameplateCoverageBake GetCoverageBake()
     {
         var cov = _coverageBake ??= new NameplateCoverageBake(_logger);
@@ -3524,7 +3285,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         var covTex = MaskTexIndexOf(cov.Srv);
         if (covTex < 0 || covTex == int.MaxValue)
             return count;
-        // a recreated bake texture invalidates every cached content hash
+        // A recreated bake texture invalidates every cached content hash.
         if (_covBakeSrv != cov.Srv)
         {
             _covBakeSrv = cov.Srv;
@@ -3570,9 +3331,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                     NameplateCoverageBake.SlotHeight / h));
             var cw = Math.Min((int)MathF.Ceiling(w * cs), NameplateCoverageBake.SlotWidth);
             var ch = Math.Min((int)MathF.Ceiling(h * cs), NameplateCoverageBake.SlotHeight);
-            // position-independent signature of what would be blitted - a plate
-            // sliding across the screen shifts every dst coord uniformly, so
-            // the baked bitmap stays identical and can be reused untouched
+            // Position-independent signature - a sliding plate shifts every dst coord uniformly, so the bake stays reusable.
             var hash = 17;
             unchecked
             {
@@ -3628,9 +3387,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 {
                     _covSeen[p] = false;
                     _covBaked[p] = false;
-                    // bake failed - collapse the plate's raw masks into one
-                    // ink-block solid so ~40 quads cannot starve the mask budget
-                    // when several front plates stack up
+                    // Bake failed - collapse the plate's raw masks into one ink-block solid so ~40 quads cannot starve the budget.
                     var collapsed = false;
                     for (var k = 0; k < count; k++)
                     {
@@ -3665,7 +3422,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 rect.X + cw / cs, rect.Y + ch / cs));
             _covEmitUv.Add(NameplateCoverageBake.SlotUv(p, cw, ch));
             _covEmitPlate.Add(p);
-            // per-element alpha is already folded into the coverage bytes
             _covEmitAlpha.Add(1f);
             _covEmitIcon.Add(_plates.IconLive[p]);
             for (var k = 0; k < count; k++)
@@ -3702,9 +3458,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             _maskEdge[write] = 0f;
             _maskPlateIdx[write] = _covEmitPlate[k];
             _maskIcon[write] = _covEmitIcon[k];
-            // baked coverage carries the plate's merged glyph pixels - it must
-            // pin its texture like cursor/bypass masks instead of fighting
-            // the two dominant slots and degrading to a solid block
+            // Baked coverage carries the plate's merged glyph pixels - pin its texture like cursor/bypass masks.
             _maskBypass[write] = 1;
             write++;
         }
@@ -3798,8 +3552,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return count;
     }
 
-    /// <summary>Lays <paramref name="text"/> centered inside its rendered node
-    /// rect and emits one screen+UV mask quad per glyph overlapping the icon.</summary>
+    /// <summary>Lays text centered inside its rendered node rect and emits one mask quad per glyph overlapping the icon.</summary>
     private unsafe int AppendLineGlyphs(ImFontPtr font, string text, Vector4 rect,
         Vector2 min, Vector2 max, int count, float alpha)
     {
@@ -3894,9 +3647,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             _atlasTextures[i] = 0;
     }
 
-    /// <summary>Binds the ImGui atlas pages into texture slots starting at
-    /// <paramref name="baseSlot"/> - glyph TextureIndex maps to baseSlot +
-    /// index.</summary>
+    /// <summary>Binds the ImGui atlas pages into slots starting at baseSlot.</summary>
     private unsafe int CaptureAtlasTexturesAt(ImFontPtr font, int baseSlot)
     {
         var atlas = font.ContainerAtlas;
@@ -3914,9 +3665,10 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return ready;
     }
 
-    /// <summary>Emits an unresolved non-ascii char as a real glyph quad sampled
-    /// from the ImGui font atlas - the same font stack the supporter preview
-    /// uses, which carries « » and accents the game fonts lack.</summary>
+    /// <summary>
+    /// Emits an unresolved non-ascii char as a glyph quad sampled from the ImGui font atlas -
+    /// which carries « » and accents game fonts lack.
+    /// </summary>
     private unsafe bool TryEmitImGuiGlyph(int v, int plate, float cellX, float cellW, Vector4 band,
         Vector2 min, Vector2 max, ref int count, float alpha)
     {
@@ -3930,7 +3682,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         if ((ig == null || !ig->Visible)
             && cp is 0xAB or 0xBB)
         {
-            // literal « » are drawn as the se-icon auto-translate glyphs
+            // Literal « » draw as the se-icon auto-translate glyphs.
             ig = (ImGuiHelpers.ImFontGlyphReal*)imf->FindGlyph(
                 (ushort)(cp == 0xAB ? 0xE040 : 0xE041));
         }
@@ -3993,10 +3745,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     }
 
     /// <summary>
-    /// Issues this frame's depth readback and caches the inverse view-projection
-    /// matrix used to unproject sampled depth texels back to world space.
-    /// Returns true when a usable depth frame exists - cells then use
-    /// <see cref="DepthOccluded"/> instead of the raycast chain.
+    /// Issues this frame's depth readback and caches the inverse view-projection matrix;
+    /// cells then use DepthOccluded instead of raycasts.
     /// </summary>
     private unsafe bool PrepareDepthFrame(IReadOnlyList<IconDrawPosition> positions)
     {
@@ -4041,9 +3791,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return true;
     }
 
-    /// <summary>Analytic inverse of the scene depth value. Both standard
-    /// (near→0) and reversed (near→1) Z map to viewZ; an (effectively)
-    /// infinite far plane degenerates to the near/d form.</summary>
+    /// <summary>Analytic inverse of the scene depth value - standard and reversed Z both map to viewZ.</summary>
     private float DepthToViewZ(float d)
     {
         var n = MathF.Max(_depthNear, 0.001f);
@@ -4059,10 +3807,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return n * f / MathF.Max(d * (f - n) + n, 1e-6f);
     }
 
-    /// <summary>
-    /// Compare scene and icon depth at the center of a small screen-space cell.
-    /// A missing depth texel uses the legacy collision probe instead.
-    /// </summary>
+    /// <summary>Compare scene and icon depth at a small screen-space cell's center; missing texels use the collision probe.</summary>
     private bool DepthCellOccluded(float iconViewZ, Vector3 origin, Vector3 cellWorld,
         Vector2 center, IconDrawPosition entry, out string info)
     {
@@ -4293,8 +4038,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         return false;
     }
 
-    // development aid: verifies the game-anchor text rects against the real
-    // plate text - white = text block, green = name line, magenta = title line
     private void DrawPlateDebugOverlay()
     {
         var draw = ImGui.GetForegroundDrawList();
@@ -4308,9 +4051,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         {
             if (!_plates.HasRect[i])
                 continue;
-            // bands and masks live in render space (ScreenX at update time,
-            // same as the icon/test-rect anchor); node-array geometry is the
-            // newer transform space - shift it for comparison only
             var off = _plates.RenderOff[i];
             var sh = new Vector4(off.X, off.Y, off.X, off.Y);
             var node = _plates.InkRect[i];
@@ -4318,18 +4058,12 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             {
                 if (showBlock)
                 {
-                    // horizontal edge rulers extending past the plate so the
-                    // block bounds stay readable even on tiny far-away plates:
-                    // cyan = our mask block (top/bottom), white = block rect
                     var xl = node.X - 60f;
                     var xr = node.Z + 60f;
                     draw.AddLine(new Vector2(xl, node.Y), new Vector2(xr, node.Y), 0xFFFFFF00, 2f);
                     draw.AddLine(new Vector2(xl, node.W), new Vector2(xr, node.W), 0xFFFFFF00, 2f);
                     draw.AddRect(new Vector2(node.X, node.Y), new Vector2(node.Z, node.W), 0xAAFFFFFF, 0f, ImDrawFlags.None, 1f);
                 }
-                // the TextDrawArea PrepareNode returned this frame - the rect
-                // the game's text layout actually draws into; its bottom edge
-                // is the candidate anchor the eff.Y capture is compared to
                 var ar = _plates.AreaRect[i];
                 if (showBlock && ar != Vector4.Zero
                     && _plates.AreaFrame[i] >= _plates.DrawFrame - 1)
@@ -4339,9 +4073,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                     draw.AddRect(new Vector2(ar.X, ar.Y), new Vector2(ar.Z, ar.W),
                         0x880080FF, 0f, ImDrawFlags.None, 1f);
                 }
-                // alternative anchor from the resnode transform - drawn
-                // shifted into render space; coincidence with the white rect
-                // shows the transform lags the visible plate by `off`
+                // Alternative anchor from the resnode transform, drawn shifted into render space.
                 var nr = _plates.NodeRect[i];
                 var mm = _plates.Measured[i];
                 if (showBlock && nr != Vector4.Zero && mm.X > 0 && mm.Y > 0)
@@ -4398,19 +4130,13 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 draw.AddText(new Vector2(title.X + 2f, title.Y + 1f), 0xFFFFFFFF, "TITLE");
             }
         }
-        // the actual glyph mask quads emitted for the last icon - these are
-        // the pixels that cut the icon, drawn so placement can be verified
-        // directly against the native letters
+        // The actual glyph mask quads emitted for the last icon - drawn for direct verification against the native letters.
         if (showQuads)
         {
             for (var m = 0; m < _maskDebugCount; m++)
             {
                 var q = _maskDebugQuads[m];
                 var ch = _maskDebugChan[m];
-                // color the quad by its cut mode: solid feather (u.z<0) is
-                // red, linear alpha (ch7) yellow, HUD hard-edge (ch>=8) cyan,
-                // glyph smoothstep (ch0-3) blue - the label prints the raw
-                // channel so a soft fade can be attributed to its emitter
                 var col = _maskDebugUv[m].Z < 0f ? 0xFF0000D9u
                     : ch >= 8f ? 0xFF00D9D9u
                     : ch >= 4f ? 0xFF00D9FFu
@@ -4418,9 +4144,6 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 draw.AddRect(new Vector2(q.X, q.Y), new Vector2(q.Z, q.W), col, 0f, ImDrawFlags.None, 1f);
                 draw.AddText(new Vector2(q.X, q.Y + 1f), col, $"c{ch:0}");
             }
-            // preview: run the full glyph reconstruction for every plate even
-            // when no icon sits below it - each quad lands on the real letters
-            // on screen so cells, metrics and scaling can be checked per glyph
             _plates.DiagPlate = -1;
             _fontDiagSet = false;
             _glyphTrace.Clear();
@@ -4448,8 +4171,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             DrawPlateInfoWindow(draw);
     }
 
-    // live readout pinned to the top-left: the values behind every plate's
-    // layout so tuning slider effects can be read directly on screen
+    // Live readout pinned top-left - the values behind every plate's layout.
     private void DrawPlateInfoWindow(ImDrawListPtr draw)
     {
         const float rowH = 14f;
@@ -4539,17 +4261,13 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         {
             var entry = positions[i];
             var p = entry.PlateIndex;
-            // the entry must disappear with its own plate: hidden by display
-            // settings (name bit clear), faded to zero, or the root node went
-            // invisible since the collect pass ran
+            // The entry must disappear with its plate - hidden by settings, faded to zero, or root node invisible.
             if (p < 0 || p >= MaxNamePlateObjects
                 || !_plates.HasRect[p] || !_plates.NameVisible[p])
                 continue;
             var plateAlpha = _plates.ContentAlpha[p];
             if (plateAlpha <= 0.004f)
                 continue;
-            // the plate's own render scale - nameplate size option folded
-            // with distance; icon, gap and label grow with the nameplate
             var ps = _plates.PlateScale(entry.PlateIndex);
             var entryScale = scale * ps;
             var iconSize = baseHeight * ps * ResolvePlateTune(entry.PlateIndex).IconSize;
@@ -4579,24 +4297,17 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             if (labelSize != Vector2.Zero)
                 right += IconGap * entryScale + labelSize.X;
             var rectMax = new Vector2(right, min.Y + size.Y);
-            // the debug test rect replaces icon+label in the same spot and
-            // extends the mask area so glyph cutouts are visible across it
             var testSize = _configService.Current.SupporterNameplateTestRect
                 ? new Vector2(_configService.Current.SupporterNameplateTestRectWidth,
                     _configService.Current.SupporterNameplateTestRectHeight) * scale
                 : Vector2.Zero;
             if (testSize != Vector2.Zero)
                 rectMax = Vector2.Max(rectMax, min + testSize);
-            // self-mask test: stretch the rect across the icon owner's own text
-            // block so its own glyphs have to cut it - direct visual check of
-            // the reconstruction against a plate the user can read up close
             if (testSize != Vector2.Zero
                 && _configService.Current.SupporterNameplateTestRectSelfMask
                 && _plates.InkRect[entry.PlateIndex] != Vector4.Zero)
             {
                 var blk = _plates.InkRect[entry.PlateIndex];
-                // reach left across the plate's icon zone (content bound
-                // unions every captured image node) so the icon masks show
                 var content = _plates.Rects[entry.PlateIndex];
                 var left = content != Vector4.Zero ? MathF.Min(blk.X, content.X) : blk.X;
                 min = new Vector2(left, blk.Y);
@@ -4605,8 +4316,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             }
             _occRejectDebug.Clear();
             SubtractPlateOccluders(min, rectMax, entry, out var plateClips, out var chromeClips);
-            // GPU occlusion is always on - the collision cell path below only
-            // runs when the GPU mask is unavailable on this machine.
+            // GPU occlusion always on - the collision cell path only runs when the GPU mask is unavailable.
             var glyphMasks = CollectTextMasks(min, rectMax, entry);
             var mask = _gpuMask.Begin(drawList, entry.PlateIndex, entry.TargetWorldPos,
                 _maskTexture, _mask2Texture, _mask3Texture, _mask4Texture,
@@ -4680,11 +4390,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         }
     }
 
-    /// <summary>
-    /// Runs registered nameplate effects over every visible plate. A plate gets
-    /// its supporter-assigned effect (<see cref="_plateFxId"/> - the future
-    /// server/tier path) plus anything the debug toggles enable globally.
-    /// </summary>
+    /// <summary>Runs registered nameplate effects over every visible plate - supporter-assigned plus whatever the debug toggles enable.</summary>
     private void DrawPlateFx()
     {
         var draw = ImGui.GetBackgroundDrawList();
@@ -4697,8 +4403,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                 continue;
             _fxPlateOrder[fxCount++] = i;
         }
-        // back-to-front like the icon pass - plate index order is arbitrary
-        // and lets a rear plate's effect paint over the front plate's
+        // Back-to-front like the icon pass - plate index order is arbitrary.
         for (var i = 1; i < fxCount; i++)
         {
             var v = _fxPlateOrder[i];
@@ -4731,11 +4436,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
     }
 
     /// <summary>
-    /// Begins an occluded FX draw layer: every layer is scene-depth tested
-    /// against the plate's world position, and the mask additionally carries the
-    /// glyph/icon coverage of nameplates drawn in front - the same cutout the
-    /// supporter icon gets. <see cref="NameplateFxLayer.BehindText"/> also folds
-    /// in the plate's own letters so the effect passes behind its text.
+    /// Begins an occluded FX draw layer - depth-tested against the plate position, masked by nameplate coverage;
+    /// BehindText also folds in the plate's own letters.
     /// </summary>
     internal unsafe nint BeginFxLayer(in NameplateFxContext ctx, NameplateFxLayer layer)
     {
@@ -4744,8 +4446,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         var (min, max) = ctx.FxBounds;
         var entry = new IconDrawPosition(Vector2.Zero, ctx.WorldPos, ctx.WorldPos, ctx.Plate,
             ctx.Order, 0, string.Empty, 0u, string.Empty, 0u, string.Empty);
-        // effect layering is fixed by design - the test-rect self-mask debug
-        // toggle must not silently cut front layers by the plate's own glyphs
+        // Effect layering is fixed by design - the self-mask debug toggle must not silently cut front layers.
         var count = CollectTextMasks(min, max, entry,
             layer == NameplateFxLayer.BehindText, honorSelfMaskTest: false);
         return _gpuMask.Begin(ctx.Draw, ctx.Plate, ctx.WorldPos, _maskTexture, _mask2Texture,
@@ -4756,9 +4457,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
 
     internal static void EndFxLayer(ImDrawListPtr draw, nint token) => GpuNameplateImGuiMask.End(draw, token);
 
-    /// <summary>Scales a packed ABGR color's alpha byte by the plate's
-    /// content alpha - our overlays fade exactly with the plate they
-    /// belong to instead of popping at the fade boundaries.</summary>
+    /// <summary>Scales a packed ABGR color's alpha byte by the plate's content alpha so overlays fade with their plate.</summary>
     private static uint ApplyPlateAlpha(uint col, float a)
     {
         if (a >= 0.996f)

@@ -6,19 +6,12 @@ using System.Numerics;
 namespace Sphene.UI.Components;
 
 /// <summary>
-/// Discord-style unsaved-changes toast · a floating bar that rises from the
-/// bottom of a view while there is something to commit: a marker dot and
-/// message on the left, capsule action buttons on the right. Rendered as its
-/// own always-on-top overlay window, so it floats above scrolled content
-/// without shifting the layout and slides/fades back out once the changes
-/// resolve. Instantiate once per use site; call <see cref="Draw"/> every
-/// frame while the hosting view is visible.
+/// Discord-style unsaved-changes toast - floating bar with marker + actions, rendered as an always-on-top overlay;
+/// slides/fades out once changes resolve. Draw every frame while the host is visible.
 /// </summary>
 public sealed class UnsavedChangesToast
 {
-    /// <summary>One action on the bar · rendered as a capsule button. Set
-    /// <paramref name="Solid"/> for a filled CTA (accent bg, dark text) -
-    /// tonal buttons wash out on the dark toast.</summary>
+    /// <summary>One action on the bar - rendered as a capsule button; set Solid for a filled CTA (tonal buttons wash out on the dark toast).</summary>
     public readonly record struct Button(string Label, FontAwesomeIcon Icon,
         Vector4 Accent, bool Enabled, string? Tooltip, Action OnClick,
         bool Solid = false);
@@ -26,18 +19,18 @@ public sealed class UnsavedChangesToast
     private float _vis;
 
     /// <summary>
-    /// Draws the toast overlay. <paramref name="centerX"/> and
-    /// <paramref name="bottom"/> are screen-space anchors · typically the
-    /// hosting view's content-region center and bottom edge.
+    /// Draws the toast overlay - centerX and bottom are screen-space anchors,
+    /// typically the hosting view's content-region center and bottom edge.
     /// </summary>
     public void Draw(bool active, string message, float centerX, float bottom,
         params Button[] buttons)
         => DrawWithDetails(active, message, null, centerX, bottom,
             float.PositiveInfinity, buttons);
 
-    /// <summary>Compatibility helper for one optional detail line. New callers
-    /// that know their hosting width should use <see cref="DrawWithDetails"/>
-    /// so long option-specific hints wrap instead of widening the toast.</summary>
+    /// <summary>
+    /// Compatibility helper for one optional detail line -
+    /// new callers that know their hosting width should use DrawWithDetails so long hints wrap instead of widening the toast.
+    /// </summary>
     public void DrawWithDetail(bool active, string message, string? detail,
         float centerX, float bottom, params Button[] buttons)
     {
@@ -47,10 +40,8 @@ public sealed class UnsavedChangesToast
     }
 
     /// <summary>
-    /// Draws the toast with concrete change hints. The bar width is capped at
-    /// <paramref name="maxWidth"/>; detail lines wrap inside the text column
-    /// and grow the bar vertically instead of pushing the Apply/Reset actions
-    /// outside narrow host windows.
+    /// Draws the toast with concrete change hints - the bar width is capped at maxWidth;
+    /// detail lines wrap and grow the bar vertically instead of pushing the actions outside narrow hosts.
     /// </summary>
     public void DrawWithDetails(bool active, string message,
         IReadOnlyList<string>? detailLines, float centerX, float bottom,
@@ -121,16 +112,13 @@ public sealed class UnsavedChangesToast
         var min = new Vector2(centerX - barW * 0.5f,
             bottom - barH - 8f * scale + (1f - ease) * 18f * scale);
 
-        // Input blocker · the visuals live on the foreground draw list, but
-        // an invisible always-on-top window over the bar rect swallows clicks
-        // so they can't fall through to the controls underneath (a click on
-        // Apply must never also toggle a widget behind the toast).
+        // Input blocker - visuals live on the foreground draw list,
+        // but an invisible always-on-top window over the bar rect swallows clicks so they cannot fall through to controls
+        // underneath.
         ImGui.SetNextWindowPos(min, ImGuiCond.Always);
         ImGui.SetNextWindowSize(new Vector2(barW, barH), ImGuiCond.Always);
-        // Grab focus only while the pointer is over the bar: an always-focused
-        // blocker would starve the host window of focus and eat interactions
-        // elsewhere. While hovered it is raised to the front, so clicks on the
-        // toast can't fall through to the controls underneath.
+        // Grab focus only while the pointer is over the bar -
+        // an always-focused blocker would starve the host window. While hovered it is raised so clicks cannot fall through.
         if (ImGui.IsMouseHoveringRect(min, min + new Vector2(barW, barH)))
         {
             ImGui.SetNextWindowFocus();
@@ -143,8 +131,6 @@ public sealed class UnsavedChangesToast
             | ImGuiWindowFlags.NoFocusOnAppearing);
         ImGui.End();
 
-        // foreground drawlist so the bar floats above every window fade -
-        // the button hit zones stay ordinary host-window items below
         var drawList = ImGui.GetForegroundDrawList();
         var tMin = min;
         var tMax = tMin + new Vector2(barW, barH);
@@ -209,8 +195,7 @@ public sealed class UnsavedChangesToast
         }
     }
 
-    /// <summary>Solid CTA variant - full accent fill, dark readable content,
-    /// hover brightens. Visible on the near-black toast where tonal dies.</summary>
+    /// <summary>Solid CTA variant - full accent fill, dark readable content, hover brightens; needed on the near-black toast where tonal dies.</summary>
     private static bool DrawSolidCapsule(Vector2 pos, Vector2 size,
         string label, FontAwesomeIcon icon, Vector4 accent, string? tooltip,
         bool enabled, float dim, float radius, float scale)
@@ -272,11 +257,8 @@ public sealed class UnsavedChangesToast
     }
 
     /// <summary>
-    /// Capsule-styled push button · a tonal rounded control with a centered
-    /// icon + label in the accent color. The hit zone stays live when
-    /// disabled so tooltips still reach the user; the click only counts when
-    /// enabled. <paramref name="alpha"/> fades the whole control for
-    /// container animations.
+    /// Capsule-styled push button - the hit zone stays live when disabled so tooltips still reach the user;
+    /// the click only counts when enabled.
     /// </summary>
     internal static bool DrawCapsuleButton(Vector2 pos, Vector2 size,
         string label, FontAwesomeIcon icon, Vector4 accent, string? tooltip,
@@ -293,9 +275,6 @@ public sealed class UnsavedChangesToast
                 enabled, dim, radius, scale);
         }
 
-        // manual hit-test - the bar's visuals float on the foreground list and
-        // its buttons must not depend on the host window's clip rect, which
-        // cut the click zones whenever the bar crossed a child edge
         var min = pos;
         var max = pos + size;
         var rawHovered = ImGui.IsMouseHoveringRect(min, max);

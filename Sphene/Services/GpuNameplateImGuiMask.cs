@@ -9,8 +9,8 @@ using GameDevice = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device;
 namespace Sphene.Services;
 
 /// <summary>
-/// Masks the existing ImGui icon and label commands with the game's scene depth.
-/// Callbacks change only pixel-stage state and restore it before any other UI draw.
+/// Masks the existing ImGui icon and label commands with the game's scene depth -
+/// callbacks change only pixel-stage state and restore it before any other UI draw.
 /// </summary>
 internal sealed unsafe class GpuNameplateImGuiMask : IDisposable
 {
@@ -77,11 +77,10 @@ internal sealed unsafe class GpuNameplateImGuiMask : IDisposable
 
     public string Status { get; private set; } = "off";
 
-    /// <summary>Starts depth masking this plate's subsequent ImGui draw commands.
-    /// Baked nameplate text of plates in front is passed as screen/uv rect pairs -
-    /// only their glyph pixels mask the icon, so it shines through letter gaps.
-    /// <paramref name="maskAlpha"/> scales each quad's cut strength - translucent
-    /// text (companion owner names) only removes its own ink share.</summary>
+    /// <summary>
+    /// Starts depth masking this plate's ImGui draws -
+    /// plates in front pass screen/uv rect pairs so only their glyph pixels mask the icon; maskAlpha scales cut strength.
+    /// </summary>
     public nint Begin(ImDrawListPtr drawList, int plateIndex, Vector3 world,
         nint bakeView, nint bake2View, nint bake3View, nint bake4View,
         nint bake5View, nint bake6View, nint bake7View, nint bake8View,
@@ -389,7 +388,7 @@ internal sealed unsafe class GpuNameplateImGuiMask : IDisposable
         {
             if (GpuNameplateMaskShaders.LastFromCache)
             {
-                // cached blob rejected - drop it; next frame recompiles once
+                // cached blob rejected - drop it. Next frame recompiles once
                 GpuNameplateMaskShaders.InvalidateCache();
                 Status = "compiling";
                 return false;

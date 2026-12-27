@@ -34,10 +34,10 @@ internal sealed class ReactionSummaryCache(Func<ReactionSetDto, Task<ReactionSum
         return entry;
     }
 
-    /// <summary>Side-effect-free read of the already-loaded summary - unlike
-    /// <see cref="Read"/> this never triggers a server fetch. Development
-    /// mirrors use it to observe exactly the state production rendering
-    /// already materialized without adding request load of their own.</summary>
+    /// <summary>
+    /// Side-effect-free read of the loaded summary - unlike <see cref="Read"/>, never triggers a fetch;
+    /// dev mirrors observe exactly what production materialized.
+    /// </summary>
     public ReactionSummaryDto? Peek(ReactionTargetKind kind, long id)
     {
         lock (_gate) return _entries.TryGetValue((kind, id), out var entry) ? entry.Summary : null;
@@ -99,7 +99,6 @@ internal sealed class ReactionSummaryCache(Func<ReactionSetDto, Task<ReactionSum
                 if (revision == entry.Revision)
                 {
                     if (summary != null) entry.Summary = summary;
-                    // Public visitors may be outside the server's push audience.
                     entry.NextRead = clock.GetUtcNow().AddSeconds(summary == null ? 5 : 60);
                 }
             }
@@ -153,7 +152,6 @@ internal sealed class ReactionSummaryCache(Func<ReactionSetDto, Task<ReactionSum
 
     public void Clear()
     {
-        // Pending operations only hold their detached entry after a session change.
         lock (_gate) _entries.Clear();
     }
 }

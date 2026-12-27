@@ -3,9 +3,9 @@ using Sphene.API.Data;
 namespace Sphene.PlayerData.Pairs;
 
 /// <summary>
-/// Merges a server-pushed identity update into an existing pair key.
-/// UserData is a positional record whose equality spans every field, so the
-/// merge decides explicitly which fields identity pushes are allowed to move.
+/// Merges a server-pushed identity update into an existing pair key -
+/// UserData is a positional record whose equality spans every field,
+/// so the merge decides explicitly which fields identity pushes may move.
 /// </summary>
 internal static class PairIdentityMerge
 {

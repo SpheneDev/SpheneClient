@@ -1,8 +1,8 @@
 namespace Sphene.Services.MinionSync;
 
 /// <summary>
-/// Read-only debug facade over the minion/mount correlation state, consumed by the diagnostics UI.
-/// Exists as an interface so the workbench can render the debug surface with fixture data.
+/// Read-only debug facade over minion/mount correlation state for the diagnostics UI -
+/// an interface so the workbench renders fixtures.
 /// </summary>
 public interface IMinionMountSyncDebugData
 {
