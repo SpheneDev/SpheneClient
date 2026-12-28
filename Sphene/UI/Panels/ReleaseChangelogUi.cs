@@ -217,12 +217,21 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         if (!string.IsNullOrEmpty(_version))
             return;
 
-        var assemblyVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-        _version = assemblyVersion != null
-            ? (assemblyVersion.Revision > 0
-                ? $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}.{assemblyVersion.Revision}"
-                : $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}")
-            : string.Empty;
+#if SPHENE_UI_WORKBENCH
+        if (Plugin.WorkbenchVersionOverride is { } wbVersion)
+        {
+            _version = wbVersion;
+        }
+        else
+#endif
+        {
+            var assemblyVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+            _version = assemblyVersion != null
+                ? (assemblyVersion.Revision > 0
+                    ? $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}.{assemblyVersion.Revision}"
+                    : $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}")
+                : string.Empty;
+        }
 #if IS_TEST_BUILD
         _showTestBuildReleases = true;
 #else

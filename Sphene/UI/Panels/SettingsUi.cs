@@ -348,6 +348,10 @@ public class SettingsUi : WindowMediatorSubscriberBase
     {
         get
         {
+#if SPHENE_UI_WORKBENCH
+            if (Plugin.WorkbenchVersionOverride is { } wbVersion)
+                return $"v{wbVersion}";
+#endif
             var version = Assembly.GetExecutingAssembly().GetName().Version;
             return version == null ? null : $"v{version.Major}.{version.Minor}.{version.Build}.{version.Revision}";
         }
