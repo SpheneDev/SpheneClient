@@ -941,7 +941,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         const string pendingTooltip = "Package size is still being estimated.";
         if (!_packageSizeCache.TryGetValue(modFolderName, out var sizes))
         {
-            return ("…", false, pendingTooltip);
+            return ("...", false, pendingTooltip);
         }
 
         long? bytes;
@@ -964,7 +964,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
 
         if (bytes == null)
         {
-            return ("…", false, pendingTooltip);
+            return ("...", false, pendingTooltip);
         }
 
         var size = UiSharedService.ByteToString(bytes.Value);

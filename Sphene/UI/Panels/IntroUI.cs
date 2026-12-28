@@ -66,6 +66,7 @@ public partial class IntroUi : WindowMediatorSubscriberBase
     private bool _importResultIsError = false;
 
     private const float BUTTON_AREA_RESERVE = 64.0f;
+    private DateTimeOffset _introCinematicStartedAt = DateTimeOffset.MinValue;
 
     public IntroUi(ILogger<IntroUi> logger, UiSharedService uiShared, PluginInstallerService pluginInstaller, SpheneConfigService configService,
         CacheMonitor fileCacheManager, ServerConfigurationManager serverConfigurationManager, SpheneMediator spheneMediator,
@@ -109,6 +110,12 @@ public partial class IntroUi : WindowMediatorSubscriberBase
         });
     }
 
+    public override void OnOpen()
+    {
+        _introCinematicStartedAt = DateTimeOffset.UtcNow;
+        base.OnOpen();
+    }
+
     /// <summary>Setup back/forward nav lives in the custom title bar.</summary>
     protected override IReadOnlyList<SpheneUI.Chrome.TitleBarButton>? ChromeRightButtons =>
     [
@@ -128,6 +135,27 @@ public partial class IntroUi : WindowMediatorSubscriberBase
     protected override void DrawInternal()
     {
         if (_uiShared.IsInGpose) return;
+
+        if (_introCinematicStartedAt == DateTimeOffset.MinValue)
+        {
+            _introCinematicStartedAt = DateTimeOffset.UtcNow;
+        }
+        var cinematicElapsed = DateTimeOffset.UtcNow - _introCinematicStartedAt;
+        if (SpheneAethergateTiming.IsIntroActive(cinematicElapsed))
+        {
+            var scale = SpheneUI.Scale;
+            var avail = ImGui.GetContentRegionAvail();
+            var min = ImGui.GetCursorScreenPos();
+            var height = MathF.Max(240f * scale, avail.Y - SpheneUI.Spacing.X4.Scaled);
+            var size = new Vector2(avail.X, height);
+            ImGui.Dummy(size);
+            var progress = SpheneAethergateTiming.IntroProgress(cinematicElapsed);
+            SpheneAethergateAnimator.DrawInRect(ImGui.GetWindowDrawList(), min, min + size,
+                SpheneAethergateVariant.IntroSplash, cinematicElapsed.TotalSeconds,
+                SpheneAethergateTiming.IntroPhase(cinematicElapsed),
+                "Living Memory crystallizes around your presence.", progress);
+            return;
+        }
 
         var page = CurrentIntroPage();
         if (page != _lastPage)

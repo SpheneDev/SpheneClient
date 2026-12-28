@@ -132,6 +132,17 @@ public class CompactUi : WindowMediatorSubscriberBase
     private bool _wasOpen;
     private bool _aprilFoolsHyperSyncEnabled;
     private DateTime _aprilFoolsHyperSyncActivatedAt = DateTime.MinValue;
+    private DateTimeOffset _connectionAnimationStartedAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _connectionAnimationFadeStartedAt = DateTimeOffset.MinValue;
+    private Vector2 _lastConnectionAnimationMin;
+    private Vector2 _lastConnectionAnimationMax;
+    private Vector2 _lastConnectionAnimationBodyMin;
+    private Vector2 _currentConnectionAnimationBodyMin;
+    private string _lastConnectionAnimationStatus = string.Empty;
+    private string? _lastConnectionAnimationDetail;
+    private Vector2 _dynamicContentMin;
+    private Vector2 _dynamicContentMax;
+    private bool _hasDynamicContentBounds;
 
 
     private readonly ShrinkU.Services.TextureConversionService _shrinkuConversionService;
@@ -626,9 +637,17 @@ public class CompactUi : WindowMediatorSubscriberBase
         var wpos = ImGui.GetWindowPos();
         var wsize = ImGui.GetWindowSize();
 
+        var connectionVisual = UpdateConnectionAnimationVisualState();
+
         // Deep-space window backdrop: layered violet gradient,
         // alphas scaled by the CompactWindowBg token (dev-bridge builds force it opaque for deterministic captures).
         DrawArcaneWindowBackdrop(wpos, wsize);
+        if (connectionVisual.BackdropOpacity > 0f)
+        {
+            var backdropRounding = MathF.Min(SpheneTheme.Current.CompactWindowRounding, 12f * SpheneUI.Scale);
+            SpheneAethergateAnimator.DrawCompactWindowBackdrop(ImGui.GetWindowDrawList(), wpos, wpos + wsize,
+                backdropRounding, connectionVisual.BackdropOpacity);
+        }
 #if SPHENE_DEV_BRIDGE
         Development.DevBridge.Presentation.DevBridgeCompactUiGeometry.Report(wsize, wpos, ImGui.GetIO().FontGlobalScale);
         Development.DevBridge.Presentation.DevBridgeCompactUiInteraction.Report(
@@ -701,18 +720,37 @@ public class CompactUi : WindowMediatorSubscriberBase
         SpheneUI.Chrome.DrawWindowSurface(surfaceDrawList, wpos, wpos + wsize, surfaceRounding);
 
         var bodyMin = new Vector2(wpos.X + (_popoutLeft ? popoutGrown : 0f), wpos.Y);
+        _currentConnectionAnimationBodyMin = bodyMin;
         ImGui.SetCursorScreenPos(bodyMin);
         var bodyOpen = ImGui.BeginChild("##compactBody", wsize - new Vector2(popoutGrown, 0f), false,
                 ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground);
         if (bodyOpen)
         {
-            DrawInternalBody();
+            DrawInternalBody(connectionVisual.ElapsedSeconds);
         }
         ImGui.EndChild();
 
         if (popoutGrown > 0.5f && _popoutPair != null)
         {
             DrawPopoutPanel(popoutGrown);
+        }
+
+        if (connectionVisual.FadeOpacity > 0f
+            && _hasDynamicContentBounds
+            && _lastConnectionAnimationMax.X - _lastConnectionAnimationMin.X > 1f
+            && _lastConnectionAnimationMax.Y - _lastConnectionAnimationMin.Y > 1f)
+        {
+            var drawList = ImGui.GetForegroundDrawList();
+            SpheneAethergateAnimator.DrawCompactContentRevealVeil(drawList,
+                _dynamicContentMin, _dynamicContentMax,
+                MathF.Min(SpheneTheme.Current.CompactWindowRounding, 12f * SpheneUI.Scale),
+                connectionVisual.FadeOpacity);
+            var bodyOffset = bodyMin - _lastConnectionAnimationBodyMin;
+            SpheneAethergateAnimator.DrawInRect(drawList,
+                _lastConnectionAnimationMin + bodyOffset, _lastConnectionAnimationMax + bodyOffset,
+                SpheneAethergateVariant.CompactConnection, connectionVisual.ElapsedSeconds,
+                _lastConnectionAnimationStatus, _lastConnectionAnimationDetail,
+                opacity: connectionVisual.FadeOpacity, drawBackdrop: false);
         }
 
         // Border ring above all content - the flush title bar fill would cover it.
@@ -913,8 +951,9 @@ public class CompactUi : WindowMediatorSubscriberBase
         ImGui.Spacing();
     }
 
-    private void DrawInternalBody()
+    private void DrawInternalBody(double connectionAnimationElapsed)
     {
+        _hasDynamicContentBounds = false;
         var customHeader = !SpheneTheme.Current.CompactShowImGuiHeader;
         if (customHeader)
         {
@@ -972,6 +1011,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         var style = ImGui.GetStyle();
         // With the custom header the profile lives in the title bar. With the native header it stays inside the header card.
         DrawHeaderCard(style, withProfile: !customHeader);
+        CaptureDynamicContentBounds();
 
         if (!_presentation.HasEverConnected
             && !_presentation.IsConnected
@@ -1051,29 +1091,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             ImGui.Separator();
             ImGui.Spacing();
 
-            var title = "Connecting";
-            var titleSize = ImGui.CalcTextSize(title);
-            ImGui.SetCursorPosX((ImGui.GetWindowContentRegionMax().X + ImGui.GetWindowContentRegionMin().X) * 0.5f - titleSize.X * 0.5f);
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(SpheneTheme.Current.CompactHeaderText, title);
-
-            ImGui.Spacing();
-
-            var centerX = (ImGui.GetWindowContentRegionMax().X + ImGui.GetWindowContentRegionMin().X) * 0.5f;
-            var spinnerSize = ImGui.GetTextLineHeight();
-            ImGui.SetCursorPosX(centerX - spinnerSize * 0.5f);
-            using (ImRaii.PushColor(ImGuiCol.Text, SpheneTheme.Current.CompactServerStatusWarning))
-            {
-                DrawRotatingSpinnerIcon(1.0f);
-            }
-
-            using (ImRaii.PushColor(ImGuiCol.Text, SpheneTheme.Current.CompactText))
-            {
-                CenterDisabledLine(status);
-            }
-
-            ImGuiHelpers.ScaledDummy(4f);
-            CenterDisabledLine(elapsedText);
+            DrawTrackedConnectionAnimation(connectionAnimationElapsed, 168f, status, elapsedText);
 
             ImGui.Spacing();
             ImGui.Separator();
@@ -1153,15 +1171,12 @@ public class CompactUi : WindowMediatorSubscriberBase
              {
                  // Avoid duplicate messaging - the recovery screen below presents it in detail.
              }
-             else if (_presentation.DisplayServerState == ServerState.Reconnecting && _presentation.IsTransientDisconnectInProgress)
+             else if (_presentation.DisplayServerState is ServerState.Connecting or ServerState.Reconnecting)
              {
-                 var dots = (int)(ImGui.GetTime() * 2.0) % 4;
-                 var text = "Reconnecting" + new string('.', dots);
-                 var textSize = ImGui.CalcTextSize(text);
-                 var avail = ImGui.GetContentRegionAvail().X;
-                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, (avail - textSize.X) * 0.5f));
-                 ImGui.AlignTextToFramePadding();
-                 ImGui.TextDisabled(text);
+                 var text = _presentation.DisplayServerState == ServerState.Reconnecting
+                     ? _presentation.IsTransientDisconnectInProgress ? "Restoring the memory link" : "Reconnecting to the network"
+                     : "Connecting to the network";
+                 DrawTrackedConnectionAnimation(connectionAnimationElapsed, 112f, text);
              }
              else if (_presentation.DisplayServerState == ServerState.VersionMisMatch
                       && _presentation.VersionStatus != ClientVersionStatus.Current)
@@ -1264,29 +1279,7 @@ public class CompactUi : WindowMediatorSubscriberBase
             ImGui.Separator();
             ImGui.Spacing();
 
-            var title = "Connection recovery";
-            var titleSize = ImGui.CalcTextSize(title);
-            ImGui.SetCursorPosX((ImGui.GetWindowContentRegionMax().X + ImGui.GetWindowContentRegionMin().X) * 0.5f - titleSize.X * 0.5f);
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(SpheneTheme.Current.CompactHeaderText, title);
-
-            ImGui.Spacing();
-
-            var centerX = (ImGui.GetWindowContentRegionMax().X + ImGui.GetWindowContentRegionMin().X) * 0.5f;
-            var spinnerSize = ImGui.GetTextLineHeight();
-            ImGui.SetCursorPosX(centerX - spinnerSize * 0.5f);
-            using (ImRaii.PushColor(ImGuiCol.Text, SpheneTheme.Current.CompactServerStatusWarning))
-            {
-                DrawRotatingSpinnerIcon(1.0f);
-            }
-
-            using (ImRaii.PushColor(ImGuiCol.Text, SpheneTheme.Current.CompactText))
-            {
-                CenterDisabledLine(status);
-            }
-
-            ImGuiHelpers.ScaledDummy(4f);
-            CenterDisabledLine(elapsedText);
+            DrawTrackedConnectionAnimation(connectionAnimationElapsed, 168f, status, elapsedText);
 
             ImGui.Spacing();
             ImGui.Separator();
@@ -3274,6 +3267,99 @@ public class CompactUi : WindowMediatorSubscriberBase
                 folder.RefreshIcons();
             }
         }
+    }
+
+
+    private void CaptureDynamicContentBounds()
+    {
+        var windowPos = ImGui.GetWindowPos();
+        var contentMinX = windowPos.X + ImGui.GetWindowContentRegionMin().X;
+        var contentMaxX = windowPos.X + ImGui.GetWindowContentRegionMax().X;
+        var contentTopY = ImGui.GetCursorScreenPos().Y;
+        var contentBottomY = windowPos.Y + ImGui.GetWindowSize().Y;
+        _dynamicContentMin = new Vector2(contentMinX, contentTopY);
+        _dynamicContentMax = new Vector2(contentMaxX, contentBottomY);
+        _hasDynamicContentBounds = contentMaxX - contentMinX > 1f && contentBottomY - contentTopY > 1f;
+    }
+
+    private bool IsConnectionAnimationRelevant()
+    {
+        if (_presentation.IsPostGraceUiHoldActive) return true;
+        if (_presentation.IsConnectionPaused) return false;
+        if (_presentation.DisplayServerState is ServerState.Connecting or ServerState.Reconnecting
+            || _presentation.ServerState is ServerState.Connecting or ServerState.Reconnecting) return true;
+        return !_presentation.HasEverConnected
+            && !_presentation.IsConnected
+            && _presentation.ServerState is ServerState.Disconnected or ServerState.Offline;
+    }
+
+    private (bool Active, double ElapsedSeconds, float FadeOpacity, float BackdropOpacity) UpdateConnectionAnimationVisualState()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var active = IsConnectionAnimationRelevant();
+        if (active)
+        {
+            if (_connectionAnimationStartedAt == DateTimeOffset.MinValue)
+            {
+                _connectionAnimationStartedAt = now;
+            }
+            _connectionAnimationFadeStartedAt = DateTimeOffset.MinValue;
+            return (true, (now - _connectionAnimationStartedAt).TotalSeconds, 0f, 1f);
+        }
+
+        if (_connectionAnimationStartedAt == DateTimeOffset.MinValue)
+        {
+            return (false, 0d, 0f, 0f);
+        }
+
+        if (_connectionAnimationFadeStartedAt == DateTimeOffset.MinValue)
+        {
+            if (!HasCapturedConnectionAnimation())
+            {
+                ResetConnectionAnimationState();
+                return (false, 0d, 0f, 0f);
+            }
+            _connectionAnimationFadeStartedAt = now;
+        }
+
+        var fadeElapsed = now - _connectionAnimationFadeStartedAt;
+        var fadeOpacity = SpheneAethergateTiming.ConnectionFadeOpacity(fadeElapsed);
+        if (fadeOpacity <= 0f)
+        {
+            ResetConnectionAnimationState();
+            return (false, 0d, 0f, 0f);
+        }
+
+        return (false, (now - _connectionAnimationStartedAt).TotalSeconds, fadeOpacity, fadeOpacity);
+    }
+
+    private bool HasCapturedConnectionAnimation()
+        => _lastConnectionAnimationMax.X - _lastConnectionAnimationMin.X > 1f
+            && _lastConnectionAnimationMax.Y - _lastConnectionAnimationMin.Y > 1f
+            && !string.IsNullOrWhiteSpace(_lastConnectionAnimationStatus);
+
+    private void ResetConnectionAnimationState()
+    {
+        _connectionAnimationStartedAt = DateTimeOffset.MinValue;
+        _connectionAnimationFadeStartedAt = DateTimeOffset.MinValue;
+        _lastConnectionAnimationMin = Vector2.Zero;
+        _lastConnectionAnimationMax = Vector2.Zero;
+        _lastConnectionAnimationBodyMin = Vector2.Zero;
+        _lastConnectionAnimationStatus = string.Empty;
+        _lastConnectionAnimationDetail = null;
+    }
+
+    private void DrawTrackedConnectionAnimation(double elapsedSeconds, float unscaledHeight,
+        string statusText, string? detailText = null)
+    {
+        SpheneAethergateAnimator.DrawInline(SpheneAethergateVariant.CompactConnection,
+            elapsedSeconds, unscaledHeight, statusText, out var rectMin, out var rectMax,
+            detailText: detailText, opacity: 1f, drawBackdrop: false);
+        _lastConnectionAnimationMin = rectMin;
+        _lastConnectionAnimationMax = rectMax;
+        _lastConnectionAnimationBodyMin = _currentConnectionAnimationBodyMin;
+        _lastConnectionAnimationStatus = statusText;
+        _lastConnectionAnimationDetail = detailText;
     }
 
     private string GetServerError()
