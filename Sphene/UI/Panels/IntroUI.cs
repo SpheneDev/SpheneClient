@@ -278,7 +278,7 @@ public partial class IntroUi : WindowMediatorSubscriberBase
         ImGui.Dummy(new Vector2(0f, dotR * 2f + ImGui.GetTextLineHeight() + 10f * scale));
     }
 
-    private void DrawWelcomePageContent()
+    private static void DrawWelcomePageContent()
     {
         SpheneUI.Layout.SectionCard(() =>
         {
@@ -294,27 +294,6 @@ public partial class IntroUi : WindowMediatorSubscriberBase
                                  "Ensure all your customizations flow through Penumbra's systems for perfect synchronization.",
                 Dalamud.Interface.FontAwesomeIcon.ExclamationTriangle, ImGuiColors.DalamudYellow, "Important");
         }, title: "Welcome to Sphene Network", icon: FontAwesomeIcon.Star);
-
-        _pluginInstaller.DrawOtherPluginState();
-
-        SpheneUI.Layout.VerticalSpace();
-        SpheneUI.Layout.SectionCard(() =>
-        {
-            SpheneUI.Text.ColoredWrapped("Have a previous Sphene backup? Restore all your settings, pairs, and secret keys instantly.", ImGuiColors.DalamudGrey);
-            SpheneUI.Layout.VerticalSpace();
-            if (SpheneUI.Controls.PrimaryButton("Import Config Backup",
-                    Dalamud.Interface.FontAwesomeIcon.FileImport))
-            {
-                _showImportModal = true;
-                _importPassword = string.Empty;
-                _importFilePath = string.Empty;
-                _importRestoreCachePath = true;
-                _importRestoreShrinkUPath = true;
-                _backupCachePath = string.Empty;
-                _backupShrinkUPath = string.Empty;
-                _importResultMessage = null;
-            }
-        }, title: "Restore from Backup", icon: FontAwesomeIcon.FileImport);
     }
 
     private void DrawShrinkUPageContent()
@@ -488,6 +467,32 @@ public partial class IntroUi : WindowMediatorSubscriberBase
                 SpheneUI.Text.Colored("No valid mod directory set yet.", ImGuiColors.DalamudRed);
             }
         }, title: "Penumbra Mod Directory", icon: FontAwesomeIcon.FolderOpen);
+
+        // Restore becomes available once the required plugins are installed and
+        // enabled - it lives on this step because a backup restore already
+        // assumes the synchronization prerequisites are in place.
+        if (penumbraState.IsInstalled && penumbraState.IsEnabled
+            && glamourerState.IsInstalled && glamourerState.IsEnabled)
+        {
+            SpheneUI.Layout.VerticalSpace();
+            SpheneUI.Layout.SectionCard(() =>
+            {
+                SpheneUI.Text.ColoredWrapped("Have a previous Sphene backup? Restore all your settings, pairs, and secret keys instantly.", ImGuiColors.DalamudGrey);
+                SpheneUI.Layout.VerticalSpace();
+                if (SpheneUI.Controls.PrimaryButton("Import Config Backup",
+                        Dalamud.Interface.FontAwesomeIcon.FileImport))
+                {
+                    _showImportModal = true;
+                    _importPassword = string.Empty;
+                    _importFilePath = string.Empty;
+                    _importRestoreCachePath = true;
+                    _importRestoreShrinkUPath = true;
+                    _backupCachePath = string.Empty;
+                    _backupShrinkUPath = string.Empty;
+                    _importResultMessage = null;
+                }
+            }, title: "Restore from Backup", icon: FontAwesomeIcon.FileImport);
+        }
 
         SpheneUI.Layout.VerticalSpace();
         SpheneUI.Text.MutedWrapped("Optional integrations like Customize+, Honorific or Moodles stay optional - manage them anytime in Settings \u2192 Plugins.");
