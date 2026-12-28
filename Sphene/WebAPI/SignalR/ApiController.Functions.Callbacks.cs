@@ -701,6 +701,48 @@ public partial class ApiController
         _spheneHub!.On(nameof(Client_AdminSupportReportDeleted), act);
     }
 
+    /// <summary>Admin-only content-report notice - queue row metadata incl. the
+    /// evidence flag; the image bytes themselves are fetched on demand.</summary>
+    public Task Client_AdminContentReportCreated(CommunityReportDto dto)
+    {
+        Logger.LogDebug("Content report created: {id} ({kind})", dto.Id, dto.TargetKind);
+        ExecuteSafely(() => Mediator.Publish(new AdminContentReportCreatedMessage(dto)));
+        return Task.CompletedTask;
+    }
+
+    public void OnAdminContentReportCreated(Action<CommunityReportDto> act)
+    {
+        if (_initialized) return;
+        _spheneHub!.On(nameof(Client_AdminContentReportCreated), act);
+    }
+
+    /// <summary>Staff activity on one of the caller's own reports - thread reply
+    /// or a state change through staff action.</summary>
+    public Task Client_ReportMessageAdded(ReportThreadMessageDto message)
+    {
+        ExecuteSafely(() => Mediator.Publish(new ReportMessageAddedMessage(message)));
+        return Task.CompletedTask;
+    }
+
+    public void OnReportMessageAdded(Action<ReportThreadMessageDto> act)
+    {
+        if (_initialized) return;
+        _spheneHub!.On(nameof(Client_ReportMessageAdded), act);
+    }
+
+    /// <summary>Admin-only - a reporter posted on a report thread.</summary>
+    public Task Client_AdminReportMessageAdded(ReportThreadMessageDto message)
+    {
+        ExecuteSafely(() => Mediator.Publish(new AdminReportMessageAddedMessage(message)));
+        return Task.CompletedTask;
+    }
+
+    public void OnAdminReportMessageAdded(Action<ReportThreadMessageDto> act)
+    {
+        if (_initialized) return;
+        _spheneHub!.On(nameof(Client_AdminReportMessageAdded), act);
+    }
+
     /// <summary>A reaction changed on profile-owned content · surfaces patch
     /// counts in place - nothing invalidates, nothing reloads.</summary>
     public Task Client_UserReactionChanged(UserReactionChangedDto dto)

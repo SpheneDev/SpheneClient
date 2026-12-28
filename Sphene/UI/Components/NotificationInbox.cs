@@ -383,6 +383,17 @@ internal static class NotificationInbox
         var itemId = long.TryParse(dto.ContentId, out var parsed) ? parsed : (long?)null;
         // SubContentId carries the inner target - the comment to focus when the row points into a thread.
         var commentId = long.TryParse(dto.SubContentId, out var cid) ? cid : (long?)null;
+        if (dto.Kind == UserNotificationKind.ReportThreadReply && itemId != null)
+        {
+            var reportKind = string.Equals(dto.ContentKind, "support-report", StringComparison.Ordinal)
+                ? ReportThreadKind.Support : ReportThreadKind.Content;
+            return (m, inbox, i) =>
+            {
+                m.Publish(new OpenSpheneHubMessage(SpheneHubPage.MyReports,
+                    ReportKind: reportKind, ReportId: itemId));
+                inbox.Dismiss(i.Id);
+            };
+        }
         if (string.Equals(dto.ContentKind, "blog", StringComparison.Ordinal) && itemId != null)
         {
             return (m, inbox, i) =>

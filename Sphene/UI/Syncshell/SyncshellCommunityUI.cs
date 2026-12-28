@@ -456,6 +456,7 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
             _composers.WireEventOps(memberEdit, group, false, Reload);
             _composers.WireCommentOps(memberEdit, group, Reload, CommunityNameFor,
                 CommentProfile);
+            _composers.WireReportOps(memberEdit, group);
             _composers.WireTravelOps(memberEdit, group, _lifestreamTravel,
                 _dalamudUtilService, _ipcManager.Lifestream, Reload);
             WirePlannerHooks(memberEdit, group);
@@ -501,6 +502,7 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         _composers.WireEventOps(edit, group, Perm(SyncshellStaffPermission.ManageEvents), Reload);
         _composers.WireCommentOps(edit, group, Reload, CommunityNameFor,
             CommentProfile);
+        _composers.WireReportOps(edit, group);
         _composers.WireTravelOps(edit, group, _lifestreamTravel,
             _dalamudUtilService, _ipcManager.Lifestream, Reload);
         WirePlannerHooks(edit, group);

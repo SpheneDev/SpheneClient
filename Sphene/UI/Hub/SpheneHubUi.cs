@@ -303,7 +303,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ChatService chatService, CommunityMediaClientService communityMedia,
         LifestreamTravelService lifestreamTravel, Interop.Ipc.IpcManager ipcManager,
         Services.Gifs.IGifProvider gifProvider, PublicProfileService publicProfiles,
-        ISupportReportSubmitter supportReportService)
+        ISupportReportSubmitter supportReportService,
+        MyReportsView myReportsView)
         : base(logger, mediator, "Sphene Hub###SpheneHubUI", performanceCollectorService)
     {
         _lifestreamTravel = lifestreamTravel;
@@ -316,6 +317,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _communityMedia = communityMedia;
         _publicProfiles = publicProfiles;
         _supportReportService = supportReportService;
+        _myReportsView = myReportsView;
+        _myReportsView.OnReportProblem = OpenSupportReportDialog;
         SyncshellCommunityView.MediaClient = communityMedia;
         MarkdownComposer.MediaClient = communityMedia;
         _gifProvider = gifProvider;
@@ -415,6 +418,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         PublicUid: owner, ChroniclePostId: chronId,
                         FocusCommentId: msg.FocusCommentId, OpenDiscussion: msg.OpenDiscussion));
                 }
+            }
+            else if (msg.ReportId is { } reportId)
+            {
+                _myReportsView.PreviewSelect(msg.ReportKind ?? ReportThreadKind.Content, reportId);
+                NavigateTo(new HubLocation(SpheneHubPage.MyReports, null, null, null));
             }
             else if (msg.Friend != null)
             {
@@ -754,6 +762,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             {
                 SetPage(SpheneHubPage.News);
             }
+            if (SpheneUI.Layout.NavRailSegmentItem("My Reports", FontAwesomeIcon.ClipboardList,
+                    _activePage == SpheneHubPage.MyReports, accentMe,
+                    special: _myReportsView.HasUnreadStaffReply,
+                    helpId: "myreports", helpDrawer: MyReportsHelpContent))
+            {
+                SetPage(SpheneHubPage.MyReports);
+            }
             SpheneUI.Layout.NavRailDivider(accentMe, accentCommunity);
             if (SpheneUI.Layout.NavRailSegmentItem("Syncshells", FontAwesomeIcon.Users,
                     _activePage == SpheneHubPage.Syncshells, accentCommunity,
@@ -1091,6 +1106,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     break;
                 case SpheneHubPage.SupportReport:
                     DrawSupportReportPage();
+                    break;
+                case SpheneHubPage.MyReports:
+                    _myReportsView.DrawContent(accentMe);
                     break;
             }
         }
@@ -1539,6 +1557,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             && target.AnnouncementEdit;
         _housingPageView.SelectProperty(
             target.Page == SpheneHubPage.Housing ? target.HousingKey : null);
+        if (target.Page == SpheneHubPage.MyReports)
+        {
+            _myReportsView.Activate();
+        }
         if (!string.IsNullOrWhiteSpace(target.ReleaseVersion))
         {
             _settingsUi.SelectReleaseNote(target.ReleaseVersion);
@@ -2458,6 +2480,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneHubPage.ProfileStyle => "Style",
         SpheneHubPage.News => "News",
         SpheneHubPage.SupportReport => "Support Report",
+        SpheneHubPage.MyReports => "My Reports",
         _ => "Hub",
     };
 
@@ -3635,7 +3658,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                                 profileFor: ProfileForUid, shellAvatarFor: ShellAvatar,
                     onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
                         {
                             NavigateFeedItem(item);
                         }
@@ -3691,6 +3714,72 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             NavigateTo(new HubLocation(SpheneHubPage.Syncshells, item.GroupGID, null));
         }
+    }
+
+    /// <summary>Opens the report dialog for a prefilled target - the submit op wraps
+    /// the shared ReportContent hub call so every surface files through one path.</summary>
+    private void OpenContentReport(ReportCreateDto template)
+    {
+        Mediator.Publish(new OpenContentReportPopupMessage(template,
+            dto => Task.Run(async () =>
+            {
+                try
+                {
+                    return await _apiController.ReportContent(dto).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Content report submission failed");
+                    return false;
+                }
+            })));
+    }
+
+    /// <summary>Feed-row report gate - only other people's concrete targets get the flag;
+    /// self-authored rows carry no actor and stay unreportable here.</summary>
+    private Action? FeedItemReportTemplate(SyncshellCommunityFeedItemDto item)
+    {
+        var own = _apiController.UID;
+        if (item.ActorUid == null
+            || string.Equals(item.ActorUid, own, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var snapshot = ReportSnapshot.FeedItem(item);
+        ReportCreateDto? template = item.Kind switch
+        {
+            SyncshellFeedItemKind.News when !string.IsNullOrEmpty(item.GroupGID) =>
+                new ReportCreateDto(ReportTargetKind.News, item.ItemId ?? item.Id,
+                    ReportReason.Spam, Group: new GroupData(item.GroupGID),
+                    ContentSnapshotJson: snapshot),
+            SyncshellFeedItemKind.Event when !string.IsNullOrEmpty(item.GroupGID) =>
+                new ReportCreateDto(ReportTargetKind.Event, item.ItemId ?? item.Id,
+                    ReportReason.Spam, Group: new GroupData(item.GroupGID),
+                    ContentSnapshotJson: snapshot),
+            SyncshellFeedItemKind.Blog =>
+                new ReportCreateDto(ReportTargetKind.Blog, item.ItemId ?? item.Id,
+                    ReportReason.Spam, OwnerUid: item.ActorUid,
+                    ContentSnapshotJson: snapshot),
+            SyncshellFeedItemKind.Comment when item.SubItemId != null =>
+                new ReportCreateDto(ReportTargetKind.Comment, item.SubItemId.Value,
+                    ReportReason.Spam, OwnerUid: item.TargetOwnerUid,
+                    Group: !string.IsNullOrEmpty(item.GroupGID)
+                        ? new GroupData(item.GroupGID) : null,
+                    ContentSnapshotJson: snapshot),
+            _ => null,
+        };
+        return template != null ? () => OpenContentReport(template) : null;
+    }
+
+    /// <summary>Chat message report - the decrypted body rides inside the JSON
+    /// snapshot, never as wire cipher.</summary>
+    private void ReportChatMessage(Services.ChatEntry entry)
+    {
+        var template = new ReportCreateDto(ReportTargetKind.ChatMessage, 0,
+            ReportReason.Spam, TargetUid: entry.Dto.Sender.UID,
+            TargetMessageId: entry.Dto.Id,
+            ContentSnapshotJson: ReportSnapshot.ChatMessage(entry.Dto, entry.Text));
+        OpenContentReport(template);
     }
 
     private Pair? FindPairByUid(string uid)
@@ -4041,6 +4130,18 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X2);
         SpheneUI.Text.MutedWrapped(
             "Latest information, announcements and community news about Sphene.",
+            ImGui.GetCursorPosX() + 320f * SpheneUI.Scale);
+    }
+
+    /// <summary>See <see cref="HomeHelpContent"/> · My Reports flyout.</summary>
+    private static void MyReportsHelpContent()
+    {
+        SpheneUI.Text.Colored("My Reports", SpheneUI.Colors.TextPrimary);
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X2);
+        SpheneUI.Text.MutedWrapped(
+            "Every report you file lands here - content flags, crash and bug reports.\n\n" +
+            "Track the status, review the captured evidence and reply to the " +
+            "moderation team - a reply on a closed ticket reopens it.",
             ImGui.GetCursorPosX() + 320f * SpheneUI.Scale);
     }
 
@@ -6261,7 +6362,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     shellAvatarFor: ShellAvatar,
                     onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
             {
                 NavigateFeedItem(item);
             }
@@ -6293,7 +6394,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     shellAvatarFor: ShellAvatar,
                     onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
             {
                 NavigateFeedItem(item);
             }
@@ -6517,7 +6618,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     shellAvatarFor: ShellAvatar,
                     onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
             {
                 NavigateFeedItem(item);
             }
@@ -6560,7 +6661,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     shellAvatarFor: ShellAvatar,
                     onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
             {
                 NavigateFeedItem(item);
             }
@@ -7255,6 +7356,41 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                             isDelivered ? checkDoubleGlyph : checkGlyph);
                     }
                 }
+                else if (m.Dto.Id != Guid.Empty && ImGui.IsItemHovered())
+                {
+                    // Report affordance rides the peer bubble's meta line - the sealed
+                    // transcript can never be read server-side, so the report attaches
+                    // the decrypted message's JSON snapshot as the only evidence.
+                    var flagGlyph = FontAwesomeIcon.Flag.ToIconString();
+                    var flagHover = false;
+                    using (SpheneUI.Icons.PushFont())
+                    {
+                        var flagW = ImGui.CalcTextSize(flagGlyph).X * metaRatio;
+                        var flagPos = new Vector2(metaX + metaW + 4f * scale, metaY);
+                        var flagRect = new Vector4(flagPos.X - 2f * scale,
+                            flagPos.Y - 2f * scale,
+                            flagPos.X + flagW + 4f * scale,
+                            flagPos.Y + metaSize + 2f * scale);
+                        flagHover = ImGui.IsMouseHoveringRect(
+                            new Vector2(flagRect.X, flagRect.Y),
+                            new Vector2(flagRect.Z, flagRect.W));
+                        dl.AddText(ImGui.GetFont(), metaSize, flagPos,
+                            SpheneUI.ColorUtils.ToU32(flagHover
+                                ? accent
+                                : SpheneUI.ColorUtils.WithAlpha(
+                                    SpheneUI.Colors.TextMuted, 0.65f * chatAlpha)),
+                            flagGlyph);
+                    }
+                    if (flagHover)
+                    {
+                        ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                        SpheneUI.AttachTooltip("Report message", hovered: true);
+                        if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                        {
+                            ReportChatMessage(m);
+                        }
+                    }
+                }
                 ImGui.SetCursorPos(next);
             }
             if (alphaPushed)
@@ -7816,6 +7952,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             isNsfw: profile.IsNSFW,
             presence: pair.IsMutuallyVisible || pair.IsOnline
                 ? SpheneUI.Palette.NetworkActive : (Vector4?)null,
+            actions:
+            [
+                new(FontAwesomeIcon.Flag, "Report",
+                    "Report this profile to the admin team",
+                    () => OpenContentReport(new ReportCreateDto(
+                        ReportTargetKind.Profile, 0, ReportReason.Spam,
+                        TargetUid: pair.UserData.UID,
+                        ContentSnapshotJson: ReportSnapshot.Profile(pair.UserData.UID,
+                            pair.UserData.Alias, profile.Description)))),
+            ],
             host: heroHost);
 
         // Sub-pages reset between friends unless a deep link planted a target tab.
@@ -7926,7 +8072,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         shellAvatarFor: ShellAvatar,
                     onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
                 {
                     NavigateFeedItem(item);
                 }
@@ -8610,7 +8756,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                                 profileFor: ProfileForUid,
                                 onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
                         {
                             _openChronicle = (me.UID, captured.Id);
                         }
@@ -8715,7 +8861,19 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     Sphene.UI.Chronicles.ChronicleReaderView.Draw(post,
                         pair.UserData.UID, SyncshellCommunityView.HumanName(pair.UserData)
                             ?? "Unknown user", avatarWrap, accent,
-                        _blogComments, ops);
+                        _blogComments, ops, actions: () =>
+                        {
+                            if (SpheneUI.Icons.Button(FontAwesomeIcon.Flag))
+                            {
+                                OpenContentReport(new ReportCreateDto(
+                                    ReportTargetKind.Blog, post.Id, ReportReason.Spam,
+                                    OwnerUid: pair.UserData.UID,
+                                    ContentSnapshotJson: ReportSnapshot.Post(
+                                        ReportTargetKind.Blog, post.Id, pair.UserData.UID,
+                                        post.Title, post.Body)));
+                            }
+                            SpheneUI.AttachTooltip("Report this Chronicle");
+                        });
                 }
                 else
                 {
@@ -8753,7 +8911,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                                 profileFor: ProfileForUid,
                                 onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
                         {
                             _openChronicle = (pair.UserData.UID, post.Id);
                             _ = Task.Run(async () =>
@@ -10150,6 +10308,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
 
     private readonly HousingPageView _housingPageView;
+    private readonly MyReportsView _myReportsView;
     private static readonly SyncshellProfileDto EmptyShellProfile = new(string.Empty,
         null, null, null, null, null, null, null, null, null, null, null, null,
         false, false, false, DateTime.UnixEpoch, DateTime.UnixEpoch);
@@ -10647,6 +10806,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             CommunityComposers.WireCommentOps(manageEdit, group.Group, RefreshCommunity,
                 uid => CommunityNameFor(uid, group, CommunityFor(group.Group.GID)),
                 ProfileForUid);
+            CommunityComposers.WireReportOps(manageEdit, group.Group);
             CommunityComposers.WireTravelOps(manageEdit, group.Group,
                 _lifestreamTravel, _dalamudUtilService, _ipcManager.Lifestream,
                 RefreshCommunity);
@@ -10668,6 +10828,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             CommunityComposers.WireCommentOps(manageEdit, group.Group, RefreshCommunity,
                 uid => CommunityNameFor(uid, group, CommunityFor(group.Group.GID)),
                 ProfileForUid);
+            CommunityComposers.WireReportOps(manageEdit, group.Group);
             CommunityComposers.WireTravelOps(manageEdit, group.Group,
                 _lifestreamTravel, _dalamudUtilService, _ipcManager.Lifestream,
                 RefreshCommunity);
@@ -11135,6 +11296,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         ? "You follow this profile - click to unfollow"
                         : "Follow this profile's public Chronicles - no pair needed",
                     () => TogglePublicFollow(dto)),
+                new(FontAwesomeIcon.Flag, "Report",
+                    "Report this profile to the admin team",
+                    () => OpenContentReport(new ReportCreateDto(
+                        ReportTargetKind.Profile, 0, ReportReason.Spam,
+                        TargetUid: dto.User.UID,
+                        ContentSnapshotJson: ReportSnapshot.Profile(dto.User.UID,
+                            dto.User.Alias, profile.Description)))),
             }
             : null;
         SpheneUI.Profile.Hero(name, string.Empty, profile, avatar, banner,
@@ -11236,7 +11404,19 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     authorUid => CommunityNameFor(authorUid, null, null), ProfileForUid);
                 Sphene.UI.Chronicles.ChronicleReaderView.Draw(post, uid,
                     displayName, avatarWrap, accent, _blogComments, ops,
-                    onAuthorClick: NavigateToAuthor);
+                    onAuthorClick: NavigateToAuthor, actions: () =>
+                    {
+                        if (SpheneUI.Icons.Button(FontAwesomeIcon.Flag))
+                        {
+                            OpenContentReport(new ReportCreateDto(
+                                ReportTargetKind.Blog, post.Id, ReportReason.Spam,
+                                OwnerUid: uid,
+                                ContentSnapshotJson: ReportSnapshot.Post(
+                                    ReportTargetKind.Blog, post.Id, uid,
+                                    post.Title, post.Body)));
+                        }
+                        SpheneUI.AttachTooltip("Report this Chronicle");
+                    });
                 return;
             }
             if (_openChronicle is { OwnerUid: var staleOwner }
@@ -11278,7 +11458,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         onActorClick: NavigateToAuthor, profileFor: ProfileForUid,
                         onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
                 {
                     NavigateTo(new HubLocation(SpheneHubPage.PublicProfile, null, null,
                         PublicUid: uid, ChroniclePostId: captured.Id));
@@ -11379,7 +11559,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                             onActorClick: NavigateToAuthor, profileFor: ProfileForUid,
                             onThumbClick: OpenFeedItemPhoto,
                     onLikeClick: ToggleFeedItemLike, onReactionClick: ToggleFeedItemReaction,
-                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember))
+                    onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
                     {
                         NavigateFeedItem(item);
                     }

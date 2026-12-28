@@ -50,6 +50,13 @@ public class PopupHandler : WindowMediatorSubscriberBase
             _currentHandler = _handlers.OfType<CensusPopupHandler>().Single();
             IsOpen = true;
         });
+        Mediator.Subscribe<OpenContentReportPopupMessage>(this, (msg) =>
+        {
+            _openPopup = true;
+            _currentHandler = _handlers.OfType<ContentReportPopupHandler>().Single();
+            ((ContentReportPopupHandler)_currentHandler).Open(msg);
+            IsOpen = true;
+        });
         DisableWindowSounds = true;
     }
 
@@ -59,6 +66,11 @@ public class PopupHandler : WindowMediatorSubscriberBase
     {
         if (_currentHandler == null) return;
 
+        _currentHandler.DrawOverlay();
+        if (_currentHandler.ConsumeReopenRequest())
+        {
+            _openPopup = true;
+        }
         if (_openPopup)
         {
             var size = _currentHandler.PopupSize * ImGuiHelpers.GlobalScale;

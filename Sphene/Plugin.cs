@@ -725,6 +725,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<DataAnalysisUi>();
             collection.AddScoped<JoinSyncshellUI>();
             collection.AddScoped<UI.Housing.HousingPageView>();
+            collection.AddScoped<UI.Hub.MyReportsView>();
             collection.AddScoped<CreateSyncshellUI>();
             collection.AddScoped<WindowMediatorSubscriberBase, EventViewerUI>();
             collection.AddScoped<CharaDataHubUi>();
@@ -795,6 +796,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<WindowMediatorSubscriberBase, PopupHandler>();
             collection.AddScoped<IPopupHandler, BanUserPopupHandler>();
             collection.AddScoped<IPopupHandler, CensusPopupHandler>();
+            collection.AddScoped<IPopupHandler, ContentReportPopupHandler>();
             collection.AddScoped<CacheCreationService>();
             collection.AddScoped<PlayerDataFactory>();
             collection.AddScoped<VisibleUserDataDistributor>();

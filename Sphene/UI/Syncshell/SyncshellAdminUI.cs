@@ -1054,6 +1054,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
             RefreshCommunityAsync);
         _composers.WireCommentOps(edit, group, RefreshCommunityAsync,
             AdminNameFor, uid => _spheneProfileManager.GetSpheneProfile(new UserData(uid)));
+        _composers.WireReportOps(edit, group);
         _composers.WireTravelOps(edit, group, _lifestreamTravel,
             _dalamudUtilService, _ipcManager.Lifestream, RefreshCommunityAsync);
         WirePlannerHooks(edit, group);

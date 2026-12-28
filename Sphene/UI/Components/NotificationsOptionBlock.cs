@@ -202,6 +202,7 @@ public static class NotificationsOptionBlock
         (UserNotificationKind.ContentRejected, "Content rejected"),
         (UserNotificationKind.CommentModerated, "Comment moderation"),
         (UserNotificationKind.ReportOutcome, "Report outcomes"),
+        (UserNotificationKind.ReportThreadReply, "Report conversation replies"),
     ];
 
     /// <summary>Presentation grouping over <see cref="MutableKinds"/> -
@@ -212,7 +213,7 @@ public static class NotificationsOptionBlock
         ("Posts & Interactions", FontAwesomeIcon.CommentDots, 4, 4),
         ("Events", FontAwesomeIcon.CalendarAlt, 8, 5),
         ("News & Publishing", FontAwesomeIcon.Newspaper, 13, 1),
-        ("Moderation", FontAwesomeIcon.ShieldAlt, 14, 4),
+        ("Moderation", FontAwesomeIcon.ShieldAlt, 14, 5),
     ];
 
     private static long? _communityMuteMask;

@@ -424,6 +424,11 @@ internal static partial class SyncshellCommunityView
         /// <summary>Comment-thread ops factory - (kind, targetId) > bound ops; null hides comment UI.</summary>
         public Func<CommentTargetKind, long, UI.Components.CommentThreadView.CommentOps?>? Comments;
 
+        /// <summary>Per-target report affordance - the view supplies the prefilled template
+        /// (kind, target, author, content snapshot) and gets back the open-dialog action;
+        /// the flag renders only when it returns non-null (own content yields null).</summary>
+        public Func<ReportCreateDto, Action?>? ReportFor;
+
         /// <summary>Optional travel integration - null removes every travel affordance.</summary>
         public CommunityTravelHooks? Travel;
 
@@ -3515,6 +3520,19 @@ internal static partial class SyncshellCommunityView
                 SpheneUI.AttachTooltip("Edit event in the planner");
                 actions = true;
             }
+            if (edit?.ReportFor?.Invoke(new ReportCreateDto(ReportTargetKind.Event, ev.Id,
+                    ReportReason.Spam, OwnerUid: ev.AuthorUid,
+                    ContentSnapshotJson: Utils.ReportSnapshot.Post(ReportTargetKind.Event,
+                        ev.Id, ev.AuthorUid, ev.Title, ev.Description))) is { } reportEvent)
+            {
+                if (actions) ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
+                if (SpheneUI.Icons.Button(FontAwesomeIcon.Flag))
+                {
+                    reportEvent();
+                }
+                SpheneUI.AttachTooltip("Report event");
+                actions = true;
+            }
         }
         if (actions)
         {
@@ -3891,6 +3909,24 @@ internal static partial class SyncshellCommunityView
                                 {
                                     SpheneUI.AttachTooltip("Delete post");
                                 }
+                            }
+                        }
+                    }
+                    if (edit?.ReportFor?.Invoke(new ReportCreateDto(ReportTargetKind.News, captured.Id,
+                            ReportReason.Spam, OwnerUid: captured.AuthorUid,
+                            ContentSnapshotJson: Utils.ReportSnapshot.Post(ReportTargetKind.News,
+                                captured.Id, captured.AuthorUid, captured.Title, captured.Body))) is { } reportNews)
+                    {
+                        ImGui.SameLine(0f, managePost ? 4f * scale : 10f * scale);
+                        using (ImRaii.PushId($"news-report-{captured.Id}"))
+                        {
+                            if (SpheneUI.Icons.Button(FontAwesomeIcon.Flag))
+                            {
+                                reportNews();
+                            }
+                            if (ImGui.IsItemHovered())
+                            {
+                                SpheneUI.AttachTooltip("Report post");
                             }
                         }
                     }

@@ -1578,9 +1578,10 @@ public static partial class SpheneUI
             }
         }
 
-        /// <summary>Info callout - accent icon + wrapped text in a tonal box; title adds a colored line (info/warning/error).</summary>
+        /// <summary>Info callout - accent icon + wrapped text in a tonal box; title adds a colored line (info/warning/error).
+        /// <paramref name="emoji"/>: user-provided text renders through the emoji pipeline (sprites instead of fallback glyphs).</summary>
         public static void Callout(string text, FontAwesomeIcon icon = FontAwesomeIcon.InfoCircle,
-            Vector4? color = null, string? title = null)
+            Vector4? color = null, string? title = null, bool emoji = false)
         {
             var scale = SpheneUI.Scale;
             var accent = color ?? Palette.CrystalBlue;
@@ -1593,8 +1594,14 @@ public static partial class SpheneUI
             var padY = 8.0f * scale;
             var radius = AccentCardRounding * scale;
             var wrapWidth = MathF.Max(1f, boxWidth - padX * 2f);
+            // Untitled callouts start the text right of the icon - the emoji layout needs
+            // the remaining width, not the full inner width.
+            var emojiWrapW = MathF.Max(16f, wrapWidth
+                - (hasTitle ? 0f : ImGui.GetTextLineHeightWithSpacing()));
 
-            var textSize = ImGui.CalcTextSize(text, wrapWidth: wrapWidth);
+            var textSize = emoji
+                ? Emoji.Measure(text, emojiWrapW)
+                : ImGui.CalcTextSize(text, wrapWidth: wrapWidth);
             var boxHeight = padY * 2f + textSize.Y
                 + (hasTitle ? ImGui.GetTextLineHeightWithSpacing() : 0f);
             var boxMax = new Vector2(startPos.X + boxWidth, startPos.Y + boxHeight);
@@ -1615,13 +1622,21 @@ public static partial class SpheneUI
                 ImGui.SetCursorScreenPos(new Vector2(innerMin.X, ImGui.GetCursorScreenPos().Y));
             }
 
-            using (ImRaii.PushColor(ImGuiCol.Text, hasTitle ? Colors.TextPrimary : accent))
+            if (emoji)
             {
-                // PushTextWrapPos is window-local, not screen space.
-                var wrapLocalX = startPos.X - ImGui.GetWindowPos().X + boxWidth - padX;
-                ImGui.PushTextWrapPos(wrapLocalX);
-                ImGui.TextUnformatted(text);
-                ImGui.PopTextWrapPos();
+                Emoji.DrawAt(drawList, ImGui.GetCursorScreenPos(), text, emojiWrapW,
+                    hasTitle ? Colors.TextPrimary : accent);
+            }
+            else
+            {
+                using (ImRaii.PushColor(ImGuiCol.Text, hasTitle ? Colors.TextPrimary : accent))
+                {
+                    // PushTextWrapPos is window-local, not screen space.
+                    var wrapLocalX = startPos.X - ImGui.GetWindowPos().X + boxWidth - padX;
+                    ImGui.PushTextWrapPos(wrapLocalX);
+                    ImGui.TextUnformatted(text);
+                    ImGui.PopTextWrapPos();
+                }
             }
 
             ImGui.SetCursorScreenPos(new Vector2(startPos.X, boxMax.Y + Spacing.X4.Scaled));

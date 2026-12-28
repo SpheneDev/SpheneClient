@@ -26,11 +26,149 @@ public sealed unsafe class ScreenCaptureService
     }
 
     /// <summary>
+    /// Captures a display-space rect and runs it through the upload pipeline in one step -
+    /// the shape every report/presentation consumer wants. Null when the region is empty
+    /// or the back buffer was unavailable.
+    /// </summary>
+    public Utils.ImageUploadProcessor.Prepared? TryPrepare(Vector2 displayMin,
+        Vector2 displayMax, string fileName, int maxDimension = 1280)
+    {
+        if (displayMax.X <= displayMin.X || displayMax.Y <= displayMin.Y) return null;
+        if (!TryCapture(displayMin, displayMax, out var rgba, out var w, out var h)) return null;
+        return Prepare(rgba, w, h, fileName, maxDimension);
+    }
+
+    /// <summary>
+    /// Grabs a user-picked display-space rectangle off the composed screen via GDI -
+    /// unlike the back-buffer path this includes the ImGui overlay, which is exactly what
+    /// a reporter sees and selects. Windows-only; null everywhere else or on failure.
+    /// </summary>
+    public Utils.ImageUploadProcessor.Prepared? TryGrabScreenRegion(Vector2 displayMin,
+        Vector2 displayMax, string fileName, int maxDimension = 1280)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        if (displayMax.X <= displayMin.X || displayMax.Y <= displayMin.Y) return null;
+        try
+        {
+            var viewport = ImGui.GetMainViewport();
+            var relMin = displayMin - viewport.Pos;
+            var relMax = displayMax - viewport.Pos;
+            // ImGui display coordinates map onto the game client area - resolve the client
+            // origin in desktop pixels plus the render-to-client scale (HiDPI aware).
+            var hwnd = (nint)viewport.PlatformHandle;
+            var origin = new GdiPoint();
+            var clientW = viewport.Size.X;
+            var clientH = viewport.Size.Y;
+            if (hwnd != IntPtr.Zero)
+            {
+                ClientToScreen(hwnd, ref origin);
+                if (GetClientRect(hwnd, out var client))
+                {
+                    clientW = MathF.Max(1f, client.Right - client.Left);
+                    clientH = MathF.Max(1f, client.Bottom - client.Top);
+                }
+            }
+            var sx = clientW / MathF.Max(1f, viewport.Size.X);
+            var sy = clientH / MathF.Max(1f, viewport.Size.Y);
+            var left = (int)MathF.Round(origin.X + relMin.X * sx);
+            var top = (int)MathF.Round(origin.Y + relMin.Y * sy);
+            var width = Math.Max(1, (int)MathF.Round((relMax.X - relMin.X) * sx));
+            var height = Math.Max(1, (int)MathF.Round((relMax.Y - relMin.Y) * sy));
+            return GrabScreenPixels(left, top, width, height, fileName, maxDimension);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[Capture] screen-region grab failed");
+            return null;
+        }
+    }
+
+    private Utils.ImageUploadProcessor.Prepared? GrabScreenPixels(int left, int top,
+        int width, int height, string fileName, int maxDimension)
+    {
+        var screenDc = GetDC(IntPtr.Zero);
+        if (screenDc == IntPtr.Zero) return null;
+        IntPtr memDc = IntPtr.Zero;
+        IntPtr bitmap = IntPtr.Zero;
+        try
+        {
+            memDc = CreateCompatibleDC(screenDc);
+            bitmap = CreateCompatibleBitmap(screenDc, width, height);
+            if (memDc == 0 || bitmap == 0) return null;
+            var old = SelectObject(memDc, bitmap);
+            if (!BitBlt(memDc, 0, 0, width, height, screenDc, left, top, SrcCopy))
+            {
+                SelectObject(memDc, old);
+                return null;
+            }
+            SelectObject(memDc, old);
+            var bgra = new byte[width * height * 4];
+            var info = new GdiBitmapInfoHeader
+            {
+                Size = (uint)Marshal.SizeOf<GdiBitmapInfoHeader>(),
+                Width = width,
+                Height = -height, // top-down rows
+                Planes = 1,
+                BitCount = 32,
+                Compression = 0, // BI_RGB
+            };
+            if (GetDIBits(memDc, bitmap, 0, (uint)height, bgra, ref info, 0) <= 0)
+            {
+                return null;
+            }
+            // GDI delivers BGRA - swizzle to the RGBA the upload pipeline expects.
+            for (var i = 0; i < bgra.Length; i += 4)
+            {
+                (bgra[i], bgra[i + 2]) = (bgra[i + 2], bgra[i]);
+            }
+            using var image = SixLabors.ImageSharp.Image
+                .LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(bgra, width, height);
+            return Utils.ImageUploadProcessor.PrepareFromImage(image, fileName, maxDimension);
+        }
+        finally
+        {
+            if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
+            if (memDc != IntPtr.Zero) DeleteDC(memDc);
+            ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
+
+    private static Utils.ImageUploadProcessor.Prepared? Prepare(byte[] rgba, int w, int h,
+        string fileName, int maxDimension)
+    {
+        using var image = SixLabors.ImageSharp.Image
+            .LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(rgba, w, h);
+        return Utils.ImageUploadProcessor.PrepareFromImage(image, fileName, maxDimension);
+    }
+
+    /// <summary>
     /// Copies the pixels in viewport rect [min, max) into a fresh RGBA32 buffer - ImGui screen-space,
     /// rescaled when buffer and display differ; false on empty/unavailable.
+    /// Reads the mid-frame back buffer (game only, no ImGui overlay).
     /// </summary>
     public bool TryCapture(Vector2 displayMin, Vector2 displayMax,
         out byte[] rgbaPixels, out int width, out int height)
+    {
+        rgbaPixels = [];
+        width = 0;
+        height = 0;
+        var kernelDevice = KernelDevice.Instance();
+        var swapChain = kernelDevice != null && kernelDevice->SwapChain != null
+            ? (IDXGISwapChain*)kernelDevice->SwapChain->DXGISwapChain
+            : null;
+        if (swapChain == null)
+        {
+            return false;
+        }
+        return TryCaptureRegion(swapChain, displayMin, displayMax,
+            out rgbaPixels, out width, out height);
+    }
+
+    /// <summary>
+    /// Region copy core - reads the mid-frame back buffer (game only, no ImGui overlay).
+    /// </summary>
+    private bool TryCaptureRegion(IDXGISwapChain* swapChain, Vector2 displayMin,
+        Vector2 displayMax, out byte[] rgbaPixels, out int width, out int height)
     {
         rgbaPixels = [];
         width = 0;
@@ -42,15 +180,6 @@ public sealed unsafe class ScreenCaptureService
         ID3D11Texture2D* staging = null;
         try
         {
-            var kernelDevice = KernelDevice.Instance();
-            var swapChain = kernelDevice != null && kernelDevice->SwapChain != null
-                ? (IDXGISwapChain*)kernelDevice->SwapChain->DXGISwapChain
-                : null;
-            if (swapChain == null)
-            {
-                return false;
-            }
-
             var iid = TerraFX.Interop.Windows.IID.IID_ID3D11Texture2D;
             void* surface = null;
             // Flip-model swap chains rotate back buffers, so a fixed index can read a stale frame -
@@ -260,4 +389,75 @@ public sealed unsafe class ScreenCaptureService
                 return false;
         }
     }
+
+    // ---- GDI screen grab (manual region picker) ----
+
+    private const int SrcCopy = 0x00CC0020;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GdiPoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GdiRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GdiBitmapInfoHeader
+    {
+        public uint Size;
+        public int Width;
+        public int Height;
+        public ushort Planes;
+        public ushort BitCount;
+        public uint Compression;
+        public uint SizeImage;
+        public int XPelsPerMeter;
+        public int YPelsPerMeter;
+        public uint ClrUsed;
+        public uint ClrImportant;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hWnd, ref GdiPoint lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hWnd, out GdiRect lpRect);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int cx, int cy);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool BitBlt(IntPtr hdc, int x, int y, int cx, int cy,
+        IntPtr hdcSrc, int x1, int y1, int rop);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr ho);
+
+    [DllImport("gdi32.dll")]
+    private static extern int GetDIBits(IntPtr hdc, IntPtr hbm, uint start, uint cLines,
+        byte[] lpvBits, ref GdiBitmapInfoHeader lpbmi, uint usage);
 }

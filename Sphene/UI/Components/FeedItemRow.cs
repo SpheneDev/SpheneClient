@@ -40,7 +40,8 @@ public static class FeedItemRow
         Action<SyncshellCommunityFeedItemDto>? onLikeClick = null,
         Action<SyncshellCommunityFeedItemDto>? onCommentClick = null,
         Action<SyncshellCommunityFeedItemDto, string>? onReactionClick = null,
-        Func<SyncshellCommunityFeedItemDto, SyncshellCommunityFeedItemDto>? liveReactions = null, Func<string, bool>? isMember = null)
+        Func<SyncshellCommunityFeedItemDto, SyncshellCommunityFeedItemDto>? liveReactions = null, Func<string, bool>? isMember = null,
+        Func<SyncshellCommunityFeedItemDto, Action?>? reportFor = null)
     {
         var drawList = ImGui.GetWindowDrawList();
         var scale = SpheneUI.Scale;
@@ -121,12 +122,19 @@ public static class FeedItemRow
         var clicked = ImGui.InvisibleButton(id, new Vector2(availX, rowH));
         var rowHovered = ImGui.IsItemHovered();
         if (liveReactions != null && ImGui.IsItemVisible()) item = liveReactions(item);
+        // Resolved before layout - a non-null action reserves the flag slot next to the identity line.
+        var reportAction = reportFor?.Invoke(item);
 
         var nameW = ImGui.CalcTextSize(name).X;
         var nameX = origin.X + padX + avatarD + gutter;
         var rowRight = origin.X + availX - padX;
         var thumbX = rowRight - thumbW;
         var bodyRight = showThumb ? thumbX - mediaGap : rowRight;
+        var flagSize = lineH + 2f * scale;
+        if (reportAction != null && !showThumb)
+        {
+            bodyRight -= flagSize + 4f * scale;
+        }
         // Identity line "Name - ts" - the timestamp rides the same inline flow, so the name must leave it room.
         var sep = " · ";
         var sepW = tsW > 0f ? ImGui.CalcTextSize(sep).X : 0f;
@@ -150,6 +158,15 @@ public static class FeedItemRow
         var thumbHovered = thumbRect != Vector4.Zero && ImGui.IsMouseHoveringRect(
             new Vector2(thumbRect.X, thumbRect.Y),
             new Vector2(thumbRect.Z, thumbRect.W));
+        // Report affordance: hover-only flag pinned to the row's top-right corner -
+        // over a thumbnail it gets a disc backplate so the glyph stays legible on imagery.
+        var reportRect = reportAction != null
+            ? new Vector4(rowRight - flagSize, origin.Y + padY - 2f * scale,
+                rowRight, origin.Y + padY - 2f * scale + flagSize)
+            : Vector4.Zero;
+        var reportHovered = reportRect != Vector4.Zero && ImGui.IsMouseHoveringRect(
+            new Vector2(reportRect.X, reportRect.Y),
+            new Vector2(reportRect.Z, reportRect.W));
 
         if (rowHovered)
         {
@@ -309,6 +326,33 @@ public static class FeedItemRow
             }
         }
 
+        if (reportAction != null && rowHovered)
+        {
+            var flagCenter = new Vector2(
+                (reportRect.X + reportRect.Z) * 0.5f,
+                (reportRect.Y + reportRect.W) * 0.5f);
+            if (showThumb)
+            {
+                drawList.AddCircleFilled(flagCenter, flagSize * 0.5f,
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
+                        Vector4.Zero, 0.55f)));
+            }
+            using (SpheneUI.Icons.PushFont())
+            {
+                var glyph = FontAwesomeIcon.Flag.ToIconString();
+                var gs = ImGui.CalcTextSize(glyph);
+                drawList.AddText(flagCenter - gs * 0.5f,
+                    SpheneUI.ColorUtils.ToU32(reportHovered
+                        ? accent
+                        : SpheneUI.ColorUtils.WithAlpha(
+                            SpheneUI.Colors.TextMuted, 0.75f)), glyph);
+            }
+            if (reportHovered)
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            }
+        }
+
         ImGui.SetCursorScreenPos(origin + new Vector2(0f, rowH));
         if (!rowHovered && !clicked) return false;
         var mouse = ImGui.GetIO().MousePos;
@@ -335,6 +379,11 @@ public static class FeedItemRow
             tooltip = "Add reaction";
             if (clicked) SpheneUI.EmojiPickerHook?.OpenFlyout(FeedPickerId(id),
                 emoji => onReactionClick!(item, emoji));
+        }
+        else if (Inside(reportRect))
+        {
+            tooltip = "Report";
+            if (clicked) reportAction!();
         }
         else if (Inside(thumbRect))
         {

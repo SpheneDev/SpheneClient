@@ -130,6 +130,87 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<bool>(nameof(ResolvePlatformReport), dto).ConfigureAwait(false);
     }
 
+    /// <summary>Admin content-report queue - scope/state/kind filters plus paging (IsAdmin only).</summary>
+    public async Task<AdminContentReportPageDto> AdminGetContentReports(AdminContentReportsRequestDto dto)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<AdminContentReportPageDto>(
+            nameof(AdminGetContentReports), dto).ConfigureAwait(false);
+    }
+
+    /// <summary>On-demand evidence bytes for one report - never part of queue rows.</summary>
+    public async Task<ContentReportEvidenceDto?> AdminGetContentReportEvidence(long reportId)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<ContentReportEvidenceDto?>(
+            nameof(AdminGetContentReportEvidence), reportId).ConfigureAwait(false);
+    }
+
+    /// <summary>Admin resolve/dismiss across every scope.</summary>
+    public async Task<bool> AdminResolveContentReport(ReportDecisionDto dto)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<bool>(
+            nameof(AdminResolveContentReport), dto).ConfigureAwait(false);
+    }
+
+    /// <summary>Admin content action on a report's target - comment moderation,
+    /// post archive or profile flag.</summary>
+    public async Task<bool> AdminModerateReportTarget(AdminReportActionDto dto)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<bool>(
+            nameof(AdminModerateReportTarget), dto).ConfigureAwait(false);
+    }
+
+    /// <summary>Admin reads a report's conversation (IsAdmin only).</summary>
+    public async Task<List<ReportThreadMessageDto>> AdminGetReportThread(ReportThreadKind kind, long reportId)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<List<ReportThreadMessageDto>>(
+            nameof(AdminGetReportThread), kind, reportId).ConfigureAwait(false);
+    }
+
+    /// <summary>Admin posts a staff reply on a report thread (IsAdmin only).</summary>
+    public async Task<bool> AdminPostReportMessage(ReportMessagePostDto dto)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<bool>(
+            nameof(AdminPostReportMessage), dto).ConfigureAwait(false);
+    }
+
+    /// <summary>The caller's own report inbox - content + support reports merged, newest first.</summary>
+    public async Task<MyReportPageDto> UserGetMyReports(int skip = 0, int take = 50)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<MyReportPageDto>(
+            nameof(UserGetMyReports), skip, take).ConfigureAwait(false);
+    }
+
+    /// <summary>On-demand evidence bytes for the caller's own report.</summary>
+    public async Task<ContentReportEvidenceDto?> UserGetMyReportEvidence(long reportId)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<ContentReportEvidenceDto?>(
+            nameof(UserGetMyReportEvidence), reportId).ConfigureAwait(false);
+    }
+
+    /// <summary>The caller's report conversation (reporter-only).</summary>
+    public async Task<List<ReportThreadMessageDto>> UserGetReportThread(ReportThreadKind kind, long reportId)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<List<ReportThreadMessageDto>>(
+            nameof(UserGetReportThread), kind, reportId).ConfigureAwait(false);
+    }
+
+    /// <summary>Reply on the caller's own report - reopens a closed report.</summary>
+    public async Task<bool> UserPostReportMessage(ReportMessagePostDto dto)
+    {
+        CheckConnection();
+        return await _spheneHub!.InvokeAsync<bool>(
+            nameof(UserPostReportMessage), dto).ConfigureAwait(false);
+    }
+
     /// <summary>User-facing notification mute mask.</summary>
     public async Task<bool> UserSetNotificationMutes(long disabledKindsMask)
     {

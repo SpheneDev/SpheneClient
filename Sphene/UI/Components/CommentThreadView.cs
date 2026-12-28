@@ -27,6 +27,9 @@ public sealed class CommentThreadView
         public Func<ReactionSetDto, Task>? SetReaction { get; set; }
         public Func<ReactionTargetKind, long, ReactionSummaryDto?>? ReadReactions { get; set; }
         public Func<ReportCreateDto, Task<bool>>? Report { get; set; }
+        /// <summary>Opens the report dialog with the prefilled target dto - when set
+        /// the flag opens the dialog instead of firing instantly.</summary>
+        public Action<ReportCreateDto>? OpenReport { get; set; }
         public Func<string, string?>? DisplayName { get; set; }
         /// <summary>Resolves the author's community profile for the inline avatar.</summary>
         public Func<string, SpheneProfileData?>? Profile { get; set; }
@@ -717,8 +720,16 @@ public sealed class CommentThreadView
             {
                 var dto = new ReportCreateDto(ReportTargetKind.Comment, c.Id,
                     ReportReason.Spam, ownerUid, null,
-                    groupGid != null ? new Sphene.API.Data.GroupData(groupGid) : null);
-                _ = Task.Run(async () => await ops.Report(dto).ConfigureAwait(false));
+                    groupGid != null ? new Sphene.API.Data.GroupData(groupGid) : null,
+                    ContentSnapshotJson: Utils.ReportSnapshot.Comment(c));
+                if (ops.OpenReport != null)
+                {
+                    ops.OpenReport(dto);
+                }
+                else
+                {
+                    _ = Task.Run(async () => await ops.Report(dto).ConfigureAwait(false));
+                }
             }));
         }
 

@@ -1,6 +1,7 @@
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Interface.Textures.TextureWraps;
 using Sphene.API.Data;
+using Sphene.API.Data.Enum;
 using Sphene.API.Dto;
 using Sphene.API.Dto.CharaData;
 using Sphene.API.Dto.Group;
@@ -143,6 +144,12 @@ public record StructuralRefreshUiMessage : MessageBase
 }
 public record OpenBanUserPopupMessage(Pair PairToBan, GroupFullInfoDto GroupFullInfoDto) : MessageBase;
 public record OpenCensusPopupMessage() : MessageBase;
+/// <summary>Opens the content-report dialog - Template carries the prefilled target
+/// incl. the mandatory content snapshot (the evidence anchor), Submit is the surface's
+/// report op; Evidence is the optional reporter-chosen image.</summary>
+public record OpenContentReportPopupMessage(ReportCreateDto Template,
+    Func<ReportCreateDto, Task<bool>> Submit,
+    Utils.ImageUploadProcessor.Prepared? Evidence = null) : MessageBase;
 public record OpenTextureConversionMessage : MessageBase;
 public record RequestSpheneReconnectMessage : MessageBase;
 public record OpenPenumbraModInstallPopupMessage(FileTransferNotificationDto Notification) : MessageBase;
@@ -197,7 +204,10 @@ public enum SpheneHubPage
     Community = 13,
     PublicProfile = 14,
     Debug = 15,
-    SupportReport = 16
+    SupportReport = 16,
+
+    /// <summary>The reporter's own ticket inbox - content + support reports with threads.</summary>
+    MyReports = 17
 }
 
 /// <summary>A public-profile follow edge changed - followers of the "Following" feed and open profile views refresh.</summary>
@@ -248,7 +258,9 @@ public record OpenSpheneHubMessage(SpheneHubPage? Page = null, string? GroupGid 
     /// <summary>Settings/Supporter deep-link - SettingsUi.SettingsPage as int, carried through hub history.</summary>
     int? SettingsSub = null,
     /// <summary>Generic embedded-section deep-link - the target section's page enum as int, mapped by the hub's sub-page dispatch.</summary>
-    int? SubPage = null) : MessageBase;
+    int? SubPage = null,
+    /// <summary>My-Reports deep-link - opens the ticket matching this thread key once the inbox lands.</summary>
+    ReportThreadKind? ReportKind = null, long? ReportId = null) : MessageBase;
 
 /// <summary>The user opened a DM conversation - unread surfaces for that peer should clear.</summary>
 public record ChatConversationOpenedMessage(string OtherUid) : MessageBase;
@@ -330,6 +342,17 @@ public record AnnouncementPublishedMessage(Sphene.API.Dto.Announcement.Announcem
 public record AnnouncementsChangedMessage : MessageBase;
 public record AdminSupportReportCreatedMessage(Sphene.API.Dto.Support.SupportReportSummaryDto Report) : MessageBase;
 public record AdminSupportReportDeletedMessage(Sphene.API.Dto.Support.SupportReportDeletedDto Report) : MessageBase;
+
+/// <summary>A new content report reached the admin queue (admin-only push) -
+/// carries the queue row; evidence bytes stay server-side until explicitly fetched.</summary>
+public record AdminContentReportCreatedMessage(CommunityReportDto Report) : MessageBase;
+
+/// <summary>Staff activity on one of the caller's own reports - thread reply or
+/// a state change through staff action. Drives the My-Reports inbox + toast.</summary>
+public record ReportMessageAddedMessage(ReportThreadMessageDto Message) : MessageBase;
+
+/// <summary>Admin-only - a reporter posted on a report thread (incl. reopen-on-reply).</summary>
+public record AdminReportMessageAddedMessage(ReportThreadMessageDto Message) : MessageBase;
 
 // Local Dalamud crash-artifact reporting -
 // payload objects stay client-side. Projections transport only redacted inbox metadata.

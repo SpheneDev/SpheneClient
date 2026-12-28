@@ -392,6 +392,42 @@ internal sealed class CommunityComposers
     }
 
     /// <summary>
+    /// Binds the post/event report affordance - the flag opens the report dialog;
+    /// content the viewer authored yields no action (null hides the flag).
+    /// </summary>
+    public void WireReportOps(SyncshellCommunityView.SyncshellCommunityEdit edit,
+        GroupData group)
+    {
+        var own = _apiController.UID;
+        edit.ReportFor = template =>
+        {
+            if (template.OwnerUid != null
+                && string.Equals(template.OwnerUid, own, StringComparison.Ordinal))
+            {
+                return null;
+            }
+            var bound = template with { Group = group };
+            return () => _mediator.Publish(
+                new OpenContentReportPopupMessage(bound, SubmitReport));
+        };
+    }
+
+    /// <summary>The shared report submit op - same logging envelope as the comment ops.</summary>
+    private Task<bool> SubmitReport(ReportCreateDto dto) => Task.Run(async () =>
+    {
+        try
+        {
+            return await _apiController.ReportContent(dto).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to report {Kind} {Id}",
+                dto.TargetKind, dto.TargetId);
+            return false;
+        }
+    });
+
+    /// <summary>
     /// Read-only comment ops for the inert event preview -
     /// real loads render the thread while every write/reaction/moderation hook is stripped;
     /// drafts without a server id return empty pages without a round-trip.
@@ -407,6 +443,7 @@ internal sealed class CommunityComposers
         ops.Moderate = null;
         ops.SetReaction = null;
         ops.Report = null;
+        ops.OpenReport = null;
         if (targetId == 0)
         {
             ops.LoadRoots = _ => Task.FromResult<CommentPageDto?>(null);
@@ -529,6 +566,8 @@ internal sealed class CommunityComposers
             Profile = getProfile,
             OnAuthorClick = OnAuthorClick,
         };
+        ops.OpenReport = dto => _mediator.Publish(
+            new OpenContentReportPopupMessage(dto, ops.Report!));
         return ops;
     }
 
@@ -648,6 +687,8 @@ internal sealed class CommunityComposers
             Profile = getProfile,
             OnAuthorClick = OnAuthorClick,
         };
+        wrapped.OpenReport = dto => _mediator.Publish(
+            new OpenContentReportPopupMessage(dto, wrapped.Report!));
         return wrapped;
     }
 

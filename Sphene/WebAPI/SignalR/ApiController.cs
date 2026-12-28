@@ -763,9 +763,12 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         OnAnnouncementsChanged(() => _ = Client_AnnouncementsChanged());
         OnAdminSupportReportCreated((dto) => _ = Client_AdminSupportReportCreated(dto));
         OnAdminSupportReportDeleted((dto) => _ = Client_AdminSupportReportDeleted(dto));
+        OnAdminContentReportCreated((dto) => _ = Client_AdminContentReportCreated(dto));
         OnCommunityChanged((dto) => _ = Client_CommunityChanged(dto));
         OnUserReactionChanged((dto) => _ = Client_UserReactionChanged(dto));
         OnUserNotification((dto) => _ = Client_UserNotification(dto));
+        OnReportMessageAdded((dto) => _ = Client_ReportMessageAdded(dto));
+        OnAdminReportMessageAdded((dto) => _ = Client_AdminReportMessageAdded(dto));
 
         if (_healthCheckTokenSource is not null)
             _ = _healthCheckTokenSource.CancelAsync();
@@ -830,8 +833,11 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         _spheneHub.Remove(nameof(Client_AnnouncementsChanged));
         _spheneHub.Remove(nameof(Client_AdminSupportReportCreated));
         _spheneHub.Remove(nameof(Client_AdminSupportReportDeleted));
+        _spheneHub.Remove(nameof(Client_AdminContentReportCreated));
         _spheneHub.Remove(nameof(Client_CommunityChanged));
         _spheneHub.Remove(nameof(Client_UserNotification));
+        _spheneHub.Remove(nameof(Client_ReportMessageAdded));
+        _spheneHub.Remove(nameof(Client_AdminReportMessageAdded));
     }
 
     private async Task LoadIninitialPairsAsync()
