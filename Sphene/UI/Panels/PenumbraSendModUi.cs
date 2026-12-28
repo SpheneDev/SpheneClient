@@ -65,6 +65,8 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
     private float _sendTailReserve = -1f;
     private float _debugHostScroll;
     private float _debugHostScrollMax = -1f;
+    private int _sendPhase;
+    private bool _pendingSelectionReset;
 
     public PenumbraSendModUi(
         ILogger<PenumbraSendModUi> logger,
@@ -129,6 +131,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         _sendPenumbraModStatusText = string.Empty;
         _sendPenumbraModStatusIsError = false;
         _isSendingPenumbraMod = false;
+        _sendPhase = 0;
         lock (_uploadStateLock)
         {
             _uploadStartTime = null;
@@ -223,7 +226,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         SpheneUI.Layout.Separator();
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-        DrawSendFooterBar(scale, accent, idSuffix);
+        DrawSendFooterBar(accent, idSuffix);
 
         // Self-calibrating reserve: the leftover under the last row must cover the host's trailing inset -
         // anything less leaves px of scrollMax that shows as scroll/snap jitter.
@@ -237,6 +240,14 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
     /// <summary>Library picker on the left, recipients + share panel stacked on the right.</summary>
     private void DrawSendBody(string idSuffix, Vector4 accent, float scale, float colBottom)
     {
+        if (_pendingSelectionReset)
+        {
+            _pendingSelectionReset = false;
+            _selectedPenumbraModFolders.Clear();
+            _selectedPenumbraRecipients.Clear();
+            _selectedPenumbraModFolder = null;
+        }
+
         ValidatePenumbraModListSnapshot();
 
         if (ShouldReloadPenumbraMods() || _penumbraMods.Count == 0)
@@ -483,11 +494,23 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>Page-level status bar pinned to the bottom: share context, status/progress and actions.</summary>
-    private void DrawSendFooterBar(float scale, Vector4 accent, string idSuffix)
+    private void DrawSendFooterBar(Vector4 accent, string idSuffix)
     {
+        var style = ImGui.GetStyle();
+        const string sendStateLabel = "Send current mod state (temporary)";
+        var checkboxW = ImGui.CalcTextSize(sendStateLabel).X + ImGui.GetFrameHeight();
+        var rowAvailW = ImGui.GetContentRegionAvail().X;
+        var summaryFixedW = ImGui.CalcTextSize("Mods:").X
+            + ImGui.CalcTextSize("· Recipients:").X
+            + ImGui.CalcTextSize("999").X
+            + ImGui.GetFrameHeight()
+            + checkboxW
+            + style.ItemSpacing.X * 6f;
+
         SpheneUI.Text.Muted("Mods:");
         ImGui.SameLine();
-        SpheneUI.Text.Plain(SelectedModsLabel());
+        SpheneUI.Text.Plain(SpheneUI.Text.Ellipsize(SelectedModsLabel(),
+            MathF.Max(48f, rowAvailW - summaryFixedW)));
         ImGui.SameLine();
         SpheneUI.Text.Muted("· Recipients:");
         ImGui.SameLine();
@@ -496,8 +519,6 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         SpheneUI.Icons.Icon(FontAwesomeIcon.InfoCircle, accent);
         SpheneUI.AttachTooltip("Packages upload to the Sphene server network and are shared with the selected users.");
 
-        const string sendStateLabel = "Send current mod state (temporary)";
-        var checkboxW = ImGui.CalcTextSize(sendStateLabel).X + ImGui.GetFrameHeight();
         ImGui.SameLine();
         SpheneUI.Controls.DockToCardEdge(checkboxW);
         var sendCurrent = _sendCurrentModState;
@@ -512,27 +533,26 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
             ? "Share Mod"
             : $"Share {_selectedPenumbraModFolders.Count} Mods";
 
-        var style = ImGui.GetStyle();
         var spacing = style.ItemSpacing.X;
-        var cancelW = _isSendingPenumbraMod ? ImGui.CalcTextSize("Cancel").X + style.FramePadding.X * 4f : 0f;
-        var shareW = ImGui.CalcTextSize(shareButtonText).X + ImGui.GetFrameHeight() + style.FramePadding.X * 4f;
+        var cancelW = _isSendingPenumbraMod ? SpheneUI.Controls.SmallButtonWidth("Cancel") : 0f;
+        var shareW = SpheneUI.Controls.SmallButtonWidth(shareButtonText);
 
         ImGui.AlignTextToFramePadding();
         if (_isSendingPenumbraMod)
         {
-            DrawUploadProgress(scale);
+            DrawUploadProgress();
         }
         else if (!string.IsNullOrWhiteSpace(_sendPenumbraModStatusText))
         {
             var color = _sendPenumbraModStatusIsError ? ImGuiColors.DalamudRed : ImGuiColors.DalamudGrey;
-            SpheneUI.Text.Colored(_sendPenumbraModStatusText, color);
+            SpheneUI.Text.Colored(SpheneUI.Text.Ellipsize(_sendPenumbraModStatusText,
+                ImGui.GetContentRegionAvail().X), color);
         }
         else
         {
             SpheneUI.Text.Muted("Select mods and recipients, then share.");
         }
 
-        ImGui.SameLine();
         SpheneUI.Controls.DockToCardEdge(shareW + cancelW + (cancelW > 0f ? spacing : 0f));
         if (_isSendingPenumbraMod && _sendPenumbraModCts != null)
         {
@@ -567,7 +587,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
     }
 
-    private void DrawUploadProgress(float scale)
+    private void DrawUploadProgress()
     {
         var currentUploads = _fileUploadManager.CurrentUploads.ToList();
         HashSet<string>? uploadHashes = null;
@@ -588,11 +608,27 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
                 .ToList();
         }
 
+        if (_sendPhase > 0)
+        {
+            var phaseText = _sendPhase switch
+            {
+                1 => "Prepare",
+                2 => "Upload",
+                _ => "Finish"
+            };
+            SpheneUI.Layout.Badge($"Step {_sendPhase}/3 · {phaseText}", SpheneUI.Palette.EtherealPurple);
+        }
+
         if (!currentUploads.Any())
         {
+            if (_sendPhase > 0)
+            {
+                ImGui.SameLine();
+            }
             if (!string.IsNullOrWhiteSpace(_sendPenumbraModStatusText))
             {
-                SpheneUI.Text.Colored(_sendPenumbraModStatusText,
+                SpheneUI.Text.Colored(SpheneUI.Text.Ellipsize(_sendPenumbraModStatusText,
+                        ImGui.GetContentRegionAvail().X),
                     _sendPenumbraModStatusIsError ? ImGuiColors.DalamudRed : ImGuiColors.DalamudGrey);
             }
             else
@@ -620,15 +656,11 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
             }
         }
 
-        var rowY = ImGui.GetCursorPos().Y;
-        var barH = ImGui.GetFrameHeight() * 0.5f;
-        var barW = MathF.Min(160f * scale, ImGui.GetContentRegionAvail().X * 0.35f);
-        ImGui.SetCursorPosY(rowY + (ImGui.GetFrameHeight() - barH) * 0.5f);
-        SpheneUI.Controls.ProgressBar(uploadProgress, new Vector2(barW, barH));
-        ImGui.SameLine();
-        ImGui.SetCursorPosY(rowY);
-        ImGui.AlignTextToFramePadding();
-        SpheneUI.Text.Colored(uploadText, ImGuiColors.DalamudGrey);
+        var barW = ImGui.GetContentRegionAvail().X;
+        SpheneUI.Controls.ProgressBar(uploadProgress,
+            new Vector2(barW, ImGui.GetFrameHeight()),
+            $"{uploadProgress * 100f:0}%");
+        SpheneUI.Text.Muted(uploadText);
     }
 
     private void LoadPenumbraMods()
@@ -815,6 +847,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         var sendTask = Task.Run(async () =>
         {
             var createdCacheEntries = new List<Sphene.FileCache.FileCacheEntity>();
+            _sendPhase = 1;
             try
             {
                 var hashesToUpload = new List<string>();
@@ -938,6 +971,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
 
                 _sendPenumbraModStatusIsError = false;
                 _sendPenumbraModStatusText = "Uploading...";
+                _sendPhase = 2;
 
                 var uploadProgress = new Progress<string>(s =>
                 {
@@ -982,6 +1016,8 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
 
                 _sendPenumbraModStatusIsError = false;
                 _sendPenumbraModStatusText = "Upload finished. Recipients will be notified automatically.";
+                _sendPhase = 3;
+                _pendingSelectionReset = true;
             }
             catch (OperationCanceledException)
             {

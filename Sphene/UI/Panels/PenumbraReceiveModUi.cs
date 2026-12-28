@@ -389,13 +389,23 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
 
     private void OnProgressMessage(PenumbraModTransferProgressMessage message)
     {
-        if (_selectedNotification == null ||
-            !string.Equals(_selectedNotification.Hash, message.Notification.Hash, StringComparison.Ordinal))
+        var isSelected = _selectedNotification != null &&
+            string.Equals(_selectedNotification.Hash, message.Notification.Hash, StringComparison.Ordinal);
+        var isBatchHead = false;
+        lock (_pendingLock)
+        {
+            isBatchHead = _installQueue.Count > 0 &&
+                string.Equals(_installQueue.Peek().Hash, message.Notification.Hash, StringComparison.Ordinal);
+        }
+
+        if (!isSelected && !isBatchHead)
         {
             return;
         }
 
-        _statusText = message.Status;
+        _statusText = isBatchHead && !isSelected
+            ? $"Batch {_batchCurrent}/{_batchTotal}: {message.Status}"
+            : message.Status;
         _statusIsError = false;
         _progress = message.Progress;
     }
@@ -507,7 +517,7 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         SpheneUI.Layout.Separator();
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-        DrawReceiveFooterBar(scale, accent, pending.Count);
+        DrawReceiveFooterBar(accent, pending.Count);
 
         // Self-calibrating reserve: the leftover under the last row must cover the host's trailing inset -
         // anything less leaves px of scrollMax that shows as scroll/snap jitter.
@@ -772,7 +782,9 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
                     : "Unknown";
                 var modFolderName = _selectedNotification.ModFolderName ?? string.Empty;
                 var modInfo = _selectedNotification.ModInfo?.FirstOrDefault();
-                var isInstalled = _shrinkuPenumbraIpc.ModExists(modFolderName);
+                var isInstalled = _modStatusCache.TryGetValue(modFolderName, out var selStatus)
+                    ? selStatus.IsInstalled
+                    : _shrinkuPenumbraIpc.ModExists(modFolderName);
 
                 // Local artwork is only known once the mod exists in Penumbra -
                 // then the resolved meta.json Image renders as the package icon.
@@ -889,7 +901,9 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
         {
             SpheneUI.Layout.Separator();
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
-            var isInstalled = _shrinkuPenumbraIpc.ModExists(_selectedNotification.ModFolderName ?? string.Empty);
+            var isInstalled = _modStatusCache.TryGetValue(_selectedNotification.ModFolderName ?? string.Empty, out var selStatus)
+                ? selStatus.IsInstalled
+                : _shrinkuPenumbraIpc.ModExists(_selectedNotification.ModFolderName ?? string.Empty);
             var isUpgrade = false;
 
             if (isInstalled && _installedVersion != null && _selectedNotification.ModInfo?.FirstOrDefault()?.Version is { } receivedVer)
@@ -906,41 +920,45 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
                 _statusIsError = false;
                 _statusText = "Starting download and installation...";
                 _isInstalling = true;
+                _progress = 0f;
                 Mediator.Publish(new InstallReceivedPenumbraModMessage(_selectedNotification!));
             }
 
             ImGui.SameLine();
-            if (SpheneUI.Controls.SmallButton("Discard"))
+            using (ImRaii.Disabled(_isInstalling))
             {
-                FileTransferNotificationDto? toDiscard;
-                bool closeWindow;
-                lock (_pendingLock)
+                if (SpheneUI.Controls.SmallButton("Discard"))
                 {
-                    toDiscard = _selectedNotification;
+                    FileTransferNotificationDto? toDiscard;
+                    bool closeWindow;
+                    lock (_pendingLock)
+                    {
+                        toDiscard = _selectedNotification;
+                        if (toDiscard != null)
+                        {
+                            _pendingNotifications.Remove(toDiscard);
+                            _selectedNotification = _pendingNotifications.FirstOrDefault();
+                            closeWindow = _pendingNotifications.Count == 0;
+                        }
+                        else
+                        {
+                            closeWindow = false;
+                        }
+                    }
+
                     if (toDiscard != null)
                     {
-                        _pendingNotifications.Remove(toDiscard);
-                        _selectedNotification = _pendingNotifications.FirstOrDefault();
-                        closeWindow = _pendingNotifications.Count == 0;
+                        Mediator.Publish(new PenumbraModTransferDiscardedMessage(toDiscard));
+                        if (!string.IsNullOrEmpty(toDiscard.Hash) && !string.IsNullOrEmpty(toDiscard.Sender?.UID))
+                        {
+                            Mediator.Publish(new FileTransferAckMessage(toDiscard.Hash, toDiscard.Sender.UID));
+                        }
                     }
-                    else
-                    {
-                        closeWindow = false;
-                    }
-                }
 
-                if (toDiscard != null)
-                {
-                    Mediator.Publish(new PenumbraModTransferDiscardedMessage(toDiscard));
-                    if (!string.IsNullOrEmpty(toDiscard.Hash) && !string.IsNullOrEmpty(toDiscard.Sender?.UID))
+                    if (closeWindow)
                     {
-                        Mediator.Publish(new FileTransferAckMessage(toDiscard.Hash, toDiscard.Sender.UID));
+                        IsOpen = false;
                     }
-                }
-
-                if (closeWindow)
-                {
-                    IsOpen = false;
                 }
             }
 
@@ -964,7 +982,7 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
         => SpheneUI.Spacing.CardPadding.Scaled + SpheneUI.Scale;
 
     /// <summary>Pinned bottom bar: batch status on the left, batch actions on the right.</summary>
-    private void DrawReceiveFooterBar(float scale, Vector4 accent, int pendingCount)
+    private void DrawReceiveFooterBar(Vector4 accent, int pendingCount)
     {
         var style = ImGui.GetStyle();
         int selectedCount;
@@ -973,20 +991,23 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
             selectedCount = _selectedForBatch.Count;
         }
 
+        var statusAvailW = ImGui.GetContentRegionAvail().X;
         if (_isInstalling)
         {
             if (_progress is { } p)
             {
-                SpheneUI.Controls.ProgressBar(Math.Clamp(p, 0f, 1f),
-                    new Vector2(160f * scale, ImGui.GetFrameHeight() * 0.5f), string.Empty);
-                ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
+                var clamped = Math.Clamp(p, 0f, 1f);
+                SpheneUI.Controls.ProgressBar(clamped,
+                    new Vector2(statusAvailW, ImGui.GetFrameHeight()),
+                    $"{clamped * 100f:0}%");
             }
             SpheneUI.Text.Muted(string.IsNullOrWhiteSpace(_statusText)
-                ? "Installing packages..." : _statusText);
+                ? "Installing packages..."
+                : SpheneUI.Text.Ellipsize(_statusText, statusAvailW));
         }
         else if (!string.IsNullOrWhiteSpace(_statusText))
         {
-            SpheneUI.Text.Colored(_statusText,
+            SpheneUI.Text.Colored(SpheneUI.Text.Ellipsize(_statusText, statusAvailW),
                 _statusIsError ? ImGuiColors.DalamudRed : ImGuiColors.DalamudGrey);
         }
         else
@@ -999,12 +1020,11 @@ public class PenumbraReceiveModUi : WindowMediatorSubscriberBase
         var discardAllText = $"Discard all ({pendingCount})";
         var discardSelText = $"Discard ({selectedCount})";
         var installText = $"Install selected ({selectedCount})";
-        var totalW = ImGui.CalcTextSize(discardAllText).X + style.FramePadding.X * 4f
-            + ImGui.CalcTextSize(discardSelText).X + style.FramePadding.X * 4f
-            + ImGui.CalcTextSize(installText).X + ImGui.GetFrameHeight() + style.FramePadding.X * 4f
+        var totalW = SpheneUI.Controls.SmallButtonWidth(discardAllText)
+            + SpheneUI.Controls.SmallButtonWidth(discardSelText)
+            + SpheneUI.Controls.SmallButtonWidth(installText)
             + style.ItemSpacing.X * 2f;
 
-        ImGui.SameLine();
         SpheneUI.Controls.DockToCardEdge(totalW);
 
         using (ImRaii.Disabled(_isInstalling || pendingCount == 0))

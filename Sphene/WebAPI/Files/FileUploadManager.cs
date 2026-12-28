@@ -428,6 +428,7 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
         progress.Report($"Starting upload for {filesPresentLocally.Count} files");
 
         var uids = (recipients ?? []).Select(r => r.UID).Where(u => !string.IsNullOrWhiteSpace(u)).Distinct(StringComparer.Ordinal).ToList();
+            progress.Report("Registering packages with the server...");
             var filesToUpload = await FilesSend([.. filesPresentLocally], uids, ct, modFolderNames, modInfo).ConfigureAwait(false);
             Logger.LogDebug("FilesSend requested {requested} hashes for {recipientCount} recipients, server requested upload for {uploadCount} entries", filesPresentLocally.Count, uids.Count, filesToUpload.Count);
 
@@ -550,6 +551,7 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
 
             if (successfulHashes.Count > 0 && uids.Count > 0)
             {
+                progress.Report("Notifying recipients...");
                 var remaining = await FilesSend(successfulHashes, uids, ct, modFolderNames, modInfo).ConfigureAwait(false);
                 foreach (var file in remaining)
                 {
