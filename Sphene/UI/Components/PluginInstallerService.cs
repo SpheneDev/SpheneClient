@@ -28,12 +28,14 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
     private bool _glamourerExists;
     private bool _heelsExists;
     private bool _honorificExists;
+    private bool _lifestreamExists;
     private bool _moodlesExists;
     private bool _penumbraExists;
     private bool _petNamesExists;
 
     public const string SeaOfStarsRepoUrl = "https://raw.githubusercontent.com/Ottermandias/SeaOfStars/main/repo.json";
     public const string BypassEmoteRepoUrl = "https://raw.githubusercontent.com/Aspher0/BypassEmote/refs/heads/main/repo.json";
+    public const string LifestreamRepoUrl = "https://github.com/NightmareXIV/MyDalamudPlugins/raw/main/pluginmaster.json";
 
     /// <summary>
     /// Internal name of this running plugin ("Sphene" / "SpheneTest") -
@@ -66,6 +68,7 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
             _petNamesExists = _ipcManager.PetNames.APIAvailable;
             _brioExists = _ipcManager.Brio.APIAvailable;
             _bypassEmoteExists = _ipcManager.BypassEmote.APIAvailable;
+            _lifestreamExists = _ipcManager.Lifestream.APIAvailable;
         });
 
         // Any UI surface can request the self update - the scoped installer runs the Dalamud update path.
@@ -116,6 +119,7 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
         DrawPluginInstallStatus("PetNicknames", _petNamesExists, "PetRenamer");
         DrawPluginInstallStatus("Brio", _brioExists, "Brio", SeaOfStarsRepoUrl, "SeaOfStars Repo");
         DrawPluginInstallStatus("BypassEmote", _bypassEmoteExists, "BypassEmote", BypassEmoteRepoUrl, "BypassEmote Repo");
+        DrawPluginInstallStatus("Lifestream", _lifestreamExists, "Lifestream", LifestreamRepoUrl, "Lifestream Repo");
 
         if (!_penumbraExists || !_glamourerExists)
         {
@@ -413,7 +417,7 @@ public sealed class PluginInstallerService : DisposableMediatorSubscriberBase
                 }
             }
 
-            Mediator.Publish(new NotificationMessage("BypassEmote", "Repository added to Dalamud Config.", NotificationType.Info));
+            Mediator.Publish(new NotificationMessage(name, "Repository added to Dalamud Config.", NotificationType.Info));
 
             var pluginManagerService = serviceType.MakeGenericType(pluginManagerType);
             var pluginManagerGetter = pluginManagerService.GetMethod("Get", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);

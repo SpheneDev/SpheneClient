@@ -77,6 +77,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private (int, int, FileCacheEntity) _currentProgress;
     private const string SeaOfStarsRepoName = "SeaOfStars Repo";
     private const string BypassEmoteRepoName = "BypassEmote Repo";
+    private const string LifestreamRepoName = "Lifestream Repo";
     private bool _deleteAccountPopupModalShown = false;
     private bool _deleteFilesPopupModalShown = false;
     private string _lastTab = string.Empty;
@@ -2570,6 +2571,19 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("BypassEmote").ConfigureAwait(false),
                 hasUpdate: bypassEmoteState.HasUpdate,
                 onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("BypassEmote").ConfigureAwait(false));
+
+            var lifestreamState = _pluginInstaller.GetPluginInstallState("Lifestream");
+            DrawPluginListRow("Lifestream", "Automated travel - powers area syncshell travel and destination features.", GetPluginStatusLabel(lifestreamState), lifestreamState.IsInstalled, lifestreamState.IsEnabled,
+                onInstallAction: async () =>
+                {
+                    await _pluginInstaller.AddRepoViaReflectionAsync(PluginInstallerService.LifestreamRepoUrl, LifestreamRepoName).ConfigureAwait(false);
+                    Mediator.Publish(new NotificationMessage("Repository Added", "Lifestream Repo added. Installing...", NotificationType.Info));
+                    await _pluginInstaller.InstallPluginViaReflectionAsync("Lifestream").ConfigureAwait(false);
+                },
+                onEnableAction: async () => await _pluginInstaller.EnablePluginViaReflectionAsync("Lifestream").ConfigureAwait(false),
+                onDisableAction: async () => await _pluginInstaller.DisablePluginViaReflectionAsync("Lifestream").ConfigureAwait(false),
+                hasUpdate: lifestreamState.HasUpdate,
+                onUpdateAction: async () => await _pluginInstaller.UpdatePluginViaReflectionAsync("Lifestream").ConfigureAwait(false));
         });
 
         DrawSettingsCard("Emote Sync (BypassEmote)", FontAwesomeIcon.Running, () =>

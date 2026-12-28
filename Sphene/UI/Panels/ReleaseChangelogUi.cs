@@ -601,34 +601,38 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         }, title: "Changelog", icon: FontAwesomeIcon.Scroll);
     }
 
-    /// <summary>Flattens a change group into plain item lines - headings are dropped so the changelog reads as a flat list, not a folder tree.</summary>
-    private static List<string> FlattenChangeItems(ReleaseChangeView change)
+    /// <summary>Flattens a change group into display rows - sub-category headings stay as their own accent-tinted rows so grouped sections keep their titles.</summary>
+    private static List<ChangeItemRow> FlattenChangeItems(ReleaseChangeView change)
     {
-        var items = new List<string>();
+        var items = new List<ChangeItemRow>();
         var main = TrimBulletPrefix((change.Text ?? string.Empty).Trim());
         if (change.Sub is { Count: > 0 })
         {
             foreach (var s in GroupSubItems(change.Sub))
             {
+                if (s.Heading.Length > 0)
+                {
+                    items.Add(new ChangeItemRow(true, s.Heading));
+                }
                 foreach (var it in s.Items)
                 {
                     var v = TrimBulletPrefix((it ?? string.Empty).Trim());
                     if (v.Length > 0)
                     {
-                        items.Add(v);
+                        items.Add(new ChangeItemRow(false, v));
                     }
                 }
             }
         }
         else if (main.Length > 0)
         {
-            items.Add(main);
+            items.Add(new ChangeItemRow(false, main));
         }
         return items;
     }
 
     private void DrawChangelogGroup(ReleaseChangelogViewEntry e,
-        string category, List<string> items, Vector4 color)
+        string category, List<ChangeItemRow> items, Vector4 color)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var gid = $"clgrp_{e.Version}_{category}_{items.Count}";
@@ -651,7 +655,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             var textW = w - textIndent - pad;
             for (var i = 0; i < shown; i++)
             {
-                itemHeights![i] = ImGui.CalcTextSize(items[i], false, textW).Y
+                itemHeights![i] = ImGui.CalcTextSize(items[i].Text, false, textW).Y
                     + rowPad;
                 bodyH += itemHeights[i];
             }
@@ -684,7 +688,12 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
                 SpheneUI.ColorUtils.ToU32(color), icon.ToIconString());
             iconX += isz.X + 8f * scale;
         }
-        var label = $"{category} ({items.Count})";
+        var itemCount = 0;
+        foreach (var r in items)
+        {
+            if (!r.IsHeading) itemCount++;
+        }
+        var label = $"{category} ({itemCount})";
         dl.AddText(new Vector2(iconX, min.Y + (headerH - lineH) * 0.5f),
             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextPrimary), label);
         using (SpheneUI.Icons.PushFont())
@@ -704,16 +713,30 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         if (open)
         {
             var iy = min.Y + headerH;
+            var wrapLocal = min.X + w - pad - ImGui.GetWindowPos().X;
             for (var i = 0; i < shown; i++)
             {
+                var row = items[i];
+                if (row.IsHeading)
+                {
+                    ImGui.SetCursorScreenPos(new Vector2(min.X + pad,
+                        iy + rowPad * 0.3f));
+                    dl.PushClipRect(new Vector2(min.X + pad, iy),
+                        new Vector2(max.X - pad, iy + itemHeights![i]), true);
+                    ImGui.PushStyleColor(ImGuiCol.Text, color);
+                    SpheneUI.Text.Wrapped(row.Text, wrapLocal);
+                    ImGui.PopStyleColor();
+                    dl.PopClipRect();
+                    iy += itemHeights[i];
+                    continue;
+                }
                 dl.AddText(new Vector2(min.X + pad, iy + rowPad * 0.3f),
                     SpheneUI.ColorUtils.ToU32(color), "+");
-                var wrapLocal = min.X + w - pad - ImGui.GetWindowPos().X;
                 ImGui.SetCursorScreenPos(new Vector2(min.X + textIndent,
                     iy + rowPad * 0.3f));
                 dl.PushClipRect(new Vector2(min.X + textIndent, iy),
                     new Vector2(max.X - pad, iy + itemHeights![i]), true);
-                SpheneUI.Text.Wrapped(items[i], wrapLocal);
+                SpheneUI.Text.Wrapped(row.Text, wrapLocal);
                 dl.PopClipRect();
                 iy += itemHeights[i];
             }
@@ -1015,18 +1038,39 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         heading = string.Empty;
         content = string.Empty;
 
+        var trimmed = value.TrimEnd();
+        if (trimmed.Length > 0 && trimmed[^1] == ':')
+        {
+            var parsed = trimmed[..^1].Trim();
+            if (parsed.Length == 0 || parsed.Contains("://", StringComparison.Ordinal))
+                return false;
+            heading = parsed;
+            return true;
+        }
+
+        // "Heading: content" - only when the colon is followed by whitespace
+        // (rules out emoticons like ":3") and the prefix looks like a title.
         var separatorIndex = value.IndexOf(':', StringComparison.Ordinal);
-        if (separatorIndex <= 0)
+        if (separatorIndex <= 0 || separatorIndex + 1 >= value.Length
+            || !char.IsWhiteSpace(value[separatorIndex + 1]))
             return false;
 
         var parsedHeading = value[..separatorIndex].Trim();
-        if (string.IsNullOrWhiteSpace(parsedHeading))
+        if (string.IsNullOrWhiteSpace(parsedHeading) || parsedHeading.Length > 60)
+            return false;
+        if (parsedHeading.IndexOfAny(SentencePunctuation) >= 0
+            || parsedHeading.Contains("://", StringComparison.Ordinal)
+            || !char.IsLetterOrDigit(parsedHeading[0]))
             return false;
 
         heading = parsedHeading;
         content = value[(separatorIndex + 1)..].Trim();
         return true;
     }
+
+    private static readonly char[] SentencePunctuation = ['.', '!', '?', ';'];
+
+    private readonly record struct ChangeItemRow(bool IsHeading, string Text);
 
     private sealed class SubItemSection
     {
