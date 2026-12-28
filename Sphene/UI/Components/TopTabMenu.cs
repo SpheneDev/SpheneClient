@@ -502,10 +502,10 @@ public class TopTabMenu
     private TabCell DrawModSharingButton(Vector2 buttonSize, int pendingModSharingCount, ImDrawListPtr drawList)
     {
         var buttonStart = ImGui.GetCursorScreenPos();
-        if (SpheneUI.Icons.Button(FontAwesomeIcon.Share, buttonSize.Y, null, null, buttonSize.X, ButtonStyleKeys.TopTab_ModSharing))
+        if (SpheneUI.Icons.Button(FontAwesomeIcon.ShareAlt, buttonSize.Y, null, null, buttonSize.X, ButtonStyleKeys.TopTab_ModSharing))
         {
-            var tab = pendingModSharingCount > 0 ? ModSharingTab.Receive : ModSharingTab.Send;
-            _spheneMediator.Publish(new OpenModSharingWindow(tab));
+            var subPage = pendingModSharingCount > 0 ? ModSharingUi.ModSharingPage.Receive : ModSharingUi.ModSharingPage.Send;
+            _spheneMediator.Publish(new OpenSpheneHubMessage(SpheneHubPage.ModSharing, SubPage: (int)subPage));
         }
         var cell = new TabCell(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(),
             ImGui.IsItemHovered(), false);

@@ -1137,11 +1137,11 @@ public class CompactUi : WindowMediatorSubscriberBase
         bool isCharConfigured = true;
         string youName = string.Empty;
         uint youWorld = 0;
-        if (currentServer != null)
+        if (currentServer != null && _dalamudUtilService.GetIsPlayerPresent())
         {
             youName = _dalamudUtilService.GetPlayerName();
             youWorld = _dalamudUtilService.GetHomeWorldId();
-            isCharConfigured = currentServer.Authentications.Exists(a =>
+            isCharConfigured = youWorld == 0 || currentServer.Authentications.Exists(a =>
                 string.Equals(a.CharacterName, youName, StringComparison.Ordinal) && a.WorldId == youWorld);
         }
         bool showUnconfiguredSetup = _presentation.DisplayServerState == ServerState.NoAutoLogon && !isCharConfigured;
