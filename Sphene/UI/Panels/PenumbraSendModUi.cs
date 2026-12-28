@@ -67,6 +67,9 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
     private float _debugHostScrollMax = -1f;
     private int _sendPhase;
     private bool _pendingSelectionReset;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long? BackupBytes, long? FolderBytes)> _packageSizeCache
+        = new(StringComparer.OrdinalIgnoreCase);
+    private CancellationTokenSource? _sizeEstimateCts;
 
     public PenumbraSendModUi(
         ILogger<PenumbraSendModUi> logger,
@@ -302,6 +305,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
             .OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        using var sendingDisabled = ImRaii.Disabled(_isSendingPenumbraMod);
         using var layoutTable = SpheneUI.Layout.BeginCardColumns("SendModLayout" + idSuffix,
             2, ImGuiTableFlags.Resizable | ImGuiTableFlags.SizingStretchProp);
         if (layoutTable.Success)
@@ -371,7 +375,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         SpheneUI.Controls.InputTextWithHint("##penumbraModFilter" + idSuffix,
             "Filter mods...", ref _sendPenumbraModFilter, 128);
         DrawCardToolbar(
-            $"{_selectedPenumbraModFolders.Count} selected · click a row to toggle",
+            $"{_selectedPenumbraModFolders.Count} selected · click a row to toggle · max {UiSharedService.ByteToString(FileUploadManager.MaxUploadSizeBytes)}/pkg",
             _selectedPenumbraModFolders.Count > 0 ? "Clear" : null,
             () => _selectedPenumbraModFolders.Clear());
 
@@ -399,8 +403,14 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
                         : null;
 
                     var isSelected = _selectedPenumbraModFolders.Contains(mod.ModFolderName);
+                    var (sizeText, overLimit, sizeTooltip) = PackageSizePreview(mod.ModFolderName);
                     var row = ModListRows.Draw(mod.ModFolderName + idSuffix, mod.DisplayName, metaText,
-                        thumb, FontAwesomeIcon.PuzzlePiece, isSelected, accent, checkIndicator: true);
+                        thumb, FontAwesomeIcon.PuzzlePiece, isSelected, accent, checkIndicator: true,
+                        enabled: !_isSendingPenumbraMod,
+                        trailingText: sizeText,
+                        trailingTextColor: overLimit ? SpheneUI.Colors.Danger : null,
+                        trailingIcon: overLimit ? FontAwesomeIcon.ExclamationTriangle : null,
+                        trailingTooltip: sizeTooltip);
                     if (row.Clicked)
                     {
                         _selectedPenumbraModFolder = mod.ModFolderName;
@@ -467,7 +477,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
                     var row = ModListRows.Draw(uid + idSuffix, displayName, metaText,
                         thumb: AvatarFor(entry.Pair.UserData), placeholderIcon: FontAwesomeIcon.User,
                         selected: isSelected, accent,
-                        checkIndicator: true, enabled: allowsMods);
+                        checkIndicator: true, enabled: allowsMods && !_isSendingPenumbraMod);
                     if (row.Clicked && !_selectedPenumbraRecipients.Add(uid))
                     {
                         _selectedPenumbraRecipients.Remove(uid);
@@ -497,7 +507,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
     private void DrawSendFooterBar(Vector4 accent, string idSuffix)
     {
         var style = ImGui.GetStyle();
-        const string sendStateLabel = "Send current mod state (temporary)";
+        const string sendStateLabel = "Send current mod state";
         var checkboxW = ImGui.CalcTextSize(sendStateLabel).X + ImGui.GetFrameHeight();
         var rowAvailW = ImGui.GetContentRegionAvail().X;
         var summaryFixedW = ImGui.CalcTextSize("Mods:").X
@@ -517,14 +527,17 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         SpheneUI.Text.Plain(_selectedPenumbraRecipients.Count.ToString());
         ImGui.SameLine();
         SpheneUI.Icons.Icon(FontAwesomeIcon.InfoCircle, accent);
-        SpheneUI.AttachTooltip("Packages upload to the Sphene server network and are shared with the selected users.");
+        SpheneUI.AttachTooltip($"Packages upload to the Sphene server network and are shared with the selected users. Max {UiSharedService.ByteToString(FileUploadManager.MaxUploadSizeBytes)} per package.");
 
         ImGui.SameLine();
         SpheneUI.Controls.DockToCardEdge(checkboxW);
-        var sendCurrent = _sendCurrentModState;
-        if (SpheneUI.Controls.Checkbox(sendStateLabel + "##sendCurrent" + idSuffix, ref sendCurrent))
+        using (ImRaii.Disabled(_isSendingPenumbraMod))
         {
-            _sendCurrentModState = sendCurrent;
+            var sendCurrent = _sendCurrentModState;
+            if (SpheneUI.Controls.Checkbox(sendStateLabel + "##sendCurrent" + idSuffix, ref sendCurrent))
+            {
+                _sendCurrentModState = sendCurrent;
+            }
         }
         SpheneUI.AttachTooltip("When enabled, Sphene packages the current Penumbra mod folder contents into a temporary .pmp, uploads it, then deletes the temporary file. When disabled, Sphene prefers existing ShrinkU backups.");
 
@@ -625,6 +638,12 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
             {
                 ImGui.SameLine();
             }
+            var spinnerD = ImGui.GetTextLineHeight();
+            var spinnerCenter = ImGui.GetCursorScreenPos() + new Vector2(spinnerD * 0.5f);
+            SpheneUI.Fx.RotatingSpinner(spinnerCenter, spinnerD * 0.38f,
+                MathF.Max(1.5f * SpheneUI.Scale, spinnerD * 0.09f), SpheneUI.Palette.EtherealPurple);
+            ImGui.Dummy(new Vector2(spinnerD, spinnerD));
+            ImGui.SameLine();
             if (!string.IsNullOrWhiteSpace(_sendPenumbraModStatusText))
             {
                 SpheneUI.Text.Colored(SpheneUI.Text.Ellipsize(_sendPenumbraModStatusText,
@@ -777,6 +796,190 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         _penumbraMods.AddRange(dict
             .Select(kvp => (ModFolderName: kvp.Key, DisplayName: kvp.Value))
             .OrderBy(m => m.DisplayName, StringComparer.OrdinalIgnoreCase));
+        SchedulePackageSizeEstimates();
+    }
+
+    /// <summary>Pre-computes per-mod package sizes: latest ShrinkU backup file size (exact) and a raw mod-folder estimate (upper bound).</summary>
+    private void SchedulePackageSizeEstimates()
+    {
+        try { _sizeEstimateCts?.Cancel(); }
+        catch (Exception ex) { _logger.LogDebug(ex, "Failed to cancel prior package-size estimate"); }
+        try { _sizeEstimateCts?.Dispose(); }
+        catch (Exception ex) { _logger.LogDebug(ex, "Failed to dispose prior package-size estimate cts"); }
+
+        _sizeEstimateCts = new CancellationTokenSource();
+        var token = _sizeEstimateCts.Token;
+        var folders = _penumbraMods.Select(m => m.ModFolderName).ToList();
+        var keep = new HashSet<string>(folders, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in _packageSizeCache.Keys)
+        {
+            if (!keep.Contains(key))
+            {
+                _packageSizeCache.TryRemove(key, out _);
+            }
+        }
+
+        _ = Task.Run(async () =>
+        {
+            var pending = new List<string>();
+            foreach (var folder in folders)
+            {
+                if (!_packageSizeCache.ContainsKey(folder)) pending.Add(folder);
+            }
+            if (pending.Count == 0) return;
+
+            var parallel = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = 4,
+                CancellationToken = token,
+            };
+
+            var backups = new System.Collections.Concurrent.ConcurrentDictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
+            await Parallel.ForEachAsync(pending, parallel, async (folder, _) =>
+            {
+                long? bytes = null;
+                try
+                {
+                    var list = await _shrinkuBackupService.GetPmpBackupsForModAsync(folder).ConfigureAwait(false);
+                    var latest = GetLatestExistingFile(list);
+                    if (latest != null)
+                    {
+                        bytes = new FileInfo(latest).Length;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Failed to query backups for {folder}", folder);
+                }
+                backups[folder] = bytes;
+            }).ConfigureAwait(false);
+
+            var dirMap = BuildModDirectoryMap(token);
+            if (token.IsCancellationRequested) return;
+
+            await Parallel.ForEachAsync(pending, parallel, (folder, _) =>
+            {
+                long? folderBytes = null;
+                try
+                {
+                    var abs = ResolveModDirectory(dirMap, folder);
+                    if (!string.IsNullOrWhiteSpace(abs) && Directory.Exists(abs))
+                    {
+                        folderBytes = 0L;
+                        foreach (var file in Directory.EnumerateFiles(abs, "*", SearchOption.AllDirectories))
+                        {
+                            if (token.IsCancellationRequested) return ValueTask.CompletedTask;
+                            try { folderBytes += new FileInfo(file).Length; }
+                            catch (Exception ex) { _logger.LogDebug(ex, "Failed to stat mod file {file}", file); }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Failed to estimate package size for {folder}", folder);
+                }
+
+                backups.TryGetValue(folder, out var backupBytes);
+                _packageSizeCache[folder] = (backupBytes, folderBytes);
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+        }, token);
+    }
+
+    /// <summary>Single recursive scan of the Penumbra mod root keyed by leaf folder name - replaces a per-mod full-tree scan.</summary>
+    private Dictionary<string, string>? BuildModDirectoryMap(CancellationToken token)
+    {
+        try
+        {
+            var root = _shrinkuPenumbraIpc.ModDirectory;
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+            {
+                return null;
+            }
+
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dir in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories))
+            {
+                if (token.IsCancellationRequested) return null;
+                var name = Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (!map.TryGetValue(name, out var existing) || IsDeeperModDirectory(dir, existing))
+                {
+                    map[name] = dir;
+                }
+            }
+            return map;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to scan Penumbra mod root for size estimates");
+            return null;
+        }
+    }
+
+    /// <summary>Mirrors ShrinkU's candidate choice: deepest directory wins, then the longest path.</summary>
+    private static bool IsDeeperModDirectory(string candidate, string existing)
+    {
+        var candDepth = candidate.Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar);
+        var existDepth = existing.Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar);
+        return candDepth > existDepth || (candDepth == existDepth && candidate.Length > existing.Length);
+    }
+
+    private string? ResolveModDirectory(Dictionary<string, string>? dirMap, string modFolderName)
+    {
+        if (dirMap != null && dirMap.TryGetValue(modFolderName, out var found))
+        {
+            return found;
+        }
+        var root = _shrinkuPenumbraIpc.ModDirectory;
+        return string.IsNullOrWhiteSpace(root) ? null : Path.Combine(root, modFolderName);
+    }
+
+    /// <summary>Trailing label for the mod row: exact backup size, or "~" folder estimate; flags over-limit packages.</summary>
+    private (string? Text, bool OverLimit, string Tooltip) PackageSizePreview(string modFolderName)
+    {
+        const string pendingTooltip = "Package size is still being estimated.";
+        if (!_packageSizeCache.TryGetValue(modFolderName, out var sizes))
+        {
+            return ("…", false, pendingTooltip);
+        }
+
+        long? bytes;
+        bool estimate;
+        if (_sendCurrentModState)
+        {
+            bytes = sizes.FolderBytes;
+            estimate = true;
+        }
+        else
+        {
+            bytes = sizes.BackupBytes;
+            estimate = false;
+            if (bytes == null)
+            {
+                bytes = sizes.FolderBytes;
+                estimate = true;
+            }
+        }
+
+        if (bytes == null)
+        {
+            return ("…", false, pendingTooltip);
+        }
+
+        var size = UiSharedService.ByteToString(bytes.Value);
+        var limit = UiSharedService.ByteToString(FileUploadManager.MaxUploadSizeBytes);
+        var overLimit = bytes.Value >= FileUploadManager.MaxUploadSizeBytes;
+        var tooltip = estimate
+            ? $"Estimated package size ~{size} - no ShrinkU .pmp backup exists for this mod. This is the unpacked folder size; the real package is usually smaller."
+            : $"Package size {size} - exact size of the latest ShrinkU .pmp backup that would be sent.";
+        if (overLimit)
+        {
+            tooltip += estimate
+                ? $" Estimated over the {limit} per-package limit - the mod may be skipped when sending."
+                : $" Over the {limit} per-package limit - the mod will be skipped when sending.";
+        }
+        return ((estimate ? "~ " : string.Empty) + size, overLimit, tooltip);
     }
 
     private void RequestPenumbraModReload()
@@ -847,6 +1050,7 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
         var sendTask = Task.Run(async () =>
         {
             var createdCacheEntries = new List<Sphene.FileCache.FileCacheEntity>();
+            var tooLargeMods = new List<string>();
             _sendPhase = 1;
             try
             {
@@ -891,6 +1095,13 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
                             _sendPenumbraModStatusIsError = true;
                             _sendPenumbraModStatusText = $"No .pmp file was found for '{modFolderName}'.";
                             return;
+                        }
+
+                        var pmpSizeBytes = new FileInfo(pmpPath).Length;
+                        if (pmpSizeBytes >= FileUploadManager.MaxUploadSizeBytes)
+                        {
+                            tooLargeMods.Add($"{modFolderName} ({UiSharedService.ByteToString(pmpSizeBytes)})");
+                            continue;
                         }
 
                         var hash = Sphene.Utils.Crypto.GetFileHash(pmpPath);
@@ -969,6 +1180,15 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
 
                 token.ThrowIfCancellationRequested();
 
+                if (hashesToUpload.Count == 0)
+                {
+                    _sendPenumbraModStatusIsError = true;
+                    _sendPenumbraModStatusText = tooLargeMods.Count > 0
+                        ? $"Nothing to send - every selected package exceeds the {UiSharedService.ByteToString(FileUploadManager.MaxUploadSizeBytes)} limit: " + string.Join(", ", tooLargeMods)
+                        : "Nothing to send - no packages were prepared.";
+                    return;
+                }
+
                 _sendPenumbraModStatusIsError = false;
                 _sendPenumbraModStatusText = "Uploading...";
                 _sendPhase = 2;
@@ -1015,7 +1235,10 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
                 }
 
                 _sendPenumbraModStatusIsError = false;
-                _sendPenumbraModStatusText = "Upload finished. Recipients will be notified automatically.";
+                _sendPenumbraModStatusText = "Upload finished. Recipients will be notified automatically."
+                    + (tooLargeMods.Count > 0
+                        ? $" Skipped over the {UiSharedService.ByteToString(FileUploadManager.MaxUploadSizeBytes)} limit: " + string.Join(", ", tooLargeMods)
+                        : string.Empty);
                 _sendPhase = 3;
                 _pendingSelectionReset = true;
             }
@@ -1305,6 +1528,11 @@ public class PenumbraSendModUi : WindowMediatorSubscriberBase
             _shrinkuPenumbraIpc.ModDeleted -= OnPenumbraModDeleted;
             _shrinkuPenumbraIpc.ModMoved -= OnPenumbraModMoved;
             _shrinkuPenumbraIpc.ModPathChanged -= OnPenumbraModPathChanged;
+            try { _sizeEstimateCts?.Cancel(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Failed to cancel package-size estimate"); }
+            try { _sizeEstimateCts?.Dispose(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Failed to dispose package-size estimate cts"); }
+            _sizeEstimateCts = null;
         }
 
         base.Dispose(disposing);

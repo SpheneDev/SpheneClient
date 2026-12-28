@@ -142,7 +142,7 @@ public sealed class FileUploadManager : DisposableMediatorSubscriberBase
     public List<FileTransfer> CurrentUploads { get; } = [];
     public bool IsUploading => CurrentUploads.Count > 0;
 
-    private const long MaxUploadSizeBytes = 1024L * 1024L * 1024L;
+    public const long MaxUploadSizeBytes = 1024L * 1024L * 1024L;
 
     private static string NormalizeTransferHash(string hash)
         => (hash ?? string.Empty).Trim();

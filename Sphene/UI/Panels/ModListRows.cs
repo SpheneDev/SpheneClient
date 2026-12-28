@@ -23,7 +23,9 @@ internal static class ModListRows
     public static Result Draw(string id, string title, string? meta,
         IDalamudTextureWrap? thumb, FontAwesomeIcon placeholderIcon,
         bool selected, Vector4 accent, float trailingReserve = 0f,
-        bool checkIndicator = false, bool enabled = true)
+        bool checkIndicator = false, bool enabled = true,
+        string? trailingText = null, Vector4? trailingTextColor = null,
+        FontAwesomeIcon? trailingIcon = null, string? trailingTooltip = null)
     {
         var scale = SpheneUI.Scale;
         var rowH = Height;
@@ -31,16 +33,29 @@ internal static class ModListRows
         var pos = ImGui.GetCursorScreenPos();
         var max = pos + new Vector2(width, rowH);
         var drawList = ImGui.GetWindowDrawList();
+        var checkW = checkIndicator ? 20f * scale : 0f;
+        var trailingW = 0f;
+        if (!string.IsNullOrEmpty(trailingText))
+        {
+            trailingW = ImGui.CalcTextSize(trailingText).X + 8f * scale;
+            if (trailingIcon != null)
+            {
+                using (SpheneUI.Icons.PushFont())
+                {
+                    trailingW += ImGui.CalcTextSize(trailingIcon.Value.ToIconString()).X + 3f * scale;
+                }
+            }
+        }
 
         var clicked = false;
         var hovered = false;
         var rowId = ImGui.GetID($"##modrow{id}");
         if (enabled)
         {
-            // The row button must not cover the trailing reserve -
-            // submitted first it would claim the hover id and swallow clicks meant for caller-drawn trailing widgets.
+            // The row button must not cover the trailing reserve or the trailing text -
+            // submitted first it would claim the hover id and swallow clicks and tooltips meant for the trailing zone.
             ImGui.InvisibleButton($"##modrow{id}",
-                new Vector2(MathF.Max(0f, width - trailingReserve), rowH));
+                new Vector2(MathF.Max(0f, width - trailingReserve - trailingW), rowH));
             clicked = ImGui.IsItemClicked(ImGuiMouseButton.Left);
             hovered = ImGui.IsItemHovered();
         }
@@ -48,6 +63,7 @@ internal static class ModListRows
         {
             ImGui.Dummy(new Vector2(width, rowH));
         }
+        var cursorAfterRow = ImGui.GetCursorScreenPos();
 
         var hoverT = SpheneUI.Fx.HoverT(rowId, hovered);
         SpheneUI.Fx.HoverRow(drawList, pos, max, accent,
@@ -68,9 +84,8 @@ internal static class ModListRows
                 rounding, border: true, icon: placeholderIcon);
         }
 
-        var checkW = checkIndicator ? 20f * scale : 0f;
         var textX = thumbMax.X + 8f * scale;
-        var rightX = max.X - 8f * scale - MathF.Max(trailingReserve, checkW);
+        var rightX = max.X - 8f * scale - MathF.Max(trailingReserve, checkW) - trailingW;
         var lineH = ImGui.GetTextLineHeight();
         var titleCol = enabled ? SpheneUI.Colors.TextPrimary : SpheneUI.Colors.TextMuted;
         var metaCol = SpheneUI.Colors.TextMuted;
@@ -87,6 +102,27 @@ internal static class ModListRows
                 SpheneUI.ColorUtils.ToU32(titleCol), SpheneUI.Text.Ellipsize(title, MathF.Max(0f, rightX - textX)));
             drawList.AddText(new Vector2(textX, titleY + lineH + 2f * scale),
                 SpheneUI.ColorUtils.ToU32(metaCol), SpheneUI.Text.Ellipsize(meta, MathF.Max(0f, rightX - textX)));
+        }
+
+        if (trailingW > 0f)
+        {
+            var tx = max.X - 8f * scale - MathF.Max(trailingReserve, checkW)
+                - trailingW + 6f * scale;
+            ImGui.SetCursorScreenPos(new Vector2(tx, pos.Y + (rowH - lineH) * 0.5f));
+            var trailColor = trailingTextColor ?? metaCol;
+            ImGui.BeginGroup();
+            if (trailingIcon is { } tIcon)
+            {
+                SpheneUI.Icons.Icon(tIcon, trailColor);
+                ImGui.SameLine(0f, 3f * scale);
+            }
+            ImGui.TextColored(trailColor, trailingText);
+            ImGui.EndGroup();
+            if (!string.IsNullOrEmpty(trailingTooltip))
+            {
+                SpheneUI.AttachTooltip(trailingTooltip);
+            }
+            ImGui.SetCursorScreenPos(cursorAfterRow);
         }
 
         if (checkIndicator)
