@@ -173,6 +173,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
     private readonly Dictionary<string, CommunityLoadingVisualState> _communityLoadingVisuals = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (SyncshellCommunityDto Community, CommunityMediaPreloader Preloader)> _communityMediaPreloaders
+        = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _communityMediaInitiallyPrepared = new(StringComparer.Ordinal);
+    private DateTimeOffset _devCommunityMediaHoldUntil = DateTimeOffset.MinValue;
     private CommunityComposers? _communityComposers;
     private readonly CommunityEditSession _communityEditSession = new();
     private readonly UnsavedChangesToast _communityToast = new();
@@ -202,6 +206,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly CommentThreadView _blogComments = new();
     // Deferred pinned-header overlay - set by the community page, invoked after the nav scroll child ends.
     private Action? _communityOverlay;
+    private Action? _communityLoadingRevealOverlay;
     private SyncshellCommunityDto? CommunityCache
         => _communityCacheGid is { } g ? CommunityFor(g) : null;
 
@@ -1135,6 +1140,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ImGui.SetCursorScreenPos(resumeCursor);
             _communityOverlay = null;
         }
+        if (_communityLoadingRevealOverlay != null)
+        {
+            var resumeCursor = ImGui.GetCursorScreenPos();
+            _communityLoadingRevealOverlay();
+            ImGui.SetCursorScreenPos(resumeCursor);
+            _communityLoadingRevealOverlay = null;
+        }
         if (switchEase < 1f && contentMax.X > contentMin.X)
         {
             var windowPos = ImGui.GetWindowPos();
@@ -1453,6 +1465,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             if (_selectedGroupGid != null)
             {
                 _communityLoadingVisuals.Remove(_selectedGroupGid);
+                RemoveCommunityMediaPreloader(_selectedGroupGid);
+                _communityMediaInitiallyPrepared.Remove(_selectedGroupGid);
             }
             _syncshellDetailTab = SyncshellDetailTab.Community;
             _communityCacheGid = null;
@@ -1707,6 +1721,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _communityRefreshScheduled.Clear();
         }
         _communityLoadingVisuals.Clear();
+        _communityMediaInitiallyPrepared.Clear();
+        DisposeCommunityMediaPreloaders();
         _shellMediaCache.Clear();
         _shellMediaLoading.Clear();
         _profileViewerImages.Clear();
@@ -1744,6 +1760,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     {
         _gifPicker.Dispose();
         _stickerPicker.Dispose();
+        DisposeCommunityMediaPreloaders();
         _settingsUi.SettingsPageChanged -= OnSettingsPageChanged;
         _modSharingUi.SubPageChanged -= OnModSharingPageChanged;
         _charaDataHubUi.SubPageChanged -= OnCharaDataPageChanged;
@@ -5323,7 +5340,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             MarkdownRenderer.RenderMarkdown(ann.Body,
                 ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X,
                 url => url.StartsWith("media:", StringComparison.Ordinal)
-                    ? MarkdownComposer.MediaImageSource(url) : _announcements.GetCachedImage(url));
+                    ? MarkdownComposer.MediaImageSource(url) : Task.FromResult<byte[]?>(_announcements.GetCachedImage(url)));
             EntityChipList.Draw(ann.Body);
         }, title: "Announcement", icon: FontAwesomeIcon.Bullhorn);
 
@@ -5645,7 +5662,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X,
                     url => url.StartsWith("media:", StringComparison.Ordinal)
                         ? MarkdownComposer.MediaImageSource(url)
-                        : _announcements.GetCachedImage(url));
+                        : Task.FromResult<byte[]?>(_announcements.GetCachedImage(url)));
                 EntityChipList.Draw(_editorBody);
             }
 
@@ -10692,6 +10709,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             if (_communityNoPage.ContainsKey(gid))
             {
                 _communityLoadingVisuals.Remove(gid);
+                RemoveCommunityMediaPreloader(gid);
+                _communityMediaInitiallyPrepared.Remove(gid);
                 SpheneUI.Layout.SectionCard(() =>
                 {
                     SpheneUI.Text.MutedWrapped(isAreaBound
@@ -10703,6 +10722,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 && _communityFailedAt.ContainsKey(gid))
             {
                 _communityLoadingVisuals.Remove(gid);
+                RemoveCommunityMediaPreloader(gid);
+                _communityMediaInitiallyPrepared.Remove(gid);
                 SpheneUI.Text.MutedWrapped("Community page unavailable right now.");
                 SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
                 if (SpheneUI.Controls.Button("Retry##communityretry"))
@@ -10728,6 +10749,36 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 visual.Accent = mediaAccent;
             }
             return;
+        }
+
+        mediaAccent = SyncshellCommunityView.ParseAccent(community.Profile.AccentColor) ?? mediaAccent;
+        var mediaPreloader = CommunityMediaPreloaderFor(gid, community);
+        var initialMediaPreparation = !_communityMediaInitiallyPrepared.Contains(gid);
+        if (initialMediaPreparation
+            && (!mediaPreloader.IsComplete
+                || DateTimeOffset.UtcNow < _devCommunityMediaHoldUntil))
+        {
+            var mediaVisual = CommunityLoadingVisualFor(gid, contentMin, mediaAccent);
+            mediaVisual.FadeStartedAt = DateTimeOffset.MinValue;
+            var mediaElapsed = (DateTimeOffset.UtcNow - mediaVisual.StartedAt).TotalSeconds;
+            var flavor = SpheneUI.Loading.FlavorLine(SpheneLoadingTheme.Community, mediaElapsed, gid) + "...";
+            mediaVisual.Status = "Preparing community media";
+            mediaVisual.Detail = $"{flavor} · {mediaPreloader.ProgressDetail}";
+            SpheneUI.Loading.PanelFill(SpheneLoadingTheme.Community, mediaVisual.Status,
+                out var mediaPanelMin, out var mediaPanelMax,
+                mediaVisual.Detail, gid, mediaAccent,
+                centerTexture: CommunityLoadingCenterTexture(gid, mediaPreloader),
+                centerTextureExpected: true);
+            mediaVisual.PanelMin = mediaPanelMin;
+            mediaVisual.PanelMax = mediaPanelMax;
+            mediaVisual.ContentOrigin = contentMin;
+            mediaVisual.Accent = mediaAccent;
+            return;
+        }
+
+        if (initialMediaPreparation)
+        {
+            _communityMediaInitiallyPrepared.Add(gid);
         }
 
         var fadeOpacity = 0f;
@@ -10810,23 +10861,71 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         if (transition != null && fadeOpacity > 0f)
         {
-            SpheneUI.Layout.DrawWindowOverlay("##community-loading-reveal", contentMin, contentMax, drawList =>
-            {
-                SpheneUI.Loading.RevealVeil(drawList, contentMin, contentMax,
-                    SpheneLoadingTheme.Community, 0f, fadeOpacity, transition.Accent);
-                var contentOffset = contentMin - transition.ContentOrigin;
-                var elapsed = (DateTimeOffset.UtcNow - transition.StartedAt).TotalSeconds;
-                SpheneUI.Loading.DrawInRect(drawList,
-                    transition.PanelMin + contentOffset, transition.PanelMax + contentOffset,
-                    SpheneLoadingTheme.Community, elapsed, transition.Status, transition.Detail,
-                    transition.Accent, fadeOpacity, drawBackdrop: false,
-                    centerTexture: CommunityLoadingCenterTexture(gid), centerTextureExpected: true);
-            });
+            _communityLoadingRevealOverlay = () =>
+                SpheneUI.Layout.DrawWindowOverlay("##community-loading-reveal", contentMin, contentMax, drawList =>
+                {
+                    SpheneUI.Loading.RevealVeil(drawList, contentMin, contentMax,
+                        SpheneLoadingTheme.Community, 0f, fadeOpacity, transition.Accent);
+                    var contentOffset = contentMin - transition.ContentOrigin;
+                    var elapsed = (DateTimeOffset.UtcNow - transition.StartedAt).TotalSeconds;
+                    SpheneUI.Loading.DrawInRect(drawList,
+                        transition.PanelMin + contentOffset, transition.PanelMax + contentOffset,
+                        SpheneLoadingTheme.Community, elapsed, transition.Status, transition.Detail,
+                        transition.Accent, fadeOpacity, drawBackdrop: false,
+                        centerTexture: CommunityLoadingCenterTexture(gid, mediaPreloader), centerTextureExpected: true);
+                });
         }
     }
 
-    private IDalamudTextureWrap? CommunityLoadingCenterTexture(string gid)
-        => ShellAvatar(gid) ?? SpheneBrandIcons.SpheneLogo();
+    /// <summary>Workbench-only deterministic hold for visual capture; production callers never set it.</summary>
+    internal void DevHoldCommunityMediaLoading(TimeSpan duration)
+        => _devCommunityMediaHoldUntil = DateTimeOffset.UtcNow + duration;
+
+    private CommunityMediaPreloader CommunityMediaPreloaderFor(string gid, SyncshellCommunityDto community)
+    {
+        if (_communityMediaPreloaders.TryGetValue(gid, out var existing))
+        {
+            if (ReferenceEquals(existing.Community, community))
+            {
+                return existing.Preloader;
+            }
+            existing.Preloader.Dispose();
+            _communityMediaPreloaders.Remove(gid);
+        }
+
+        var preloader = new CommunityMediaPreloader(_communityMedia, _logger);
+        preloader.Start(community, "hub-community:");
+        _communityMediaPreloaders[gid] = (community, preloader);
+        return preloader;
+    }
+
+    private void RemoveCommunityMediaPreloader(string gid)
+    {
+        if (_communityMediaPreloaders.Remove(gid, out var removed))
+        {
+            removed.Preloader.Dispose();
+        }
+    }
+
+    private void DisposeCommunityMediaPreloaders()
+    {
+        foreach (var entry in _communityMediaPreloaders.Values)
+        {
+            entry.Preloader.Dispose();
+        }
+        _communityMediaPreloaders.Clear();
+    }
+
+    private IDalamudTextureWrap? CommunityLoadingCenterTexture(string gid,
+        CommunityMediaPreloader? mediaPreloader = null)
+    {
+        if (mediaPreloader?.AvatarTextureKey is { } key
+            && SpheneUI.Media.TryGetCachedTexture(key) is { } preloadedAvatar)
+        {
+            return preloadedAvatar;
+        }
+        return ShellAvatar(gid) ?? SpheneBrandIcons.SpheneLogo();
+    }
 
     private CommunityLoadingVisualState CommunityLoadingVisualFor(string gid, Vector2 contentOrigin, Vector4 accent)
     {

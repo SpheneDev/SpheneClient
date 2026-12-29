@@ -60,7 +60,7 @@ public static class MarkdownRenderer
     private sealed class RenderContext
     {
         public MarkdownInlineWriter Writer = null!;
-        public Func<string, byte[]?>? ImageSource;
+        public Func<string, Task<byte[]?>>? ImageSource;
         public float RightBound;
     }
 
@@ -69,7 +69,7 @@ public static class MarkdownRenderer
     /// returning null paints a placeholder until the cache lands.
     /// </summary>
     public static void RenderMarkdown(string text, float wrapPos = 0,
-        Func<string, byte[]?>? imageSource = null)
+        Func<string, Task<byte[]?>>? imageSource = null)
     {
         if (string.IsNullOrEmpty(text))
             return;
@@ -997,7 +997,7 @@ public static class MarkdownRenderer
     }
 
     /// <summary>Draws an image (or placeholder) at an exact position. Returns painted height; does not move the cursor.</summary>
-    private static float DrawImageAt(Func<string, byte[]?> imageSource, string url,
+    private static float DrawImageAt(Func<string, Task<byte[]?>> imageSource, string url,
         Vector2 pos, float w)
     {
         var scale = SpheneUI.Scale;

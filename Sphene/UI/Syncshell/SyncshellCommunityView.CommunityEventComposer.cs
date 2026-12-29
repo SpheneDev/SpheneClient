@@ -2,6 +2,7 @@ using Sphene.API.Data;
 using Sphene.API.Data.Enum;
 using Sphene.API.Dto.Group;
 using Sphene.Interop.Ipc;
+using Sphene.UI.Design;
 
 namespace Sphene.UI.Syncshell;
 
@@ -61,6 +62,8 @@ internal static partial class SyncshellCommunityView
         /// </summary>
         public byte[]? PreviewBytes;
         public string? PreviewContentType;
+        private readonly AsyncBase64EncodeCache _coverBase64 = new();
+        private readonly AsyncBase64EncodeCache _previewBase64 = new();
         /// <summary>
         /// Persisted media references seeded on OpenEdit -
         /// hash (or legacy base64) of the stored banner/preview so the editor shows real state; null = no stored image.
@@ -323,6 +326,28 @@ internal static partial class SyncshellCommunityView
             => y is >= 2000 and <= 9999 && m is >= 1 and <= 12
                 && d >= 1 && d <= DateTime.DaysInMonth(y, m);
 
+        /// <summary>True while picked draft media is being base64-encoded off the UI thread.</summary>
+        public bool DraftMediaConversionPending
+        {
+            get
+            {
+                var coverPending = _coverBase64.EnsureAndIsPending(CoverBytes);
+                var previewPending = _previewBase64.EnsureAndIsPending(PreviewBytes);
+                return coverPending || previewPending;
+            }
+        }
+
+        /// <summary>True once every picked draft image reached a terminal encoding state - even when encoding produced no payload.</summary>
+        public bool DraftMediaReady
+        {
+            get
+            {
+                var coverReady = _coverBase64.IsReadyFor(CoverBytes);
+                var previewReady = _previewBase64.IsReadyFor(PreviewBytes);
+                return coverReady && previewReady;
+            }
+        }
+
         /// <summary>
         /// Projects the draft into the attendee-facing DTO the preview renders - same normalization as the save path;
         /// resolveUser maps organizer UIDs to identity projections.
@@ -334,7 +359,7 @@ internal static partial class SyncshellCommunityView
                 string.IsNullOrWhiteSpace(Title) ? "Untitled event" : Title.Trim(),
                 NullIfEmpty(Description), BuildStartUtc(), BuildEndUtc(),
                 NullIfEmpty(Location), NullIfEmpty(Url),
-                CoverBytes != null ? Convert.ToBase64String(CoverBytes) : null,
+                _coverBase64.ValueFor(CoverBytes),
                 DateTime.UtcNow, DateTime.UtcNow, null,
                 OrganizerUids.Count > 0 ? [.. OrganizerUids] : null, null,
                 MaxAttendees: int.TryParse(MaxAttendees.Trim(), out var cap) && cap > 0 ? cap : null,
@@ -346,8 +371,7 @@ internal static partial class SyncshellCommunityView
                 OrganizerUsers: OrganizerUids
                     .Select(u => resolveUser?.Invoke(u))
                     .Where(u => u != null).Cast<UserData>().ToList(),
-                PreviewBase64: PreviewBytes != null
-                    ? Convert.ToBase64String(PreviewBytes) : null);
+                PreviewBase64: _previewBase64.ValueFor(PreviewBytes));
         }
 
         private string? RecurrenceRuleForPreview() => Recurrence switch
@@ -481,6 +505,76 @@ internal static partial class SyncshellCommunityView
         }
 
         public void Close() => Open = false;
+
+        /// <summary>Reference-keyed draft media encoder; the UI never converts image payloads synchronously.</summary>
+        private sealed class AsyncBase64EncodeCache
+        {
+            private readonly System.Threading.Lock _gate = new();
+            private byte[]? _source;
+            private string? _value;
+            private bool _pending;
+
+            public bool EnsureAndIsPending(byte[]? source)
+            {
+                lock (_gate)
+                {
+                    if (source == null)
+                    {
+                        _source = null;
+                        _value = null;
+                        _pending = false;
+                        return false;
+                    }
+                    if (ReferenceEquals(_source, source))
+                    {
+                        return _pending;
+                    }
+
+                    _source = source;
+                    _value = null;
+                    _pending = true;
+                    _ = Task.Run(() =>
+                    {
+                        string? encoded = null;
+                        try
+                        {
+                            encoded = Convert.ToBase64String(source);
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"[CommUi] Draft media base64 encode failed: {ex.Message}");
+                        }
+                        lock (_gate)
+                        {
+                            if (ReferenceEquals(_source, source))
+                            {
+                                _value = encoded;
+                                _pending = false;
+                            }
+                        }
+                    });
+                    return true;
+                }
+            }
+
+            public string? ValueFor(byte[]? source)
+            {
+                _ = EnsureAndIsPending(source);
+                lock (_gate)
+                {
+                    return ReferenceEquals(_source, source) && !_pending ? _value : null;
+                }
+            }
+
+            public bool IsReadyFor(byte[]? source)
+            {
+                _ = EnsureAndIsPending(source);
+                lock (_gate)
+                {
+                    return source == null || (ReferenceEquals(_source, source) && !_pending);
+                }
+            }
+        }
     }
 
 }

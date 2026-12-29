@@ -1552,7 +1552,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         for (var i = _previewStaleKeys.Count - 1; i >= 0; i--)
         {
             var stale = _previewStaleKeys[i];
-            if (SpheneUI.Media.Texture(stale, () => null) != null)
+            if (SpheneUI.Media.Texture(stale, (Func<byte[]?>)(() => null)) != null)
             {
                 SpheneUI.Media.Evict(stale);
                 _previewStaleKeys.RemoveAt(i);

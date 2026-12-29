@@ -1,6 +1,7 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.Textures.TextureWraps;
 using Sphene.API.Data;
 using Sphene.API.Data.Enum;
 using Sphene.API.Dto.Group;
@@ -30,6 +31,7 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
     private readonly ApiController _apiController;
     private readonly SpheneProfileManager _spheneProfileManager;
     private readonly Services.DalamudUtilService _dalamudUtilService;
+    private readonly Services.CommunityMediaClientService _communityMedia;
     private readonly CommunityComposers _composers;
     private SyncshellCommunityView.CommunityPageState _page = new();
     private SyncshellCommunityView.CommunityEventComposer? _composer;
@@ -37,19 +39,25 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
     private GroupFullInfoDto? _group;
     private GroupData? _groupData;
     private long _previewEventId = -1;
+    private CommunityMediaPreloader? _mediaPreloader;
+    private CommunityMediaLoadingVisualState _mediaLoadingVisual = new();
+    private DateTimeOffset _devHoldLoadingUntil = DateTimeOffset.MinValue;
+    private bool _draftMediaPreloadRestartPending;
     private bool _widthInitialized;
 
     public EventPreviewUi(ILogger<EventPreviewUi> logger, SpheneMediator mediator,
         PerformanceCollectorService performanceCollectorService, PairManager pairManager,
         ApiController apiController, SpheneProfileManager spheneProfileManager,
-        Services.DalamudUtilService dalamudUtilService)
+        Services.DalamudUtilService dalamudUtilService,
+        Services.CommunityMediaClientService communityMedia)
         : base(logger, mediator, "Event Preview###EventPreview", performanceCollectorService)
     {
         _pairManager = pairManager;
         _apiController = apiController;
         _spheneProfileManager = spheneProfileManager;
         _dalamudUtilService = dalamudUtilService;
-        _composers = new CommunityComposers(apiController, mediator, logger);
+        _communityMedia = communityMedia;
+        _composers = new CommunityComposers(apiController, mediator, logger, communityMedia);
         // Fixed at the community window's presentation width. The height resizes between a usable floor and the live work-area cap.
         // MinContentWidth measures text through ImGui, which is only legal on the render thread -
         // this ctor can run on a pool thread, so constraints apply on the first PreDraw.
@@ -61,6 +69,11 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
             _community = msg.Community;
             _group = msg.GroupInfo;
             _groupData = msg.Group;
+            _mediaPreloader?.Dispose();
+            _mediaPreloader = new CommunityMediaPreloader(_communityMedia, _logger);
+            _mediaPreloader.Start(msg.Community, "event-preview:");
+            _mediaLoadingVisual = new CommunityMediaLoadingVisualState();
+            _draftMediaPreloadRestartPending = msg.Composer.CoverBytes != null || msg.Composer.PreviewBytes != null;
             _previewEventId = -1;
             _page = new SyncshellCommunityView.CommunityPageState
             {
@@ -98,6 +111,15 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
         }
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _mediaPreloader?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
     protected override void DrawInternal()
     {
         var composer = _composer;
@@ -109,54 +131,128 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
             return;
         }
 
-        // Draft overlay -
-        // the saved event's server fields (attendees, RSVP state, comment count, media hash) stay. The draft projects over them.
-        // A brand-new draft (EditId 0) splices in as a first-class entry with empty counts.
-        var draft = composer.BuildPreviewDto(uid =>
-            _pairManager.GetPairByUID(uid)?.UserData);
-        var events = community.Events?.ToList() ?? [];
-        var idx = events.FindIndex(e => e.Id == draft.Id);
-        if (idx >= 0)
-        {
-            events[idx] = OverlayDraft(events[idx], draft);
-        }
-        else
-        {
-            events.Insert(0, draft);
-        }
-        var previewCommunity = community with { Events = events };
-
-        if (_previewEventId != draft.Id)
-        {
-            _previewEventId = draft.Id;
-            _page.EventId = draft.Id;
-            _page.SwitchT = 0f;
-        }
-
         // Full-bleed body identical to the standalone community window:
         // the scroll child spans the whole width. The pinned hero apron + tab bar draw over it as a deferred overlay. The child
         // stops short of the bottom so resize zones stay reachable.
         var scale = SpheneUI.Scale;
         ImGui.SetCursorScreenPos(new Vector2(ImGui.GetWindowPos().X,
             ImGui.GetCursorScreenPos().Y));
-        var scrollMin = ImGui.GetCursorScreenPos();
+        var contentMin = ImGui.GetCursorScreenPos();
         var scrollSize = new Vector2(ImGui.GetWindowSize().X,
             SpheneUI.Layout.FillToViewBottomHeight(ResizeStripUnscaled * scale));
+        var contentMax = contentMin + scrollSize;
+        var draftMediaReadyAtSnapshot = composer.DraftMediaReady;
+        var (draft, previewCommunity) = BuildPreviewCommunity(composer, community);
+        if (_draftMediaPreloadRestartPending && draftMediaReadyAtSnapshot)
+        {
+            _draftMediaPreloadRestartPending = false;
+            _mediaPreloader?.Dispose();
+            _mediaPreloader = new CommunityMediaPreloader(_communityMedia, _logger);
+            _mediaPreloader.Start(previewCommunity, "event-preview:");
+        }
+        else if (!draftMediaReadyAtSnapshot)
+        {
+            _draftMediaPreloadRestartPending = true;
+        }
+        var mediaReady = draftMediaReadyAtSnapshot
+            && _mediaPreloader?.IsComplete == true
+            && DateTimeOffset.UtcNow >= _devHoldLoadingUntil;
+        CommunityMediaLoadingVisualState? transition = null;
+        var fadeOpacity = 0f;
+        if (mediaReady && _mediaLoadingVisual.HasCapturedPanel)
+        {
+            if (_mediaLoadingVisual.FadeStartedAt == DateTimeOffset.MinValue)
+            {
+                _mediaLoadingVisual.FadeStartedAt = DateTimeOffset.UtcNow;
+            }
+            fadeOpacity = SpheneAethergateTiming.ConnectionFadeOpacity(
+                DateTimeOffset.UtcNow - _mediaLoadingVisual.FadeStartedAt);
+            if (fadeOpacity > 0f)
+            {
+                transition = _mediaLoadingVisual;
+            }
+        }
+
         Action? overlay = null;
         if (SpheneUI.Layout.BeginScrollArea("EventPreviewContent", scrollSize,
                 noPadding: true, contentInset: 12f * scale, edgeToEdge: true))
         {
-            overlay = SyncshellCommunityView.DrawContent(previewCommunity, _group,
-                "event-preview:",
-                edit: BuildPreviewEdit(),
-                heroBleed: (scrollMin, scrollSize),
-                page: _page,
-                members: PreviewMemberHooks(),
-                travel: PreviewTravelHooks());
+            if (!mediaReady)
+            {
+                DrawMediaLoadingPanel(community, contentMin);
+            }
+            else
+            {
+                if (_previewEventId != draft.Id)
+                {
+                    _previewEventId = draft.Id;
+                    _page.EventId = draft.Id;
+                    _page.SwitchT = 0f;
+                }
+
+                overlay = SyncshellCommunityView.DrawContent(previewCommunity, _group,
+                    "event-preview:",
+                    edit: BuildPreviewEdit(),
+                    heroBleed: (contentMin, scrollSize),
+                    page: _page,
+                    members: PreviewMemberHooks(),
+                    travel: PreviewTravelHooks());
+            }
         }
         SpheneUI.Layout.EndScrollArea();
         overlay?.Invoke();
+
+        if (transition != null && fadeOpacity > 0f)
+        {
+            SpheneUI.Layout.DrawWindowOverlay("##event-preview-media-reveal",
+                contentMin, contentMax, drawList =>
+                {
+                    SpheneUI.Loading.RevealVeil(drawList, contentMin, contentMax,
+                        SpheneLoadingTheme.Community, 0f, fadeOpacity, transition.Accent);
+                    var contentOffset = contentMin - transition.ContentOrigin;
+                    var elapsed = (DateTimeOffset.UtcNow - transition.StartedAt).TotalSeconds;
+                    SpheneUI.Loading.DrawInRect(drawList,
+                        transition.PanelMin + contentOffset, transition.PanelMax + contentOffset,
+                        SpheneLoadingTheme.Community, elapsed, transition.Status, transition.Detail,
+                        transition.Accent, fadeOpacity, drawBackdrop: false,
+                        centerTexture: MediaLoadingCenterTexture(), centerTextureExpected: true);
+                });
+        }
     }
+
+    private void DrawMediaLoadingPanel(SyncshellCommunityDto community, Vector2 contentOrigin)
+    {
+        var gid = community.Profile.GroupGID;
+        var accent = SyncshellCommunityView.ParseAccent(community.Profile.AccentColor)
+            ?? SpheneUI.Palette.CrystalBlue;
+        var elapsed = (DateTimeOffset.UtcNow - _mediaLoadingVisual.StartedAt).TotalSeconds;
+        var flavor = SpheneUI.Loading.FlavorLine(SpheneLoadingTheme.Community, elapsed, gid) + "...";
+        _mediaLoadingVisual.Status = "Opening the draft preview";
+        _mediaLoadingVisual.Detail = _mediaPreloader is { } preloader
+            ? $"{flavor} · {preloader.ProgressDetail}"
+            : flavor;
+        SpheneUI.Loading.PanelFill(SpheneLoadingTheme.Community, _mediaLoadingVisual.Status,
+            out var panelMin, out var panelMax, _mediaLoadingVisual.Detail, gid, accent,
+            centerTexture: MediaLoadingCenterTexture(), centerTextureExpected: true);
+        _mediaLoadingVisual.PanelMin = panelMin;
+        _mediaLoadingVisual.PanelMax = panelMax;
+        _mediaLoadingVisual.ContentOrigin = contentOrigin;
+        _mediaLoadingVisual.Accent = accent;
+    }
+
+    private IDalamudTextureWrap? MediaLoadingCenterTexture()
+    {
+        if (_mediaPreloader?.AvatarTextureKey is { } key
+            && SpheneUI.Media.TryGetCachedTexture(key) is { } shellLogo)
+        {
+            return shellLogo;
+        }
+        return SpheneBrandIcons.SpheneLogo();
+    }
+
+    /// <summary>Workbench-only deterministic hold for visual capture; production callers never set it.</summary>
+    internal void DevHoldMediaLoading(TimeSpan duration)
+        => _devHoldLoadingUntil = DateTimeOffset.UtcNow + duration;
 
     /// <summary>
     /// Inert preview contract: attendee controls draw in place but no-op; every write/manage/staff hook stays unset;
@@ -251,6 +347,25 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
             WorldChoices: null,
             TerritoryChoices: null,
             ShowOnMap: _ => Task.FromResult(false));
+
+    private (SyncshellEventDto Draft, SyncshellCommunityDto Community) BuildPreviewCommunity(
+        SyncshellCommunityView.CommunityEventComposer composer, SyncshellCommunityDto community)
+    {
+        // Draft overlay - server-owned fields stay on the saved event while editable draft fields project over them.
+        var draft = composer.BuildPreviewDto(uid =>
+            _pairManager.GetPairByUID(uid)?.UserData);
+        var events = community.Events?.ToList() ?? [];
+        var idx = events.FindIndex(e => e.Id == draft.Id);
+        if (idx >= 0)
+        {
+            events[idx] = OverlayDraft(events[idx], draft);
+        }
+        else
+        {
+            events.Insert(0, draft);
+        }
+        return (draft, community with { Events = events });
+    }
 
     /// <summary>
     /// Applies the draft's editable fields onto the saved event so server-owned data survives;

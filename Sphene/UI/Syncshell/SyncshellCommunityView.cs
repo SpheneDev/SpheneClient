@@ -29,20 +29,24 @@ internal static partial class SyncshellCommunityView
     /// <summary>Shared markdown composers - instance-per-surface so previews/uploads do not leak between editors.</summary>
     private static readonly UI.Components.MarkdownComposer NewsBodyComposer = new("news");
 
-    /// <summary>Texture data source: file-server bytes when cached, else the legacy base64 payload.</summary>
-    internal static Func<byte[]?> ResolveBytes(string? mediaHash, string? base64) => () =>
-        mediaHash != null && MediaClient?.TryGetBytes(mediaHash) is { Length: > 0 } bytes
-            ? bytes
-            : !string.IsNullOrEmpty(base64) ? Convert.FromBase64String(base64) : null;
+    /// <summary>Async texture data source: file-server bytes when cached or downloadable, else the legacy base64 payload.</summary>
+    internal static Func<Task<byte[]?>> ResolveBytes(string? mediaHash, string? base64) => async () =>
+    {
+        if (mediaHash != null
+            && MediaClient != null
+            && await MediaClient.GetBytesAsync(mediaHash).ConfigureAwait(false) is { Length: > 0 } bytes)
+        {
+            return bytes;
+        }
+        return !string.IsNullOrEmpty(base64) ? Convert.FromBase64String(base64) : null;
+    };
 
     /// <summary>
     /// Texture-cache key segment versioned by content and state: "p" while a hash payload downloads, "f" once the file lands;
     /// base64 gets a fingerprint. Versioned keys make manual Media.Evict unnecessary.
     /// </summary>
     internal static string MediaVersion(string? mediaHash, string? base64)
-        => mediaHash != null
-            ? $"{mediaHash}:{(MediaClient?.TryGetLocalFile(mediaHash) != null ? "f" : "p")}"
-            : $"b64{base64?.Length ?? 0}x{(base64 == null ? 0 : StringComparer.Ordinal.GetHashCode(base64)):x8}";
+        => CommunityMediaPreloadPlan.MediaVersion(mediaHash, base64);
 
     /// <summary>DisplayName > Alias > null; a raw uid is never a display name.</summary>
     internal static string? HumanName(UserData? u)
@@ -1486,8 +1490,9 @@ internal static partial class SyncshellCommunityView
                     ImGui.SameLine(0f, gap);
                 }
                 var img = images[i];
-                var wrap = SpheneUI.Media.Texture($"{texturePrefix}gallery:{gid}:{img.Id}:"
-                        + MediaVersion(img.ImageMediaHash, img.ImageBase64),
+                var wrap = SpheneUI.Media.Texture(
+                    CommunityMediaPreloadPlan.GalleryTextureKey(texturePrefix, gid, img.Id,
+                        img.ImageMediaHash, img.ImageBase64),
                     ResolveBytes(img.ImageMediaHash, img.ImageBase64));
                 var min = ImGui.GetCursorScreenPos();
                 var max = min + new Vector2(tileW, tileH);
@@ -1497,18 +1502,22 @@ internal static partial class SyncshellCommunityView
                         rounding: 8f * scale);
                     dl.AddRect(min, max,
                         SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.Border with { W = 0.25f }), 8f * scale);
-                    if (img.Audience != Sphene.API.Data.Enum.SyncshellGalleryAudience.Everyone)
-                    {
-                        SyncshellCard.StatusPill(dl, min + new Vector2(6f * scale, 6f * scale),
-                            img.Audience == Sphene.API.Data.Enum.SyncshellGalleryAudience.StaffOnly
-                                ? "Staff" : "Selected",
-                            SpheneUI.Palette.SpheneGold, dot: false, scale);
-                    }
-                    if (img.LikeCount > 0)
-                    {
-                        DrawLikeBadge(dl, max - new Vector2(6f * scale, 6f * scale),
-                            img.LikeCount, img.LikedByMe, scale);
-                    }
+                }
+                else
+                {
+                    DrawMediaPlaceholder(dl, min, max, Vector4.One, 8f * scale);
+                }
+                if (img.Audience != Sphene.API.Data.Enum.SyncshellGalleryAudience.Everyone)
+                {
+                    SyncshellCard.StatusPill(dl, min + new Vector2(6f * scale, 6f * scale),
+                        img.Audience == Sphene.API.Data.Enum.SyncshellGalleryAudience.StaffOnly
+                            ? "Staff" : "Selected",
+                        SpheneUI.Palette.SpheneGold, dot: false, scale);
+                }
+                if (img.LikeCount > 0)
+                {
+                    DrawLikeBadge(dl, max - new Vector2(6f * scale, 6f * scale),
+                        img.LikeCount, img.LikedByMe, scale);
                 }
                 ImGui.Dummy(new Vector2(tileW, tileH));
                 if (onClick != null && ImGui.IsItemClicked())
@@ -1528,7 +1537,9 @@ internal static partial class SyncshellCommunityView
     {
         var banner = profile.BannerMediaHash == null && string.IsNullOrEmpty(profile.BannerImageBase64)
             ? null
-            : SpheneUI.Media.Texture($"{texturePrefix}banner:{profile.GroupGID}:{MediaVersion(profile.BannerMediaHash, profile.BannerImageBase64)}",
+            : SpheneUI.Media.Texture(
+                CommunityMediaPreloadPlan.BannerTextureKey(texturePrefix, profile.GroupGID,
+                    profile.BannerMediaHash, profile.BannerImageBase64),
                 ResolveBytes(profile.BannerMediaHash, profile.BannerImageBase64));
         var editing = edit?.CanEditIdentity == true;
         var dl = ImGui.GetWindowDrawList();
@@ -1672,7 +1683,9 @@ internal static partial class SyncshellCommunityView
     {
         var avatar = profile.AvatarMediaHash == null && string.IsNullOrEmpty(profile.AvatarImageBase64)
             ? null
-            : SpheneUI.Media.Texture($"{texturePrefix}avatar:{profile.GroupGID}:{MediaVersion(profile.AvatarMediaHash, profile.AvatarImageBase64)}",
+            : SpheneUI.Media.Texture(
+                CommunityMediaPreloadPlan.AvatarTextureKey(texturePrefix, profile.GroupGID,
+                    profile.AvatarMediaHash, profile.AvatarImageBase64),
                 ResolveBytes(profile.AvatarMediaHash, profile.AvatarImageBase64));
         var canIdentity = edit?.CanEditIdentity == true;
         var lineH = ImGui.GetTextLineHeight();
@@ -2140,7 +2153,7 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>Slim variant for surfaces that only need the hero chrome - a small input-taking child covering the chip strip.</summary>
-    private static void DrawChromeOverlay((Vector2 Min, Vector2 Size)? heroBleed, Action? onClose,
+    internal static void DrawChromeOverlay((Vector2 Min, Vector2 Size)? heroBleed, Action? onClose,
         Action? onFold, bool foldCollapsed, float scale,
         Action? onPreviewToggle, bool previewActive)
     {
@@ -2199,7 +2212,9 @@ internal static partial class SyncshellCommunityView
 
         var banner = profile.BannerMediaHash == null && string.IsNullOrEmpty(profile.BannerImageBase64)
             ? null
-            : SpheneUI.Media.Texture($"{texturePrefix}banner:{profile.GroupGID}:{MediaVersion(profile.BannerMediaHash, profile.BannerImageBase64)}",
+            : SpheneUI.Media.Texture(
+                CommunityMediaPreloadPlan.BannerTextureKey(texturePrefix, profile.GroupGID,
+                    profile.BannerMediaHash, profile.BannerImageBase64),
                 ResolveBytes(profile.BannerMediaHash, profile.BannerImageBase64));
         if (banner != null)
         {
@@ -2280,7 +2295,9 @@ internal static partial class SyncshellCommunityView
         var ava = MathF.Min(30f * scale, stripH - 12f * scale);
         var avatar = profile.AvatarMediaHash == null && string.IsNullOrEmpty(profile.AvatarImageBase64)
             ? null
-            : SpheneUI.Media.Texture($"{texturePrefix}avatar:{profile.GroupGID}:{MediaVersion(profile.AvatarMediaHash, profile.AvatarImageBase64)}",
+            : SpheneUI.Media.Texture(
+                CommunityMediaPreloadPlan.AvatarTextureKey(texturePrefix, profile.GroupGID,
+                    profile.AvatarMediaHash, profile.AvatarImageBase64),
                 ResolveBytes(profile.AvatarMediaHash, profile.AvatarImageBase64));
         var avMin = new Vector2(stripMin.X + pad, stripMin.Y + (stripH - ava) * 0.5f);
         var avCenter = avMin + new Vector2(ava * 0.5f);
@@ -2888,11 +2905,14 @@ internal static partial class SyncshellCommunityView
 
         // 16:9 preview fills the flyer (banner fallback).A scrim keeps text legible.
         var thumbHash = ev.PreviewMediaHash ?? ev.ImageMediaHash;
+        var thumbBase64 = ev.PreviewBase64 ?? ev.ImageBase64;
         IDalamudTextureWrap? wrap = null;
-        if (thumbHash != null || ev.ImageBase64 != null)
+        if (thumbHash != null || thumbBase64 != null)
         {
-            wrap = SpheneUI.Media.Texture($"eventflyer:{ev.Id}:{MediaVersion(thumbHash, ev.ImageBase64)}",
-                ResolveBytes(thumbHash, ev.ImageBase64));
+            wrap = SpheneUI.Media.Texture(
+                CommunityMediaPreloadPlan.EventFlyerTextureKey(ev.Id, thumbHash,
+                    thumbBase64),
+                ResolveBytes(thumbHash, thumbBase64));
             if (wrap != null)
             {
                 SpheneUI.Media.ImageInRect(dl, wrap, min, max,
@@ -2902,6 +2922,10 @@ internal static partial class SyncshellCommunityView
                     0, 0,
                     ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.72f)),
                     ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.72f)));
+            }
+            else
+            {
+                DrawMediaPlaceholder(dl, min, max, accent, radius);
             }
         }
 
@@ -3487,12 +3511,18 @@ internal static partial class SyncshellCommunityView
             var coverMin = ImGui.GetCursorScreenPos();
             var coverSize = new Vector2(SpheneUI.Controls.BoundedAvailX(), 140f * scale);
             var coverMax = coverMin + coverSize;
-            var wrap = SpheneUI.Media.Texture($"{texturePrefix}event:{ev.Id}:{MediaVersion(ev.ImageMediaHash, ev.ImageBase64)}",
+            var wrap = SpheneUI.Media.Texture(
+                CommunityMediaPreloadPlan.EventCoverTextureKey(texturePrefix, ev.Id,
+                    ev.ImageMediaHash, ev.ImageBase64),
                 ResolveBytes(ev.ImageMediaHash, ev.ImageBase64));
             if (wrap != null)
             {
                 SpheneUI.Media.ImageInRect(dl, wrap, coverMin, coverMax,
                     ImageFit.Cover, rounding: 10f * scale);
+            }
+            else
+            {
+                DrawMediaPlaceholder(dl, coverMin, coverMax, accent, 10f * scale);
             }
             ImGui.SetCursorScreenPos(coverMax);
             ImGui.Dummy(Vector2.Zero);
@@ -5349,12 +5379,17 @@ internal static partial class SyncshellCommunityView
         if (cover != null)
         {
             var wrap = SpheneUI.Media.Texture(
-                $"{texturePrefix}gallery:{gid}:{cover.Id}:{MediaVersion(cover.ImageMediaHash, cover.ImageBase64)}",
+                CommunityMediaPreloadPlan.GalleryTextureKey(texturePrefix, gid, cover.Id,
+                    cover.ImageMediaHash, cover.ImageBase64),
                 ResolveBytes(cover.ImageMediaHash, cover.ImageBase64));
             if (wrap != null)
             {
                 SpheneUI.Media.ImageInRect(dl, wrap, min, max, ImageFit.Cover,
                     rounding: radius, zoom: 1f + 0.07f * lift);
+            }
+            else
+            {
+                DrawMediaPlaceholder(dl, min, max, accent, radius);
             }
         }
         else
@@ -5418,6 +5453,26 @@ internal static partial class SyncshellCommunityView
         }
     }
 
+    /// <summary>Tonal placeholder used while image bytes resolve or when a payload is unavailable.</summary>
+    private static void DrawMediaPlaceholder(ImDrawListPtr dl, Vector2 min, Vector2 max,
+        Vector4 accent, float rounding)
+    {
+        var (deep, hi) = SpheneUI.Colors.AccentRamp(accent);
+        deep.W = 0.08f;
+        hi.W = 0.14f;
+        SpheneUI.Chrome.RoundedHorizontalGradient(dl, min, max, rounding, deep, hi);
+        dl.AddRect(min, max, SpheneUI.ColorUtils.ToU32(
+            SpheneUI.ColorUtils.WithAlpha(accent, 0.18f)), rounding);
+        using (SpheneUI.Icons.PushFont())
+        {
+            var glyph = FontAwesomeIcon.Image.ToIconString();
+            var size = ImGui.CalcTextSize(glyph);
+            var center = min + (max - min - size) * 0.5f;
+            dl.AddText(center, SpheneUI.ColorUtils.ToU32(
+                SpheneUI.ColorUtils.WithAlpha(accent, 0.42f)), glyph);
+        }
+    }
+
     /// <summary>Responsive photo grid - wraps tiles to the row width.</summary>
     internal static void DrawGalleryGrid(List<SyncshellGalleryImageDto> images, string texturePrefix,
         string gid, Action<int>? onClick = null, Action<int>? onEdit = null)
@@ -5442,8 +5497,9 @@ internal static partial class SyncshellCommunityView
             // Rect-based hover - IsItemHovered would flicker off once the edit chip steals the hover id.
             var hovered = ImGui.IsMouseHoveringRect(min, max);
             var lift = SpheneUI.Fx.HoverT(ImGui.GetID($"##tile-lift-{gid}-{img.Id}"), hovered);
-            var wrap = SpheneUI.Media.Texture($"{texturePrefix}gallery:{gid}:{img.Id}:"
-                    + MediaVersion(img.ImageMediaHash, img.ImageBase64),
+            var wrap = SpheneUI.Media.Texture(
+                CommunityMediaPreloadPlan.GalleryTextureKey(texturePrefix, gid, img.Id,
+                    img.ImageMediaHash, img.ImageBase64),
                 ResolveBytes(img.ImageMediaHash, img.ImageBase64));
             if (wrap != null)
             {
@@ -5472,6 +5528,10 @@ internal static partial class SyncshellCommunityView
                     DrawLikeBadge(dl, max - new Vector2(6f * scale, 6f * scale),
                         img.LikeCount, img.LikedByMe, scale);
                 }
+            }
+            else
+            {
+                DrawMediaPlaceholder(dl, min, max, Vector4.One, 8f * scale);
             }
             ImGui.Dummy(new Vector2(tile, tile));
             var tileClicked = ImGui.IsItemClicked();

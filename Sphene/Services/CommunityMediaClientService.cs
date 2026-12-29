@@ -166,6 +166,47 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
         }
     }
 
+    /// <summary>
+    /// Async byte resolution for background preloaders - starts or joins the hash download when needed and
+    /// performs cache-file reads without occupying the UI thread.
+    /// </summary>
+    public async Task<byte[]?> GetBytesAsync(string? hash, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(hash) || hash.Length != 40) return null;
+        var path = TryGetLocalFile(hash);
+        if (path == null)
+        {
+            if (!_pendingDownloads.TryGetValue(hash, out var download))
+            {
+                return null;
+            }
+            try
+            {
+                _ = await download.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Community media download wait failed · {hash}", hash);
+                return null;
+            }
+            path = TryGetLocalFile(hash);
+            if (path == null) return null;
+        }
+        try
+        {
+            return await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Community media async read failed · {hash}", hash);
+            return null;
+        }
+    }
+
     private async Task<string?> DownloadAsync(string hash)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();

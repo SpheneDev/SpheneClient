@@ -1,6 +1,7 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.Textures.TextureWraps;
 using Sphene.API.Data;
 using Sphene.API.Data.Enum;
 using Sphene.API.Data.Extensions;
@@ -34,6 +35,9 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
     private readonly SyncshellCommunityView.CommunityPageState _page = new();
     private readonly CommunityEditSession _editSession = new();
     private readonly UnsavedChangesToast _communityToast = new();
+    private readonly CommunityMediaPreloader _mediaPreloader;
+    private readonly CommunityMediaLoadingVisualState _mediaLoadingVisual = new();
+    private DateTimeOffset _devHoldLoadingUntil = DateTimeOffset.MinValue;
     private (string Gid, bool Favorite)? _favoriteOverride;
     /// <summary>Window-bottom strip left outside the scroll child so the parent's bottom-edge/corner resize zones stay hoverable.</summary>
     private const float ResizeStripUnscaled = 10f;
@@ -66,6 +70,8 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         _ipcManager = ipcManager;
         _composers = new CommunityComposers(apiController, mediator, logger, communityMedia);
         _composers.OnAuthorClick = uid => mediator.Publish(new OpenAuthorProfileMessage(uid));
+        _mediaPreloader = new CommunityMediaPreloader(communityMedia, logger);
+        _mediaPreloader.Start(community, "syncshell-community:");
         _page.PreviewAsVisitor = previewAsVisitor;
         Mediator.Subscribe<LifestreamTravelStateChangedMessage>(this, (_) =>
             _page.TravelVersion++);
@@ -121,6 +127,15 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         }
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _mediaPreloader.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
     protected override void DrawInternal()
     {
         var heroRect = (ImGui.GetWindowPos(), ImGui.GetWindowSize());
@@ -135,13 +150,44 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
 
         ImGui.SetCursorScreenPos(new Vector2(heroRect.Item1.X,
             ImGui.GetCursorScreenPos().Y));
+        var contentMin = ImGui.GetCursorScreenPos();
         var scrollSize = new Vector2(heroRect.Item2.X,
             SpheneUI.Layout.FillToViewBottomHeight(
                 footerReserve + ResizeStripUnscaled * SpheneUI.Scale));
+        var contentMax = contentMin + scrollSize;
+        var scale = SpheneUI.Scale;
+        var mediaReady = _mediaPreloader.IsComplete
+            && DateTimeOffset.UtcNow >= _devHoldLoadingUntil;
+        CommunityMediaLoadingVisualState? transition = null;
+        var fadeOpacity = 0f;
+        if (mediaReady && _mediaLoadingVisual.HasCapturedPanel)
+        {
+            if (_mediaLoadingVisual.FadeStartedAt == DateTimeOffset.MinValue)
+            {
+                _mediaLoadingVisual.FadeStartedAt = DateTimeOffset.UtcNow;
+            }
+            fadeOpacity = SpheneAethergateTiming.ConnectionFadeOpacity(
+                DateTimeOffset.UtcNow - _mediaLoadingVisual.FadeStartedAt);
+            if (fadeOpacity > 0f)
+            {
+                transition = _mediaLoadingVisual;
+            }
+        }
         Action? overlay = null;
         if (SpheneUI.Layout.BeginScrollArea("SyncshellCommunityContent", scrollSize,
                 noPadding: true, contentInset: 12f * SpheneUI.Scale, edgeToEdge: true))
         {
+            if (!mediaReady)
+            {
+                DrawMediaLoadingPanel(contentMin);
+                overlay = () => SyncshellCommunityView.DrawChromeOverlay(heroRect,
+                    () => IsOpen = false,
+                    () => SpheneUI.Chrome.ToggleFold(WindowName),
+                    SpheneUI.Chrome.FoldCollapsed(WindowName), scale,
+                    null, _page.PreviewAsVisitor);
+            }
+            else
+            {
             _editSession.PruneNoOps(_community, _group?.Group.Alias);
             var effectiveCommunity = _editSession.Effective(_community);
             var effectiveGroup = _editSession.Alias is { } stagedAlias && _group != null
@@ -227,6 +273,7 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
                 onPreviewToggle: baseEdit == null ? null
                     : () => _page.PreviewAsVisitor = !_page.PreviewAsVisitor,
                 previewActive: _page.PreviewAsVisitor);
+            }
         }
         SpheneUI.Layout.EndScrollArea();
 
@@ -238,6 +285,23 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
             var resumeCursor = ImGui.GetCursorScreenPos();
             overlay();
             ImGui.SetCursorScreenPos(resumeCursor);
+        }
+
+        if (transition != null && fadeOpacity > 0f)
+        {
+            SpheneUI.Layout.DrawWindowOverlay("##syncshell-community-media-reveal",
+                contentMin, contentMax, drawList =>
+                {
+                    SpheneUI.Loading.RevealVeil(drawList, contentMin, contentMax,
+                        SpheneLoadingTheme.Community, 0f, fadeOpacity, transition.Accent);
+                    var contentOffset = contentMin - transition.ContentOrigin;
+                    var elapsed = (DateTimeOffset.UtcNow - transition.StartedAt).TotalSeconds;
+                    SpheneUI.Loading.DrawInRect(drawList,
+                        transition.PanelMin + contentOffset, transition.PanelMax + contentOffset,
+                        SpheneLoadingTheme.Community, elapsed, transition.Status, transition.Detail,
+                        transition.Accent, fadeOpacity, drawBackdrop: false,
+                        centerTexture: MediaLoadingCenterTexture(), centerTextureExpected: true);
+                });
         }
 
         var toastBottom = heroRect.Item1.Y + heroRect.Item2.Y
@@ -280,6 +344,38 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
             SpheneUI.AttachTooltip("Uncheck this to disable welcome messages for area-bound syncshells");
         });
     }
+
+    private void DrawMediaLoadingPanel(Vector2 contentOrigin)
+    {
+        var gid = _community.Profile.GroupGID;
+        var accent = SyncshellCommunityView.ParseAccent(_community.Profile.AccentColor)
+            ?? SpheneUI.Palette.CrystalBlue;
+        var elapsed = (DateTimeOffset.UtcNow - _mediaLoadingVisual.StartedAt).TotalSeconds;
+        var flavor = SpheneUI.Loading.FlavorLine(SpheneLoadingTheme.Community, elapsed, gid) + "...";
+        _mediaLoadingVisual.Status = "Opening the community page";
+        _mediaLoadingVisual.Detail = $"{flavor} · {_mediaPreloader.ProgressDetail}";
+        SpheneUI.Loading.PanelFill(SpheneLoadingTheme.Community, _mediaLoadingVisual.Status,
+            out var panelMin, out var panelMax, _mediaLoadingVisual.Detail, gid, accent,
+            centerTexture: MediaLoadingCenterTexture(), centerTextureExpected: true);
+        _mediaLoadingVisual.PanelMin = panelMin;
+        _mediaLoadingVisual.PanelMax = panelMax;
+        _mediaLoadingVisual.ContentOrigin = contentOrigin;
+        _mediaLoadingVisual.Accent = accent;
+    }
+
+    private IDalamudTextureWrap? MediaLoadingCenterTexture()
+    {
+        if (_mediaPreloader.AvatarTextureKey is { } key
+            && SpheneUI.Media.TryGetCachedTexture(key) is { } shellLogo)
+        {
+            return shellLogo;
+        }
+        return SpheneBrandIcons.SpheneLogo();
+    }
+
+    /// <summary>Workbench-only deterministic hold for visual capture; production callers never set it.</summary>
+    internal void DevHoldMediaLoading(TimeSpan duration)
+        => _devHoldLoadingUntil = DateTimeOffset.UtcNow + duration;
 
     /// <summary>Stages a picked banner/avatar into the edit session - content-versioned texture keys pick up the new image.</summary>
     /// <summary>Bookmarks the shell for the Followed surface - purely local viewer state; the hub list reloads via the published change message.</summary>

@@ -111,10 +111,10 @@ public sealed class MarkdownComposer
 
     public MarkdownComposer(string id) => _id = id;
 
-    /// <summary>Image-source hook for MarkdownRenderer - maps media:{hash} URLs onto the file-server cache.</summary>
-    public static Func<string, byte[]?> MediaImageSource => url =>
-        url.StartsWith("media:", StringComparison.Ordinal) && url.Length > 6
-            ? MediaClient?.TryGetBytes(url[6..])
+    /// <summary>Image-source hook for MarkdownRenderer - maps media:{hash} URLs onto the asynchronous file-server cache.</summary>
+    public static Func<string, Task<byte[]?>> MediaImageSource => async url =>
+        url.StartsWith("media:", StringComparison.Ordinal) && url.Length > 6 && MediaClient != null
+            ? await MediaClient.GetBytesAsync(url[6..]).ConfigureAwait(false)
             : null;
 
     /// <summary>
