@@ -75,7 +75,7 @@ internal sealed class EventsCalendarView
 
         if (_loading)
         {
-            SpheneUI.Text.Muted("Loading calendar...");
+            SpheneUI.Loading.Inline(SpheneLoadingTheme.Events, "Loading calendar");
             return;
         }
 

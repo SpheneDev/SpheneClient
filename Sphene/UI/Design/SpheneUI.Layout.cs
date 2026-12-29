@@ -1176,6 +1176,33 @@ public static partial class SpheneUI
             }
         }
 
+        /// <summary>
+        /// Draws a non-interactive overlay inside the owning window by creating a transparent child after the content it covers.
+        /// The child ordering puts the overlay above earlier nested scroll children while keeping normal cross-window z-order;
+        /// the cursor is restored so the overlay does not consume layout space beyond the covered region.
+        /// </summary>
+        public static void DrawWindowOverlay(string id, Vector2 min, Vector2 max, Action<ImDrawListPtr> draw)
+        {
+            var size = max - min;
+            if (size.X <= 1f || size.Y <= 1f)
+            {
+                return;
+            }
+
+            var resumeCursor = ImGui.GetCursorScreenPos();
+            ImGui.SetCursorScreenPos(min);
+            var begun = ImGui.BeginChild(id, size, false,
+                ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoInputs
+                | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
+                | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoSavedSettings);
+            if (begun)
+            {
+                draw(ImGui.GetWindowDrawList());
+            }
+            ImGui.EndChild();
+            ImGui.SetCursorScreenPos(resumeCursor);
+        }
+
         private static void GetScrollInsets(bool border, out float insetX, out float insetY)
         {
             var scale = SpheneUI.Scale;

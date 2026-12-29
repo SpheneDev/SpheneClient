@@ -582,11 +582,18 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
             SpheneUI.Media.ImageInRect(dl, wrap, imgMin, imgMax,
                 ImageFit.Fit, rounding: 6f * scale);
         }
+        else if (hasFile)
+        {
+            var elapsed = ImGui.GetTime();
+            SpheneUI.Loading.DrawInRect(dl, imgMin, imgMax,
+                SpheneLoadingTheme.Media, elapsed, "Loading preview",
+                SpheneUI.Loading.FlavorLine(SpheneLoadingTheme.Media, elapsed, path) + "...");
+        }
         else
         {
             SpheneUI.Media.PlaceholderInRect(dl, imgMin, imgMax,
                 rounding: 6f * scale);
-            var hint = hasFile ? "Loading preview..." : "Click an image to preview";
+            var hint = "Click an image to preview";
             var hintW = ImGui.CalcTextSize(hint).X;
             if (hintW <= innerW)
             {
@@ -675,7 +682,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
         if (_entries == null)
         {
-            SpheneUI.Text.Muted("Loading folder...");
+            SpheneUI.Loading.Inline(SpheneLoadingTheme.Media, "Loading folder");
             return;
         }
         if (_entries.Count == 0)
@@ -1448,7 +1455,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
         if (_loadingFile)
         {
-            SpheneUI.Text.Muted("Loading image...");
+            SpheneUI.Loading.PanelFill(SpheneLoadingTheme.Media, "Loading image");
             return;
         }
         if (_loadFailed)
@@ -1553,7 +1560,7 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
         }
         if (wrap == null)
         {
-            SpheneUI.Text.Muted("Loading image...");
+            SpheneUI.Loading.PanelFill(SpheneLoadingTheme.Media, "Loading image");
             return;
         }
 

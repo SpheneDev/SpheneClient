@@ -67,6 +67,15 @@ public partial class IntroUi : WindowMediatorSubscriberBase
 
     private const float BUTTON_AREA_RESERVE = 64.0f;
     private DateTimeOffset _introCinematicStartedAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _introCinematicFadeStartedAt = DateTimeOffset.MinValue;
+    private Vector2 _introCinematicMin;
+    private Vector2 _introCinematicMax;
+    private Vector2 _introCinematicWindowPos;
+    private Vector2 _introCinematicContentMin;
+    private Vector2 _introCinematicContentMax;
+    private string _introCinematicStatus = string.Empty;
+    private string? _introCinematicDetail;
+    private float _introCinematicProgress;
 
     public IntroUi(ILogger<IntroUi> logger, UiSharedService uiShared, PluginInstallerService pluginInstaller, SpheneConfigService configService,
         CacheMonitor fileCacheManager, ServerConfigurationManager serverConfigurationManager, SpheneMediator spheneMediator,
@@ -112,6 +121,7 @@ public partial class IntroUi : WindowMediatorSubscriberBase
 
     public override void OnOpen()
     {
+        ResetIntroCinematicTransition();
         _introCinematicStartedAt = DateTimeOffset.UtcNow;
         base.OnOpen();
     }
@@ -141,6 +151,7 @@ public partial class IntroUi : WindowMediatorSubscriberBase
             _introCinematicStartedAt = DateTimeOffset.UtcNow;
         }
         var cinematicElapsed = DateTimeOffset.UtcNow - _introCinematicStartedAt;
+        var introFadeOpacity = 0f;
         if (SpheneAethergateTiming.IsIntroActive(cinematicElapsed))
         {
             var scale = SpheneUI.Scale;
@@ -150,11 +161,34 @@ public partial class IntroUi : WindowMediatorSubscriberBase
             var size = new Vector2(avail.X, height);
             ImGui.Dummy(size);
             var progress = SpheneAethergateTiming.IntroProgress(cinematicElapsed);
+            var status = SpheneAethergateTiming.IntroPhase(cinematicElapsed);
+            var detail = "Living Memory crystallizes around your presence.";
             SpheneAethergateAnimator.DrawInRect(ImGui.GetWindowDrawList(), min, min + size,
                 SpheneAethergateVariant.IntroSplash, cinematicElapsed.TotalSeconds,
-                SpheneAethergateTiming.IntroPhase(cinematicElapsed),
-                "Living Memory crystallizes around your presence.", progress);
+                status, detail, progress);
+            _introCinematicMin = min;
+            _introCinematicMax = min + size;
+            _introCinematicWindowPos = ImGui.GetWindowPos();
+            _introCinematicContentMin = _introCinematicWindowPos + ImGui.GetWindowContentRegionMin();
+            _introCinematicContentMax = _introCinematicWindowPos + ImGui.GetWindowContentRegionMax();
+            _introCinematicStatus = status;
+            _introCinematicDetail = detail;
+            _introCinematicProgress = progress;
             return;
+        }
+
+        if (HasCapturedIntroCinematic())
+        {
+            if (_introCinematicFadeStartedAt == DateTimeOffset.MinValue)
+            {
+                _introCinematicFadeStartedAt = DateTimeOffset.UtcNow;
+            }
+            introFadeOpacity = SpheneAethergateTiming.ConnectionFadeOpacity(
+                DateTimeOffset.UtcNow - _introCinematicFadeStartedAt);
+            if (introFadeOpacity <= 0f)
+            {
+                ResetIntroCinematicTransition();
+            }
         }
 
         var page = CurrentIntroPage();
@@ -219,8 +253,52 @@ public partial class IntroUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace();
         DrawStickyButtons(page);
 
+        if (introFadeOpacity > 0f && HasCapturedIntroCinematic())
+        {
+            var windowOffset = ImGui.GetWindowPos() - _introCinematicWindowPos;
+            var min = _introCinematicMin + windowOffset;
+            var max = _introCinematicMax + windowOffset;
+            var contentMin = _introCinematicContentMin + windowOffset;
+            var contentMax = _introCinematicContentMax + windowOffset;
+            var horizontalCoverInset = 2f * SpheneUI.Scale;
+            var veilMin = new Vector2(contentMin.X - horizontalCoverInset, min.Y);
+            var veilMax = new Vector2(contentMax.X + horizontalCoverInset, MathF.Max(contentMax.Y, max.Y));
+            if (veilMax.X - veilMin.X <= 1f || veilMax.Y - veilMin.Y <= 1f)
+            {
+                veilMin = min;
+                veilMax = max;
+            }
+            SpheneUI.Layout.DrawWindowOverlay("##intro-cinematic-reveal", veilMin, veilMax, drawList =>
+            {
+                SpheneAethergateAnimator.DrawContentRevealVeil(drawList, veilMin, veilMax,
+                    0f, introFadeOpacity);
+                SpheneAethergateAnimator.DrawInRect(drawList, min, max,
+                    SpheneAethergateVariant.IntroSplash, cinematicElapsed.TotalSeconds,
+                    _introCinematicStatus, _introCinematicDetail, _introCinematicProgress,
+                    opacity: introFadeOpacity, drawBackdrop: false);
+            });
+        }
+
         DrawImportBackupModal();
         _supporterStudio.DrawUnlockWindow();
+    }
+
+    private bool HasCapturedIntroCinematic()
+        => _introCinematicMax.X - _introCinematicMin.X > 1f
+            && _introCinematicMax.Y - _introCinematicMin.Y > 1f
+            && !string.IsNullOrWhiteSpace(_introCinematicStatus);
+
+    private void ResetIntroCinematicTransition()
+    {
+        _introCinematicFadeStartedAt = DateTimeOffset.MinValue;
+        _introCinematicMin = Vector2.Zero;
+        _introCinematicMax = Vector2.Zero;
+        _introCinematicWindowPos = Vector2.Zero;
+        _introCinematicContentMin = Vector2.Zero;
+        _introCinematicContentMax = Vector2.Zero;
+        _introCinematicStatus = string.Empty;
+        _introCinematicDetail = null;
+        _introCinematicProgress = 0f;
     }
 
     /// <summary>The displayed page - an explicit back-navigation view wins over the state-driven one.</summary>

@@ -980,7 +980,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         var metaDownload = _charaDataManager.DownloadMetaInfoTask;
         if (metaDownload is { IsCompleted: false })
         {
-            SpheneUI.Text.Muted("Downloading meta info. Please wait.");
+            SpheneUI.Loading.Inline(SpheneLoadingTheme.Character, "Downloading meta info");
         }
         else if (metaDownload is { IsCompletedSuccessfully: true } && !metaDownload.Result.Success)
         {
@@ -1211,7 +1211,7 @@ internal sealed partial class CharaDataHubUi : WindowMediatorSubscriberBase
         }
         else
         {
-            SpheneUI.Text.Muted("Loading character...");
+            SpheneUI.Loading.PanelFill(SpheneLoadingTheme.Character, "Loading character data");
         }
     }
 

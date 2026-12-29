@@ -272,7 +272,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     {
         if (_loading)
         {
-            SpheneUI.Text.Muted("Loading release notes...");
+            SpheneUI.Loading.Inline(SpheneLoadingTheme.Release, "Loading release notes");
             return;
         }
 

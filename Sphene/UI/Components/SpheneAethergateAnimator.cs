@@ -93,8 +93,8 @@ public static class SpheneAethergateAnimator
             rounding);
     }
 
-    /// <summary>Draws the opaque aether veil that gradually uncovers connected CompactUI content during fade-out.</summary>
-    public static void DrawCompactContentRevealVeil(ImDrawListPtr drawList, Vector2 min, Vector2 max,
+    /// <summary>Draws the opaque aether veil that gradually uncovers content during fade-out.</summary>
+    public static void DrawContentRevealVeil(ImDrawListPtr drawList, Vector2 min, Vector2 max,
         float rounding, float opacity)
     {
         opacity = Math.Clamp(opacity, 0f, 1f);
@@ -110,6 +110,11 @@ public static class SpheneAethergateAnimator
             new Vector4(0.022f, 0.012f, 0.070f, opacity),
             rounding, ImDrawFlags.RoundCornersBottom);
     }
+
+    /// <summary>Draws the opaque aether veil that gradually uncovers connected CompactUI content during fade-out.</summary>
+    public static void DrawCompactContentRevealVeil(ImDrawListPtr drawList, Vector2 min, Vector2 max,
+        float rounding, float opacity)
+        => DrawContentRevealVeil(drawList, min, max, rounding, opacity);
 
     private static void DrawBackdrop(ImDrawListPtr drawList, Vector2 min, Vector2 max, bool splash, float scale, float opacity)
     {

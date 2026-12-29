@@ -83,7 +83,7 @@ internal static class PersonCard
 
         if (loading)
         {
-            SpheneUI.Text.Muted("Loading profile...");
+            SpheneUI.Loading.Inline(SpheneLoadingTheme.Profile, "Loading profile");
         }
         else
         {

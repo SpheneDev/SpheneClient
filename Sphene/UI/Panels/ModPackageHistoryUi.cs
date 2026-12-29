@@ -316,7 +316,7 @@ public class ModPackageHistoryUi : WindowMediatorSubscriberBase
                 {
                     if (stillLoading)
                     {
-                        SpheneUI.Text.Muted("Loading history...");
+                        SpheneUI.Loading.Inline(SpheneLoadingTheme.History, "Loading history");
                     }
                     else if (failedSources.Count == 0)
                     {

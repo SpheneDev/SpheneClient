@@ -221,9 +221,15 @@ public sealed class GifPicker : IDisposable
         if (_loading && _items.Count == 0)
         {
             SpheneUI.Layout.BeginScrollArea("##gif-grid", new Vector2(panelW, gridH), border: true);
-            SpheneUI.Text.MutedWrapped(_provider.RateLimited
-                ? _provider.DisplayName + " is rate limiting requests - retry in a moment."
-                : (_stickers ? "Loading stickers..." : "Loading GIFs..."));
+            if (_provider.RateLimited)
+            {
+                SpheneUI.Text.MutedWrapped(_provider.DisplayName + " is rate limiting requests - retry in a moment.");
+            }
+            else
+            {
+                SpheneUI.Loading.Inline(SpheneLoadingTheme.Media,
+                    _stickers ? "Loading stickers" : "Loading GIFs");
+            }
             SpheneUI.Layout.EndScrollArea();
             return;
         }

@@ -593,9 +593,14 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
                     initialSelectedItem: current,
                     preferredWidth: 240f * SpheneUI.Scale);
             }
-            SpheneUI.Text.MutedWrapped(_joinPolicy == null
-                ? "Loading current join policy..."
-                : Label(current) + " - takes effect immediately for new joiners. Locking the shell above still overrides this.");
+            if (_joinPolicy == null)
+            {
+                SpheneUI.Loading.Inline(SpheneLoadingTheme.Roles, "Loading current join policy");
+            }
+            else
+            {
+                SpheneUI.Text.MutedWrapped(Label(current) + " - takes effect immediately for new joiners. Locking the shell above still overrides this.");
+            }
         }, "Join Policy", accent, icon: FontAwesomeIcon.SignInAlt);
     }
 
@@ -705,9 +710,14 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
                     },
                     initialSelectedItem: comments, preferredWidth: 240f * SpheneUI.Scale);
             }
-            SpheneUI.Text.MutedWrapped(_publishPolicy == null
-                ? "Loading publishing policy..."
-                : "Member submissions land in the review queue on the Members page until approved.");
+            if (_publishPolicy == null)
+            {
+                SpheneUI.Loading.Inline(SpheneLoadingTheme.Roles, "Loading publishing policy");
+            }
+            else
+            {
+                SpheneUI.Text.MutedWrapped("Member submissions land in the review queue on the Members page until approved.");
+            }
         }, "Publishing Policy", accent, icon: FontAwesomeIcon.UserEdit);
     }
 
@@ -1024,7 +1034,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         EnsureCommunityLoaded();
         if (_community == null)
         {
-            SpheneUI.Text.Muted("Loading events...");
+            SpheneUI.Loading.Inline(SpheneLoadingTheme.Events, "Loading events");
             return;
         }
         var accent = SyncshellCommunityView.ParseAccent(_community.Profile.AccentColor)
@@ -1204,7 +1214,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
 
         if (_community == null)
         {
-            SpheneUI.Text.Muted("Loading staff data...");
+            SpheneUI.Loading.Inline(SpheneLoadingTheme.Roles, "Loading staff data");
             return;
         }
         if (!CanManageStaffRoles())
@@ -1586,7 +1596,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
     {
         if (_community == null)
         {
-            SpheneUI.Text.Muted("Loading roles...");
+            SpheneUI.Loading.Inline(SpheneLoadingTheme.Roles, "Loading roles");
             return;
         }
 
@@ -1699,7 +1709,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
 
             if (_applications == null)
             {
-                SpheneUI.Text.Muted("Loading applications...");
+                SpheneUI.Loading.Inline(SpheneLoadingTheme.People, "Loading applications");
                 return;
             }
             if (_decisionFailed)
@@ -1755,7 +1765,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
 
             if (_reviewItems == null)
             {
-                SpheneUI.Text.Muted("Loading review queue...");
+                SpheneUI.Loading.Inline(SpheneLoadingTheme.Moderation, "Loading review queue");
                 return;
             }
             if (_reviewDecisionFailed)
@@ -1858,7 +1868,7 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
 
             if (_reports == null)
             {
-                SpheneUI.Text.Muted("Loading reports...");
+                SpheneUI.Loading.Inline(SpheneLoadingTheme.Moderation, "Loading reports");
                 return;
             }
             if (_reportDecisionFailed)

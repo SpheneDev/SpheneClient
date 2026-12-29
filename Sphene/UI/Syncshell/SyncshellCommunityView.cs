@@ -3707,7 +3707,7 @@ internal static partial class SyncshellCommunityView
         var summary = page.ParticipantsFor == ev.Id ? page.EventParticipants : null;
         if (page.ParticipantsLoading && summary == null)
         {
-            SpheneUI.Text.Muted("Loading attendees...");
+            SpheneUI.Loading.Inline(SpheneLoadingTheme.People, "Loading attendees");
             return;
         }
         if (summary == null)

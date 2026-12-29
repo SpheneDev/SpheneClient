@@ -823,7 +823,7 @@ internal static class EventPlannerView
                 .OrderBy(o => o.OccurrenceStartUtc).Take(24).ToList();
             if (forEvent == null)
             {
-                SpheneUI.Text.Muted("Loading dates...");
+                SpheneUI.Loading.Inline(SpheneLoadingTheme.Events, "Loading dates");
             }
             else if (forEvent.Count == 0)
             {

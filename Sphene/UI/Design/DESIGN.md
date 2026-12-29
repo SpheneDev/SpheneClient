@@ -59,13 +59,16 @@ SpheneUI
 │               PageHelp/PageHeader/RegisterPageHelp/EnsurePageHelp/HelpExtra/
 │               ScaledNextItemWidth/ScaledSameLine/WindowContentWidth/
 │               FillToViewBottomHeight/CenterNextWindow/SetScaledWindowSize/
-│               SlotIcon/IconPlaceholder/FeatureTile/EmptyState/SuppressBound
+│               DrawWindowOverlay/SlotIcon/IconPlaceholder/FeatureTile/EmptyState/
+│               SuppressBound
 ├─ Buttons      Row(id, params Spec[])/Spec - non-clipping toolbar rows
 ├─ Tables       Begin/Column/HeaderRow/HeaderFitWidth/BeginRow/Row/SetColumn/
 │               SelectableRow/SelectableRowSpan/Cell*/EmptyRow/PathCell
 ├─ Lists        Begin/Item/EmptyHint - bordered pick lists
 ├─ Fx           HoverT/HoverRow/HoverLift/Sheen/Constellation/RailMotes/
 │               AmbientGlow/Reset - micro-animations
+├─ Loading      Inline/Panel/PanelFill/DrawInRect/RevealVeil + SpheneLoadingTheme/
+│               SpheneLoadingCopy - themed procedural loading states
 ├─ Chrome       TitleBar/Collapse/WindowBlur/ThemedWindowBlur/CrumbPill/
 │               FitToWorkArea/WorkAreaMax/ScrollFades
 ├─ Popups       BeginStyled/BeginModalStyled/BeginContextStyled/EndStyled/
@@ -1244,6 +1247,45 @@ primitives:
   Cheap (two draw calls); reserve for spotlight moments (primary actions,
   active nav pills) - not every control.
 - `Fx.Reset()` - clears cached animation state (wired into hub resets).
+
+## Themed loading (`SpheneUI.Loading`)
+
+`Loading` is the canonical replacement for plain textual loading rows. It has
+two forms:
+
+- `Loading.Inline(theme, status, seed, accent)` - a compact animated orbital
+  row for admin queues, pickers, calendars, comments and other ordinary async
+  content. It reserves only one text row and never changes layout once data
+  arrives.
+- `Loading.Panel(theme, status, height, detail, seed, accent)` / the explicit
+  `DrawInRect` overload - a bounded procedural panel for previews and
+  component proofs. `Loading.PanelFill` is the page-level variant: it reserves
+  the full remaining owning content region, so blocking loads never collapse
+  into a small centered card. Community/directory/people themes use a
+  constellation or notice-board web; other themes use themed orbital
+  iconography. The surface accent may be supplied by the caller, while Sphene
+  gold/crystal blue remain the supporting resonance colors. `centerTexture`
+  replaces the generic center icon with a caller-supplied medallion texture
+  (for example a syncshell logo, with the Sphene logo as fallback). Pass
+  `centerTextureExpected` when a medallion is semantically required but may
+  still be decoding: the panel then uses a neutral crystal core instead of
+  briefly falling back to the generic theme icon.
+- `Loading.RevealVeil` is the matching short-lived cover for content that is
+  already built underneath during a 1.2 second reveal transition. Use it only
+  for the transition lifetime; never as a persistent backdrop. Reveal veils
+  and frozen loading panels are emitted through
+  `Layout.DrawWindowOverlay`: the transparent overlay child is created after
+  the covered content so it wins ordering over nested scroll children, while
+  remaining inside the owning top-level window so unrelated overlapping
+  windows occlude it correctly. Never use `ImGui.GetForegroundDrawList()` for
+  window-owned loading/reveal effects.
+
+`SpheneLoadingTheme` selects motif, default accents, icon and copy pool.
+`SpheneLoadingCopy.FlavorLine` is the dependency-free deterministic witty-line
+rotation used by both production rendering and tests. Flavor copy must stay
+English, concise, ASCII-only and subordinate to the actual status. Busy
+upload/save buttons remain compact action-state indicators; do not replace
+them with page-loading panels.
 
 ## Owner-selected row effects (`Profile.RowFx`)
 

@@ -727,30 +727,32 @@ public class CompactUi : WindowMediatorSubscriberBase
         if (bodyOpen)
         {
             DrawInternalBody(connectionVisual.ElapsedSeconds);
+            if (connectionVisual.FadeOpacity > 0f
+                && _hasDynamicContentBounds
+                && _lastConnectionAnimationMax.X - _lastConnectionAnimationMin.X > 1f
+                && _lastConnectionAnimationMax.Y - _lastConnectionAnimationMin.Y > 1f)
+            {
+                SpheneUI.Layout.DrawWindowOverlay("##compact-connection-reveal",
+                    _dynamicContentMin, _dynamicContentMax, drawList =>
+                    {
+                        SpheneAethergateAnimator.DrawCompactContentRevealVeil(drawList,
+                            _dynamicContentMin, _dynamicContentMax,
+                            MathF.Min(SpheneTheme.Current.CompactWindowRounding, 12f * SpheneUI.Scale),
+                            connectionVisual.FadeOpacity);
+                        var bodyOffset = bodyMin - _lastConnectionAnimationBodyMin;
+                        SpheneAethergateAnimator.DrawInRect(drawList,
+                            _lastConnectionAnimationMin + bodyOffset, _lastConnectionAnimationMax + bodyOffset,
+                            SpheneAethergateVariant.CompactConnection, connectionVisual.ElapsedSeconds,
+                            _lastConnectionAnimationStatus, _lastConnectionAnimationDetail,
+                            opacity: connectionVisual.FadeOpacity, drawBackdrop: false);
+                    });
+            }
         }
         ImGui.EndChild();
 
         if (popoutGrown > 0.5f && _popoutPair != null)
         {
             DrawPopoutPanel(popoutGrown);
-        }
-
-        if (connectionVisual.FadeOpacity > 0f
-            && _hasDynamicContentBounds
-            && _lastConnectionAnimationMax.X - _lastConnectionAnimationMin.X > 1f
-            && _lastConnectionAnimationMax.Y - _lastConnectionAnimationMin.Y > 1f)
-        {
-            var drawList = ImGui.GetForegroundDrawList();
-            SpheneAethergateAnimator.DrawCompactContentRevealVeil(drawList,
-                _dynamicContentMin, _dynamicContentMax,
-                MathF.Min(SpheneTheme.Current.CompactWindowRounding, 12f * SpheneUI.Scale),
-                connectionVisual.FadeOpacity);
-            var bodyOffset = bodyMin - _lastConnectionAnimationBodyMin;
-            SpheneAethergateAnimator.DrawInRect(drawList,
-                _lastConnectionAnimationMin + bodyOffset, _lastConnectionAnimationMax + bodyOffset,
-                SpheneAethergateVariant.CompactConnection, connectionVisual.ElapsedSeconds,
-                _lastConnectionAnimationStatus, _lastConnectionAnimationDetail,
-                opacity: connectionVisual.FadeOpacity, drawBackdrop: false);
         }
 
         // Border ring above all content - the flush title bar fill would cover it.
