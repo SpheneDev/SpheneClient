@@ -417,7 +417,7 @@ public class SpheneProfileManager : MediatorSubscriberBase
             profile.BannerImageBase64 ?? string.Empty, profile.Theme ?? string.Empty,
             profile.Visibility ?? 0, profile.RowImageBase64 ?? string.Empty,
             profile.Links, profile.PublicProfile ?? false,
-            profile.Audience ?? 0);
+            profile.Audience ?? 0, profile.FollowerCount, profile.FollowingCount);
 
     private SpheneProfileData ApplyNsfwGate(UserData data, SpheneProfileData profileData)
         => profileData.IsNSFW && !_SpheneConfigService.Current.ProfilesAllowNsfw

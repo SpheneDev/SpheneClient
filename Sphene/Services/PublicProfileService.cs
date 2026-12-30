@@ -412,7 +412,15 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         finally { _store.EndProfileFetch(uid, generation); }
     }
 
-    private void InvalidateAll() => _store.InvalidateAll();
+    private void InvalidateAll()
+    {
+        _store.InvalidateAll();
+        // Without resetting the fetch stamps a reconnect suppresses the
+        // immediate refetch for up to a revalidation window - stale rows linger.
+        _searchAppliedUtc = DateTime.MinValue;
+        _suggestionsFetchedUtc = DateTime.MinValue;
+        _followingFetchedUtc = DateTime.MinValue;
+    }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

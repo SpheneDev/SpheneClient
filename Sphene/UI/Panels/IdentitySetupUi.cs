@@ -27,6 +27,7 @@ public class IdentitySetupUi : WindowMediatorSubscriberBase
     private readonly ApiController _apiController;
     private readonly DalamudUtilService _dalamudUtilService;
     private readonly LodestoneAvatarService _lodestoneAvatarService;
+    private readonly CommunityMediaClientService _communityMedia;
 
     private string _aliasInput = string.Empty;
     private string _displayNameInput = string.Empty;
@@ -45,12 +46,14 @@ public class IdentitySetupUi : WindowMediatorSubscriberBase
     public IdentitySetupUi(ILogger<IdentitySetupUi> logger, SpheneMediator mediator,
         PerformanceCollectorService performanceCollectorService,
         ApiController apiController, DalamudUtilService dalamudUtilService,
-        LodestoneAvatarService lodestoneAvatarService)
+        LodestoneAvatarService lodestoneAvatarService,
+        CommunityMediaClientService communityMedia)
         : base(logger, mediator, "Sphene Identity Setup", performanceCollectorService)
     {
         _apiController = apiController;
         _dalamudUtilService = dalamudUtilService;
         _lodestoneAvatarService = lodestoneAvatarService;
+        _communityMedia = communityMedia;
 
         IsOpen = false;
         ShowCloseButton = false;
@@ -309,6 +312,9 @@ public class IdentitySetupUi : WindowMediatorSubscriberBase
             {
                 try
                 {
+                    // Upload first - the server stamps the media hash from the same bytes.
+                    await _communityMedia.UploadBase64ImageAsync(_avatarBase64, "image/png")
+                        .ConfigureAwait(false);
                     await _apiController.UserSetProfile(new UserProfileDto(new UserData(_apiController.UID),
                         Disabled: false, IsNSFW: null, ProfilePictureBase64: _avatarBase64,
                         Description: null)).ConfigureAwait(false);

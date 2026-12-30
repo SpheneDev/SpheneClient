@@ -566,7 +566,12 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
                     Logger.LogWarning(ex, "InvalidOperationException on connection");
                     _healthMonitor.RecordConnectionFailure(ex);
                     await StopConnectionAsync(ServerState.Disconnected).ConfigureAwait(false);
-                    return;
+
+                    ServerState = ServerState.Reconnecting;
+                    Logger.LogInformation("Failed to establish connection, retrying");
+
+                    var delay = CalculateRetryDelay(_healthMonitor.ConsecutiveFailures);
+                    await Task.Delay(delay, token).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -904,6 +909,10 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
                 try
                 {
                     await Task.Delay(2000).ConfigureAwait(false);
+                    if (_spheneHub is null || ServerState is not ServerState.Connected)
+                    {
+                        return;
+                    }
                     await LoadOnlinePairsAsync().ConfigureAwait(false);
                     // SameThreadMessage subscribers run on the publisher's thread -
                     // marshal so framework-bound handlers do not hit EnsureIsOnFramework.
@@ -1395,7 +1404,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
     private TimeSpan CalculateRetryDelay(int failureCount)
     {
         const double baseDelaySeconds = 2;
-        const double maxDelaySeconds = 60;
+        const double maxDelaySeconds = 20;
         const double jitterFactor = 0.1;
 
         var exponentialDelaySeconds = Math.Min(baseDelaySeconds * Math.Pow(2, failureCount), maxDelaySeconds);

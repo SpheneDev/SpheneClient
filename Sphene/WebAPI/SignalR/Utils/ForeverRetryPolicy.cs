@@ -12,7 +12,7 @@ public class ForeverRetryPolicy : IRetryPolicy
     
     // Configuration constants for exponential backoff
     private const int BaseDelaySeconds = 2;
-    private const int MaxDelaySeconds = 120; // 2 minutes max
+    private const int MaxDelaySeconds = 30;
     private const double JitterFactor = 0.1; // 10% jitter
     private const int NotificationThreshold = 3; // Show notification after 3 failed attempts
 

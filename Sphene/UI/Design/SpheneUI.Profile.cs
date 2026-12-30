@@ -22,7 +22,8 @@ public static partial class SpheneUI
     public static class Profile
     {
         /// <summary>A clickable action button rendered in the hero's top-right corner.</summary>
-        public sealed record HeroAction(FontAwesomeIcon Icon, string Label, string? Tooltip, Action OnClick);
+        public sealed record HeroAction(FontAwesomeIcon Icon, string Label, string? Tooltip,
+            Action OnClick, Vector4? Tint = null, bool Enabled = true);
 
         /// <summary>The surface a hero banner bleeds into - without a host, to the enclosing scroll child's full width.</summary>
         [StructLayout(LayoutKind.Auto)]
@@ -564,17 +565,13 @@ public static partial class SpheneUI
             if (actions != null && actions.Count > 0)
             {
                 var actionTop = bannerMin.Y + 8f * scale;
-                var rowW = 0f;
-                for (var i = 0; i < actions.Count; i++)
-                {
-                    rowW += Icons.TextButtonWidth(actions[i].Icon, actions[i].Label)
-                        + 4f * scale;
-                }
-                rowW += ImGui.GetStyle().ItemSpacing.X * (actions.Count - 1);
+                var actionSize = ImGui.GetFrameHeight();
+                var actionGap = ImGui.GetStyle().ItemSpacing.X;
+                var rowW = actionSize * actions.Count + actionGap * (actions.Count - 1);
                 actionsZoneMin = new Vector2(textMaxX - rowW - 4f * scale,
                     actionTop - 3.2f * scale);
                 actionsZoneMax = new Vector2(textMaxX + 4f * scale,
-                    actionTop + ImGui.GetFrameHeight() + 3.2f * scale);
+                    actionTop + actionSize + 3.2f * scale);
                 drawList.AddRectFilled(actionsZoneMin, actionsZoneMax,
                     ColorUtils.ToU32(new Vector4(0f, 0f, 0f, 0.45f)), 8f * scale);
                 drawList.AddRect(actionsZoneMin, actionsZoneMax,
@@ -584,10 +581,11 @@ public static partial class SpheneUI
                 var actionIndex = 0;
                 foreach (var action in actions)
                 {
-                    var w = Icons.TextButtonWidth(action.Icon, action.Label) + 4f * scale;
-                    x -= w;
+                    x -= actionSize;
                     ImGui.SetCursorScreenPos(new Vector2(x, actionTop));
-                    if (Icons.TextButton(action.Icon, action.Label))
+                    if (Controls.GhostIconButton($"hero-action-{actionIndex}", action.Icon,
+                            enabled: action.Enabled, size: actionSize,
+                            stateColor: action.Tint))
                     {
                         action.OnClick();
                     }
@@ -599,7 +597,7 @@ public static partial class SpheneUI
                     {
                         AttachTooltip(action.Tooltip);
                     }
-                    x -= ImGui.GetStyle().ItemSpacing.X;
+                    x -= actionGap;
                 }
                 hasActionsZone = true;
             }

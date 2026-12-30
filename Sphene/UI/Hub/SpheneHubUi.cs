@@ -2692,12 +2692,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 {
                     _styleSeeded = false;
                 }
-            }));
+            },
+            Tint: _profileEditMode ? SpheneUI.Palette.Success : null));
 
         SpheneUI.Profile.Hero(displayName, heroSubtitle, renderProfile,
             pfpWrap, bannerWrap, profileTheme, accent, theme.AccentBlue,
             isNsfw: stagedIsNsfw, watermark: SpheneBrandIcons.SpheneLogo(),
             actions: heroActions,
+            drawStats: renderProfile.FollowerCount is { } selfFollowers
+                ? _ => DrawFollowStats(selfFollowers, renderProfile.FollowingCount ?? 0)
+                : null,
             edit: _heroEdit, host: heroHost);
 
         // Sub-pages: Profile / Gallery / Blog with the aether-trace strip + slide-in ease.
@@ -3491,6 +3495,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             }
             if (_profilePatch != null)
             {
+                if (_profilePatch.ProfilePictureBase64 is { Length: > 0 })
+                {
+                    // The server derives the media hash from the base64 - only the
+                    // bytes must reach community/media so discovery rows resolve.
+                    await _communityMedia.UploadBase64ImageAsync(
+                        _profilePatch.ProfilePictureBase64, "image/png").ConfigureAwait(false);
+                }
                 await _apiController.UserSetProfile(_profilePatch).ConfigureAwait(false);
             }
             ClearProfileDraftState();
@@ -3945,6 +3956,67 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 #endif
         }, title: "Discover", icon: FontAwesomeIcon.Compass,
             accentColor: accent, actions: discoverActions);
+    }
+
+    /// <summary>Random public profiles next to community discovery - the same suggestion pool as the People tab, three rows max.</summary>
+    /// <summary>Muted "N followers · N following" stat line under the own hero identity block.</summary>
+    private static void DrawFollowStats(int followers, int following)
+    {
+        SpheneUI.Icons.Icon(FontAwesomeIcon.Users, SpheneUI.Colors.TextMuted);
+        ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
+        SpheneUI.Text.Muted($"{followers} follower{(followers == 1 ? string.Empty : "s")} · {following} following");
+    }
+
+    private void DrawCommunityPeopleCard(Vector4 accent)
+    {
+        if (!_publicProfiles.Enabled)
+        {
+            return;
+        }
+        _publicProfiles.EnsureSuggestionsRequested();
+        var suggestions = _publicProfiles.Suggestions;
+        var take = Math.Min(3, suggestions.Count);
+        if (take == 0 && !_publicProfiles.SuggestionsLoading)
+        {
+            return;
+        }
+
+        (FontAwesomeIcon Icon, string Tooltip, Action OnClick)?[] peopleActions =
+        [
+            (FontAwesomeIcon.ArrowRight, "Find people",
+                () => NavigateTo(new HubLocation(SpheneHubPage.Community, null, null, 7)))
+        ];
+        SpheneUI.Layout.SectionCard(() =>
+        {
+            if (take == 0)
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    SpheneUI.Fx.SkeletonLine(0.85f - i * 0.12f);
+                }
+            }
+            else
+            {
+                for (var i = 0; i < take; i++)
+                {
+                    var hit = _publicProfiles.RedactIfNsfw(suggestions[i]);
+                    if (i > 0)
+                    {
+                        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+                    }
+                    DrawPeopleSearchRow(hit);
+                }
+            }
+            SpheneUI.Layout.ItemSeparator();
+            if (SpheneUI.Text.Link("Find people →", accent))
+            {
+                NavigateTo(new HubLocation(SpheneHubPage.Community, null, null, 7));
+            }
+#if SPHENE_UI_WORKBENCH
+            WorkbenchLayoutProbeSink.ProbeCurrentItem("community-people-browse", "clickable");
+#endif
+        }, title: "People to discover", icon: FontAwesomeIcon.UserPlus,
+            accentColor: accent, actions: peopleActions);
     }
 
     /// <summary>The landing hero - own banner bleeds across the card, avatar + presence dot carry greeting and status.</summary>
@@ -4861,6 +4933,22 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private bool IsBlocked(string uid)
         => _configService.Current.BlockedUserUids.Contains(uid,
             StringComparer.Ordinal);
+
+    /// <summary>Toggles the server-side block for any uid - pairs and
+    /// public-profile contacts share the same list and the Blocked tab.</summary>
+    private void ToggleBlock(string uid)
+    {
+        var list = _configService.Current.BlockedUserUids;
+        if (list.Remove(uid))
+        {
+            _configService.Save();
+            _ = _apiController.UserUnblock(new UserDto(new UserData(uid)));
+            return;
+        }
+        list.Add(uid);
+        _configService.Save();
+        _ = _apiController.UserBlock(new UserDto(new UserData(uid)));
+    }
 
     private void DrawFriendRow(Pair pair, float rowGap)
     {
@@ -6084,6 +6172,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawRecentActivity(items, accent, bodyBottom);
         ImGui.TableSetColumnIndex(1);
         DrawCommunityGathering(accent);
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.CardGap);
+        DrawCommunityPeopleCard(accent);
     }
 
     private void DrawRecentActivity(IReadOnlyList<SyncshellCommunityFeedItemDto> items, Vector4 accent, float bodyBottom)
@@ -7084,6 +7174,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
         var own = _apiController.UID ?? string.Empty;
         var canSeal = ChatSealReady(uid);
+        // Stranger DMs need the caller's own public profile too (CanMessageAsync is symmetric).
+        // Gate the composer up front instead of letting the send fail into a server warning.
+        var ownUser = new UserData(_apiController.UID ?? string.Empty);
+        var publicProfileGate = FindPairByUid(uid) == null
+            && !_spheneProfileManager.IsProfileLoading(ownUser)
+            && !_spheneProfileManager.GetSpheneProfile(ownUser).PublicProfile;
 
         var w = SpheneUI.Controls.BoundedAvailX();
         var composerLeftInset = SpheneUI.Layout.ScrollAreaContentInset * SpheneUI.Scale;
@@ -7124,7 +7220,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var settingsIconCenterY = inputH - singleLineInputH * 0.5f;
         var composerCapY = (lineH + composerInset.Y * 2f - frameH) * 0.5f;
         var bottomReserve = inputH + ImGui.GetTextLineHeightWithSpacing()
-            * (canSeal == false ? 2f : 1f) + SpheneUI.Spacing.X4.Scaled;
+            * (canSeal == false || publicProfileGate ? 3.5f : 1f) + SpheneUI.Spacing.X4.Scaled;
         var listH = SpheneUI.Layout.FillToViewBottomHeight(bottomReserve);
 
         var chatAlpha = 1f;
@@ -7480,6 +7576,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         DrawChatSecurityStrip(user, uid);
 
         var sealedBlocked = canSeal == false;
+        var composerBlocked = sealedBlocked || IsBlocked(uid) || publicProfileGate;
         if (_chatEmojiQueue.ConsumeRefocus())
         {
             ImGui.SetKeyboardFocusHere();
@@ -7493,15 +7590,17 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         dlFrame.AddRect(frameMin, frameMax,
             ImGui.ColorConvertFloat4ToU32(borderV with { W = MathF.Max(borderV.W, 0.35f) }),
             SpheneUI.Metrics.ControlRadius, ImDrawFlags.None, SpheneUI.Metrics.ControlBorderSize);
-        if (sealedBlocked || _chatInput.Length == 0)
+        if (composerBlocked || _chatInput.Length == 0)
         {
             dlFrame.AddText(frameMin + new Vector2(
                     composerPadX + composerInset.X + 2f, composerTop + composerInset.Y),
                 SpheneUI.ColorUtils.ToU32(SpheneUI.ColorUtils.WithAlpha(
                     SpheneUI.Colors.TextMuted, 0.55f)),
-                sealedBlocked ? "Encryption unavailable" : "Message");
+                IsBlocked(uid) ? "User blocked"
+                    : publicProfileGate ? "Public profile required"
+                    : sealedBlocked ? "Encryption unavailable" : "Message");
         }
-        using (ImRaii.Disabled(sealedBlocked))
+        using (ImRaii.Disabled(composerBlocked))
         {
             ImGui.SetCursorScreenPos(frameMin + new Vector2(composerPadX, composerTop));
             var composerBefore = _chatInput;
@@ -7549,7 +7648,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     _chatScrollPending = true;
                     _chatScrollSettle = 0;
                     _chatScrollLastMax = -1f;
-                }, enabled: !sealedBlocked, ghost: true);
+                }, enabled: !composerBlocked, ghost: true);
                 capRight -= capGap + gifBadgeW;
                 ImGui.SetCursorScreenPos(new Vector2(capRight, capY));
                 _gifPicker.TriggerButton("chat-gif", item =>
@@ -7558,7 +7657,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     _chatScrollPending = true;
                     _chatScrollSettle = 0;
                     _chatScrollLastMax = -1f;
-                }, enabled: !sealedBlocked, ghost: true);
+                }, enabled: !composerBlocked, ghost: true);
                 capRight -= capGap;
             }
             if (emojiHook != null)
@@ -7587,9 +7686,25 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         if (sealedBlocked)
         {
+            ImGui.SetCursorScreenPos(new Vector2(frameMin.X,
+                frameMax.Y + SpheneUI.Spacing.X2.Scaled));
             SpheneUI.Text.Muted(
                 $"Encryption keys are not available for {user.AliasOrUID} yet " +
                 "(they may need to update Sphene). Messages can't be sent without encryption.");
+        }
+        else if (publicProfileGate)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(frameMin.X,
+                frameMax.Y + SpheneUI.Spacing.X2.Scaled));
+            SpheneUI.Text.Muted(
+                "Share your profile publicly in the Community Hub to message people you haven't paired with.");
+            ImGui.SetCursorScreenPos(new Vector2(frameMin.X,
+                ImGui.GetCursorScreenPos().Y));
+            if (SpheneUI.Text.Link("Open your profile to share it publicly", accent))
+            {
+                NavigateTo(new HubLocation(SpheneHubPage.Profile, null, null));
+                EnterProfileEditMode();
+            }
         }
     }
 
@@ -7959,7 +8074,35 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.Text.Muted(label + (hasLocked
             ? " · some messages can't be decrypted here"
             : string.Empty));
+
+        var chatBlocked = IsBlocked(uid);
+        var actionSize = ImGui.GetFrameHeight();
+        var actionsW = actionSize * 2f + SpheneUI.Spacing.X4.Scaled;
+        ImGui.SameLine(ImGui.GetCursorPosX()
+            + Math.Max(0f, SpheneUI.Controls.BoundedAvailX() - actionsW));
+        if (SpheneUI.Icons.Button(FontAwesomeIcon.Flag,
+                height: actionSize, width: actionSize))
+        {
+            OpenContentReport(new ReportCreateDto(
+                ReportTargetKind.Profile, 0, ReportReason.Spam,
+                TargetUid: uid,
+                ContentSnapshotJson: ReportSnapshot.Profile(uid, user.Alias, null)));
+        }
+        SpheneUI.AttachTooltip($"Report {user.AliasOrUID} to the admin team");
+        ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
+        if (SpheneUI.Icons.Button(chatBlocked ? FontAwesomeIcon.Undo : FontAwesomeIcon.Ban,
+                height: actionSize, width: actionSize))
+        {
+            ToggleBlock(uid);
+        }
+        SpheneUI.AttachTooltip(chatBlocked
+            ? $"Unblock {user.AliasOrUID}"
+            : $"Block {user.AliasOrUID} - they can no longer message you");
         DrawChatVerifyPopup(user, uid);
+        if (chatBlocked)
+        {
+            SpheneUI.Text.Muted("Blocked - this user can't message you and you can't message them.");
+        }
     }
 
     private readonly ConcurrentDictionary<string, (Task<string?> Task, DateTime At)>
@@ -8024,6 +8167,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var friendSubtitle = !string.IsNullOrWhiteSpace(pair.UserData.Alias)
             ? "@" + pair.UserData.Alias
             : string.Empty;
+        var friendBlocked = IsBlocked(pair.UserData.UID);
         SpheneUI.Profile.Hero(pair.UserData.PreferredName, friendSubtitle, profile,
             avatar, banner, friendTheme, accent, theme.AccentBlue,
             isNsfw: profile.IsNSFW,
@@ -8031,6 +8175,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 ? SpheneUI.Palette.NetworkActive : (Vector4?)null,
             actions:
             [
+                new(friendBlocked ? FontAwesomeIcon.Undo : FontAwesomeIcon.Ban,
+                    friendBlocked ? "Unblock" : "Block",
+                    friendBlocked
+                        ? $"Unblock {pair.UserData.AliasOrUID} - they can message you again"
+                        : $"Block {pair.UserData.AliasOrUID} - they can no longer message you",
+                    () => ToggleBlock(pair.UserData.UID),
+                    Tint: friendBlocked ? SpheneUI.Palette.Warning
+                        : SpheneUI.Palette.NetworkDisconnected),
                 new(FontAwesomeIcon.Flag, "Report",
                     "Report this profile to the admin team",
                     () => OpenContentReport(new ReportCreateDto(
@@ -11596,7 +11748,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     dto.Following
                         ? "You follow this profile - click to unfollow"
                         : "Follow this profile's public Chronicles - no pair needed",
-                    () => TogglePublicFollow(dto)),
+                    () => TogglePublicFollow(dto),
+                    Tint: dto.Following ? SpheneUI.Palette.Success : null),
             }
             : null;
         if (dto != null && !isSelf)
@@ -11606,6 +11759,44 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 $"Send {dto.User.AliasOrUID} a direct message - no pair needed",
                 () => NavigateTo(new HubLocation(SpheneHubPage.PublicProfile, null, null,
                     (int)PublicProfileSubPage.Chat, PublicUid: dto.User.UID))));
+
+            var pairUid = dto.User.UID;
+            var inboundRequest = _pairManager
+                .GetInboundIndividualPairRequestsSnapshot()
+                .Any(p => string.Equals(p.UserData.UID, pairUid, StringComparison.Ordinal));
+            var outboundRequest = _pairManager
+                .GetOutboundIndividualPairRequestsSnapshot()
+                .Any(p => string.Equals(p.UserData.UID, pairUid, StringComparison.Ordinal));
+            if (inboundRequest)
+            {
+                actions.Add(new(FontAwesomeIcon.Handshake, "Pair request pending",
+                    $"{dto.User.AliasOrUID} sent you a pair request - open Pair Requests to answer",
+                    () => Mediator.Publish(new OpenPairRequestsUiMessage()),
+                    Tint: SpheneUI.Palette.SpheneGold));
+            }
+            else if (FindPairByUid(pairUid) == null)
+            {
+                actions.Add(new(FontAwesomeIcon.Handshake,
+                    outboundRequest ? "Pair request sent" : "Send pair request",
+                    outboundRequest
+                        ? "Your pair request is waiting for a response"
+                        : $"Send {dto.User.AliasOrUID} a pair request - paired users can always message each other",
+                    () => _ = _apiController.UserAddPair(new(new(pairUid))),
+                    Tint: outboundRequest ? SpheneUI.Palette.SpheneGold : null,
+                    Enabled: !outboundRequest));
+            }
+        }
+        if (dto != null && !isSelf)
+        {
+            var profileBlocked = IsBlocked(dto.User.UID);
+            actions!.Add(new(profileBlocked ? FontAwesomeIcon.Undo : FontAwesomeIcon.Ban,
+                profileBlocked ? "Unblock" : "Block",
+                profileBlocked
+                    ? $"Unblock {dto.User.AliasOrUID} - they can message you again"
+                    : $"Block {dto.User.AliasOrUID} - they can no longer message you",
+                () => ToggleBlock(dto.User.UID),
+                Tint: profileBlocked ? SpheneUI.Palette.Warning
+                    : SpheneUI.Palette.NetworkDisconnected));
         }
         if (dto != null)
         {
@@ -12095,45 +12286,56 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         // List row inside the card - no own surface (channel splits cannot nest).
         ImGui.PushID($"person-{hit.User.UID}");
         var rowH = 28f * SpheneUI.Scale;
+        IDalamudTextureWrap? avatarWrap = null;
         if (hit.AvatarMediaHash is { } avatarHash && _communityMedia != null)
         {
             var hash = avatarHash;
-            var wrap = SpheneUI.Media.Texture(
+            avatarWrap = SpheneUI.Media.Texture(
                 $"pub-avatar:{hit.User.UID}:{hash}",
                 () => _communityMedia.TryGetBytes(hash) ?? []);
-            SpheneUI.Media.Avatar(wrap, rowH);
-            if (ImGui.IsItemClicked())
-            {
-                NavigateTo(new HubLocation(SpheneHubPage.PublicProfile,
-                    null, null, PublicUid: hit.User.UID));
-            }
-            if (ImGui.IsItemHovered())
-            {
-                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            }
-            ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
         }
+        SpheneUI.Media.Avatar(avatarWrap, rowH);
+        if (ImGui.IsItemClicked())
+        {
+            NavigateTo(new HubLocation(SpheneHubPage.PublicProfile,
+                null, null, PublicUid: hit.User.UID));
+        }
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        }
+        // SameLine restores the line-top Y (avatar top) - inline content re-centers
+        // against the avatar's midline or it reads top-aligned.
+        var rowTop = ImGui.GetItemRectMin().Y;
+        var textY = rowTop + (rowH - ImGui.GetTextLineHeight()) * 0.5f;
+        ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
+        ImGui.SetCursorScreenPos(new Vector2(ImGui.GetCursorScreenPos().X, textY));
         var clicked = SpheneUI.Text.Link(hit.User.PreferredName);
         SpheneUI.AttachTooltip("View profile");
         if (hit.IsNsfw)
         {
             ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
+            ImGui.SetCursorScreenPos(new Vector2(ImGui.GetCursorScreenPos().X,
+                rowTop + (rowH - ImGui.GetFrameHeight()) * 0.5f));
             SpheneUI.Layout.Badge("NSFW", SpheneUI.Palette.Warning);
         }
-        var rightW = 96f * SpheneUI.Scale;
-        var avail = ImGui.GetContentRegionAvail().X;
-        if (avail > rightW + 20f * SpheneUI.Scale)
+        var rightW = ImGui.GetFrameHeight();
+        if (SpheneUI.Layout.CardAlignedAvailX() > rightW + 20f * SpheneUI.Scale)
         {
-            ImGui.SameLine(ImGui.GetCursorPosX() + avail - rightW);
-            var label = hit.Following ? "Following" : "Follow";
-            using (ImRaii.Disabled(_publicFollowBusy != null))
+            ImGui.SameLine();
+            SpheneUI.Controls.DockToCardEdge(rightW);
+            ImGui.SetCursorScreenPos(new Vector2(ImGui.GetCursorScreenPos().X,
+                rowTop + (rowH - rightW) * 0.5f));
+            if (SpheneUI.Controls.GhostIconButton($"pf-follow-{hit.User.UID}",
+                    hit.Following ? FontAwesomeIcon.UserCheck : FontAwesomeIcon.UserPlus,
+                    enabled: _publicFollowBusy == null, size: rightW,
+                    stateColor: hit.Following ? SpheneUI.Palette.Success : null))
             {
-                if (SpheneUI.Controls.Button($"{label}##pf-{hit.User.UID}",
-                        new Vector2(rightW, 0)))
-                {
-                    TogglePublicFollowSummary(hit);
-                }
+                TogglePublicFollowSummary(hit);
             }
+            SpheneUI.AttachTooltip(hit.Following
+                ? "Following - click to unfollow"
+                : $"Follow {hit.User.PreferredName}'s public Chronicles");
         }
         if (clicked)
         {

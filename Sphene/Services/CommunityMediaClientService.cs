@@ -109,6 +109,22 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
         }
     }
 
+    /// <summary>Decode + upload a base64 image - shared by every profile-avatar write path.</summary>
+    public Task<string?> UploadBase64ImageAsync(string base64, string? contentType,
+        CancellationToken ct = default)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(base64);
+        }
+        catch (FormatException)
+        {
+            return Task.FromResult<string?>(null);
+        }
+        return UploadImageAsync(bytes, contentType, ct);
+    }
+
     /// <summary>Locally cached file for a hash - kicks the background download on first miss; null while absent, callers fall back to base64.</summary>
     public string? TryGetLocalFile(string? hash)
     {

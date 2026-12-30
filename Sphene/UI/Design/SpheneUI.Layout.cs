@@ -363,12 +363,17 @@ public static partial class SpheneUI
                 actionsLeft = boundRight - total;
                 var btnY = headerMin.Y + (rowH - btnH) * 0.5f;
                 var x = actionsLeft;
-                foreach (var a in actions)
+                // Icons.Button seeds its ImGui id from the glyph alone - same-icon
+                // actions across card headers collide without these scopes.
+                ImGui.PushID($"##card-actions-{title}");
+                for (var i = 0; i < actions.Length; i++)
                 {
+                    var a = actions[i];
                     if (!a.HasValue)
                     {
                         continue;
                     }
+                    using var actionScope = ImRaii.PushId(i);
                     ImGui.SetCursorScreenPos(new Vector2(x, btnY));
                     if (Icons.Button(a.Value.Icon))
                     {
@@ -377,6 +382,7 @@ public static partial class SpheneUI
                     AttachTooltip(a.Value.Tooltip);
                     x += Icons.ButtonSize(a.Value.Icon).X + gap;
                 }
+                ImGui.PopID();
             }
             // Measured-width accessory (e.g. a ToggleChip pill) docks left of the icon actions.
             if (headerAccessory is { } accessory)

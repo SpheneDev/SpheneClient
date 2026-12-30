@@ -29,6 +29,7 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
     private readonly DalamudUtilService _dalamudUtilService;
     private readonly ApiController _apiController;
     private readonly SpheneConfigService _configService;
+    private readonly CommunityMediaClientService _communityMedia;
     private Task<string?>? _prefetchTask;
     private bool _applyAttempted;
 
@@ -44,13 +45,15 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
     public LodestoneAvatarService(ILogger<LodestoneAvatarService> logger,
         SpheneMediator mediator, HttpClient httpClient,
         DalamudUtilService dalamudUtilService, ApiController apiController,
-        SpheneConfigService configService)
+        SpheneConfigService configService,
+        CommunityMediaClientService communityMedia)
         : base(logger, mediator)
     {
         _httpClient = httpClient;
         _dalamudUtilService = dalamudUtilService;
         _apiController = apiController;
         _configService = configService;
+        _communityMedia = communityMedia;
         Mediator.Subscribe<DalamudLoginMessage>(this, _ => StartPrefetch());
         Mediator.Subscribe<ConnectedMessage>(this, _ => TryApply());
     }
@@ -132,6 +135,9 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
                 return;
             }
 
+            // Upload first - the server stamps the media hash from the same bytes.
+            await _communityMedia.UploadBase64ImageAsync(prepared, "image/png")
+                .ConfigureAwait(false);
             await _apiController.UserSetProfile(new UserProfileDto(userData,
                 Disabled: false, IsNSFW: null, ProfilePictureBase64: prepared,
                 Description: null)).ConfigureAwait(false);
