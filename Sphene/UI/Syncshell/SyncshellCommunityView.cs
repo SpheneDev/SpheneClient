@@ -514,8 +514,7 @@ internal static partial class SyncshellCommunityView
         }
         if (pinned)
         {
-            pinnedGeom = ComputePinnedGeom(bleed!.Value.Min,
-                (!string.IsNullOrEmpty(profile.BannerImageBase64) || profile.BannerMediaHash != null), scale);
+            pinnedGeom = ComputePinnedGeom(bleed!.Value.Min, scale);
             ImGui.Dummy(new Vector2(0f, pinnedGeom.Spacer));
         }
         else
@@ -1975,10 +1974,10 @@ internal static partial class SyncshellCommunityView
     }
 
     /// <summary>Measures collapsed-header geometry - the spacer reserves expanded-header room so content begins under the docked tabs.</summary>
-    private static PinnedHeaderGeom ComputePinnedGeom(Vector2 winPos, bool hasBanner, float scale)
+    private static PinnedHeaderGeom ComputePinnedGeom(Vector2 winPos, float scale)
     {
         var padY = ImGui.GetWindowPos().Y - winPos.Y;
-        var fullHeroH = padY + (hasBanner ? 150f * scale : 84f * scale);
+        var fullHeroH = padY + 150f * scale;
         var compactH = ImGui.GetFrameHeight() + 14f * scale;
         var expandH = MathF.Max(0f, fullHeroH - compactH);
         var tabsH = ImGui.GetFrameHeight() + 12f * scale;
@@ -2220,8 +2219,13 @@ internal static partial class SyncshellCommunityView
         {
             SpheneUI.Media.ImageInRect(dl, banner, apronMin, apronMax, ImageFit.Cover,
                 rounding: rounding, corners: ImDrawFlags.RoundCornersTop);
-            SyncshellCard.BottomScrim(dl, apronMin, apronMax, 0.62f);
         }
+        else
+        {
+            DrawDefaultBanner(dl, apronMin, apronMax, accent, rounding,
+                ImDrawFlags.RoundCornersTop);
+        }
+        SyncshellCard.BottomScrim(dl, apronMin, apronMax, 0.62f);
 
         var compactA = Math.Clamp((collapseT - 0.55f) / 0.35f, 0f, 1f);
         var expandA = 1f - Math.Clamp((collapseT - 0.1f) / 0.45f, 0f, 1f);
@@ -2243,7 +2247,7 @@ internal static partial class SyncshellCommunityView
             DrawIdentity(profile, group, texturePrefix, accent, shellName, scale, edit, followerCount,
                 new Vector2(apronMin.X + pad, identityTop),
                 apronMin.X + pad + avatarSize + 10f * scale, apronMax.X - pad,
-                avatarSize, onBanner: banner != null, page: page);
+                avatarSize, onBanner: true, page: page);
             if (edit?.CanEditIdentity == true)
             {
                 var hitMin = new Vector2(apronMin.X, pos.Y + geom.PadY);

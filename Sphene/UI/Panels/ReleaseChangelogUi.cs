@@ -50,8 +50,8 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
 
         SizeConstraints = new()
         {
-            MinimumSize = new Vector2(600, 507),
-            MaximumSize = new Vector2(600, 507),
+            MinimumSize = new Vector2(700, 720),
+            MaximumSize = new Vector2(700, 720),
         };
         Flags |= ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse;
 
@@ -59,6 +59,9 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         {
             _version = msg.CurrentVersion;
             WindowName = $"Sphene Release Notes - {_version}";
+            // The startup popup always opens on the newest release - a selection left over
+            // from an embedded hub deep link must not outdate what this popup exists to show.
+            _selectedVersion = null;
             _pendingExpandVersion = string.Empty;
             IsOpen = true;
 
@@ -145,41 +148,48 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         Mediator.Publish(new ReleaseChangelogClosedMessage());
     }
 
+    /// <summary>The page's "?" help lives in the chrome title bar next to the close
+    /// button - the window title already names the page, so no in-content header row
+    /// carries the affordance.</summary>
+    protected override IReadOnlyList<SpheneUI.Chrome.TitleBarButton>? ChromeRightButtons
+    {
+        get
+        {
+            var buttons = new List<SpheneUI.Chrome.TitleBarButton>
+            {
+                new(FontAwesomeIcon.Question, "About this page",
+                    () => SpheneUI.Popups.ToggleFlyout("pagehelp:changelog"))
+            };
+            if (ShowCloseButton)
+            {
+                buttons.Add(new SpheneUI.Chrome.TitleBarButton(FontAwesomeIcon.Times, "Close", () => IsOpen = false));
+            }
+
+            return buttons;
+        }
+    }
+
     protected override void DrawInternal()
     {
         if (_uiShared.IsInGpose)
             return;
 
-        var childBg = ImGui.GetStyle().Colors[(int)ImGuiCol.ChildBg];
-        var opaqueChildBg = new Vector4(childBg.X, childBg.Y, childBg.Z, 1f);
-
-        SpheneUI.Layout.PageHeader("Release Notes", "changelog", () =>
+        if (SpheneUI.Popups.BeginFlyout("pagehelp:changelog"))
         {
             SpheneUI.Text.MutedWrapped("What changed in this release - fixes, features and things worth knowing.", ImGui.GetCursorPosX() + 320f * SpheneUI.Scale);
-        });
+            SpheneUI.Popups.EndFlyout();
+        }
 
         DrawControls();
 
-        var footerHeight = ImGui.GetFrameHeightWithSpacing() + (ImGui.GetStyle().ItemSpacing.Y * 2f) + (ImGuiHelpers.GlobalScale * 6f);
-        var changelogPaneHeight = SpheneUI.Layout.FillToViewBottomHeight(footerHeight);
-        using (ImRaii.PushColor(ImGuiCol.ChildBg, ImGui.GetColorU32(opaqueChildBg)))
-        {
-            var scrollBegun = SpheneUI.Layout.BeginScrollArea("ChangelogPane", new Vector2(-1, changelogPaneHeight), border: true,
-                windowFlags: ImGuiWindowFlags.NoNav
-                    | ImGuiWindowFlags.NoScrollbar
-                    | ImGuiWindowFlags.NoScrollWithMouse);
-            if (scrollBegun)
-            {
-                var childWindowPos = ImGui.GetWindowPos();
-                var childWindowSize = ImGui.GetWindowSize();
-                DrawSpheneWatermark(ImGui.GetWindowDrawList(), childWindowPos, childWindowPos + childWindowSize, 0.09f, -0.06f);
-                DrawReleaseList(includeFutureReleases: false);
-            }
-            SpheneUI.Layout.EndScrollArea();
-        }
+        DrawReleaseList(includeFutureReleases: false, standalone: true);
 
         SpheneUI.Layout.Separator();
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.Row);
+        var closeW = SpheneUI.Controls.SegAutoWidth("Okay close!",
+            FontAwesomeIcon.Check, ImGui.GetFrameHeight());
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX()
+            + MathF.Max(0f, ImGui.GetContentRegionAvail().X - closeW));
         if (SpheneUI.Controls.PrimaryButton("Okay close!", FontAwesomeIcon.Check))
         {
             IsOpen = false;
@@ -203,7 +213,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
                     | ImGuiWindowFlags.NoScrollbar
                     | ImGuiWindowFlags.NoScrollWithMouse))
         {
-            DrawReleaseList(includeFutureReleases: true);
+            DrawReleaseList(includeFutureReleases: true, standalone: false);
             SpheneUI.Layout.EndScrollArea();
         }
     }
@@ -268,7 +278,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     private float _colScrollWinH;
     private readonly HashSet<string> _expandedGroups = new(StringComparer.Ordinal);
 
-    private void DrawReleaseList(bool includeFutureReleases)
+    private void DrawReleaseList(bool includeFutureReleases, bool standalone)
     {
         if (_loading)
         {
@@ -303,6 +313,12 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             string.Equals(e.Version, _selectedVersion, StringComparison.Ordinal));
         sel ??= list[0];
         _selectedVersion = sel.Version;
+
+        if (standalone)
+        {
+            DrawStandaloneChangelog(list, sel);
+            return;
+        }
 
         // No outer scroll, no table - two sibling scroll areas positioned per column (DESIGN.md column rule:
         // SetCursorScreenPos + ContentBounds, never nested scroll children inside scroll cells).
@@ -356,6 +372,106 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
 
         ImGui.SetCursorScreenPos(new Vector2(origin.X,
             origin.Y + _colScrollH));
+    }
+
+    /// <summary>
+    /// Standalone popup layout: the version sidebar becomes a full-width dropdown above the
+    /// detail pane - the newest visible release is selected by default, older versions stay
+    /// reachable through the dropdown without costing permanent horizontal space.
+    /// </summary>
+    private void DrawStandaloneChangelog(List<ReleaseChangelogViewEntry> list,
+        ReleaseChangelogViewEntry sel)
+    {
+        // Fixed header zone: hero + description card stay pinned while highlights and
+        // changelog scroll underneath. The column rides the window's true content
+        // column (probed via a zero-size Dummy - the entry cursor sits indented) so
+        // both sides keep the same slim inset the footer button has. The scroll child
+        // is positioned at the column edge directly - a Dummy in between would snap
+        // the cursor back to the column start and misalign it.
+        var scale = ImGuiHelpers.GlobalScale;
+        var footerHeight = ImGui.GetFrameHeightWithSpacing() + (ImGui.GetStyle().ItemSpacing.Y * 2f) + (scale * 6f);
+        var posBefore = ImGui.GetCursorScreenPos();
+        ImGui.Dummy(Vector2.Zero);
+        var colX = ImGui.GetCursorScreenPos().X;
+        ImGui.SetCursorScreenPos(new Vector2(colX, posBefore.Y));
+        var contentR = ImGui.GetWindowPos().X + ImGui.GetWindowSize().X
+            - (colX - ImGui.GetWindowPos().X);
+        var colW = MathF.Max(60f * scale, contentR - colX);
+        SpheneUI.ContentBounds.Push(new Vector2(colX, contentR));
+        DrawReleaseHero(sel, list, colW);
+        SpheneUI.ContentBounds.Pop();
+        ImGui.SetCursorScreenPos(new Vector2(colX,
+            ImGui.GetCursorScreenPos().Y + SpheneUI.Spacing.X4.Scaled));
+        var detailH = SpheneUI.Layout.FillToViewBottomHeight(footerHeight);
+        if (SpheneUI.Layout.BeginScrollArea("rel-det-scroll-standalone",
+                new Vector2(colW, detailH), border: false))
+        {
+            DrawReleaseSections(sel);
+            SpheneUI.Layout.EndScrollArea();
+        }
+    }
+
+    /// <summary>
+    /// Version dropdown docked to a top-right anchor - over the banner hero when one
+    /// exists, otherwise right-aligned in a slim flow row so bannerless releases keep
+    /// the picker at the same spot. The width hugs the selected entry's label.
+    /// </summary>
+    private void DrawVersionPicker(List<ReleaseChangelogViewEntry> list,
+        ReleaseChangelogViewEntry sel, float rightX, float topY, float maxWidth)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var preview = FormatVersionOption(sel, ReferenceEquals(sel, list[0]));
+        var framePad = ImGui.GetStyle().FramePadding.X;
+        var textW = ImGui.CalcTextSize(preview).X;
+        var width = MathF.Min(maxWidth, textW + framePad * 2f + 30f * scale);
+        width = MathF.Max(width, 120f * scale);
+        if (textW + framePad * 2f + 30f * scale > maxWidth)
+        {
+            preview = SpheneUI.Text.Ellipsize(preview, maxWidth - framePad * 2f - 30f * scale);
+        }
+
+        var resume = ImGui.GetCursorScreenPos();
+        ImGui.SetCursorScreenPos(new Vector2(rightX - width, topY));
+        if (SpheneUI.Controls.BeginComboBox("##rel-ver-picker", preview, width))
+        {
+            for (var i = 0; i < list.Count; i++)
+            {
+                var entry = list[i];
+                var label = $"{FormatVersionOption(entry, i == 0)}##relvp_{entry.Version}";
+                if (SpheneUI.Controls.Selectable(label,
+                        string.Equals(entry.Version, sel.Version, StringComparison.Ordinal)))
+                {
+                    _selectedVersion = entry.Version;
+                }
+            }
+            SpheneUI.Controls.EndComboBox();
+        }
+        SpheneUI.AttachTooltip("Pick which release notes to read - the newest release is selected by default.");
+        var itemMax = ImGui.GetItemRectMax();
+        ImGui.SetCursorScreenPos(resume);
+        if (topY >= resume.Y)
+        {
+            // Flow row (no banner): reserve the row height in the normal layout.
+            ImGui.SetCursorScreenPos(new Vector2(resume.X, itemMax.Y));
+        }
+    }
+
+    private static string FormatVersionOption(ReleaseChangelogViewEntry entry, bool isLatest)
+    {
+        var label = $"v{entry.Version}";
+        if (isLatest)
+        {
+            label += "  ·  Latest";
+        }
+        if (entry.IsPrerelease)
+        {
+            label += "  ·  Testbuild";
+        }
+        if (!string.IsNullOrWhiteSpace(entry.Date))
+        {
+            label += $"  ·  {FormatReleaseDate(entry.Date)}";
+        }
+        return label;
     }
 
     private void DrawReleaseRowItem(ReleaseChangelogViewEntry e,
@@ -453,7 +569,23 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
     }
 
-    private void DrawReleaseDetail(ReleaseChangelogViewEntry e)
+    private void DrawReleaseDetail(ReleaseChangelogViewEntry e,
+        List<ReleaseChangelogViewEntry>? pickerList = null)
+    {
+        DrawReleaseHero(e, pickerList);
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+        DrawReleaseSections(e);
+    }
+
+    /// <summary>
+    /// Banner hero with the release info overlay plus the description card. With a
+    /// banner the two share one outline: the side strokes continue straight down past
+    /// the hero's (still fully rounded) bottom edge into the card - the banner keeps
+    /// its own rounded bottom edge as an inner "tab" line. The card surface extends
+    /// up behind the hero so the corner scoops read as one grown surface.
+    /// </summary>
+    private void DrawReleaseHero(ReleaseChangelogViewEntry e,
+        List<ReleaseChangelogViewEntry>? pickerList = null, float contentW = -1f)
     {
         var accent = SpheneUI.Theme.Current.AccentCyan;
         var scale = ImGuiHelpers.GlobalScale;
@@ -469,46 +601,71 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             : !string.IsNullOrWhiteSpace(e.Title) ? e.Title : string.Empty;
         var hasDesc = !string.IsNullOrWhiteSpace(heroText);
         var lineH = ImGui.GetTextLineHeight();
+        var nd = hasDesc ? NormalizeDescription(heroText) : string.Empty;
+        var important = hasDesc
+            && nd.Contains("!!IMPORTANT!!", StringComparison.Ordinal);
+        var fuseDesc = wrap != null && hasDesc && !important;
+        var heroRnd = 10f * scale;
+        var leftX = ImGui.GetCursorScreenPos().X;
+        var bw = contentW > 0f ? contentW : ImGui.GetContentRegionAvail().X;
+        var cardPad = 12f * scale;
+
+        // Measure the fused card early - its surface is laid down before the hero so
+        // the artwork's rounded bottom corners reveal card, not window background.
+        List<string>? fusedLines = null;
+        var fusedCardH = 0f;
+        if (fuseDesc)
+        {
+            fusedLines = WrapDescriptionLines(nd, bw - cardPad * 2f);
+            fusedCardH = cardPad * 2f + fusedLines.Count * lineH;
+        }
 
         if (wrap != null)
         {
-            var bw = ImGui.GetContentRegionAvail().X;
-            var bh = MathF.Min(bw * 0.30f, 190f * scale);
+            var bh = MathF.Min(bw * 0.24f, 148f * scale);
+            var heroTop = ImGui.GetCursorScreenPos().Y;
+            if (fuseDesc)
+            {
+                dl.AddRectFilled(new Vector2(leftX, heroTop + bh - heroRnd),
+                    new Vector2(leftX + bw, heroTop + bh + fusedCardH),
+                    SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.Surface),
+                    heroRnd, ImDrawFlags.RoundCornersBottom);
+            }
             ImGui.Dummy(new Vector2(bw, bh));
             var min = ImGui.GetItemRectMin();
             var max = ImGui.GetItemRectMax();
-            var rnd = 10f * scale;
+            var heroMaxY = max.Y;
+            var rnd = heroRnd;
             SpheneUI.Media.ImageInRect(dl, wrap, min, max, ImageFit.Cover,
                 rounding: rnd);
 
-            var darkL = new Vector4(0f, 0f, 0f, 0.88f);
-            var darkL32 = SpheneUI.ColorUtils.ToU32(darkL);
-            var darkB = new Vector4(0f, 0f, 0f, 0.55f);
+            // Flat tint plus a bottom scrim - the artwork stays visible while the
+            // overlaid text keeps its contrast even over the bright parts.
+            var darkB = new Vector4(0f, 0f, 0f, 0.85f);
             var clear = new Vector4(0f, 0f, 0f, 0f);
-            SpheneUI.Media.FillRoundedGradient(dl, min,
-                new Vector2(min.X + bw * 0.34f, max.Y), darkL, darkL, darkL, darkL,
-                rnd, ImDrawFlags.RoundCornersLeft);
-            dl.AddRectFilledMultiColor(
-                new Vector2(min.X + bw * 0.34f, min.Y),
-                new Vector2(min.X + bw * 0.78f, max.Y),
-                darkL32, 0u, 0u, darkL32);
+            var flatTint = new Vector4(0f, 0f, 0f, 0.34f);
+            SpheneUI.Media.FillRoundedGradient(dl, min, max,
+                flatTint, flatTint, flatTint, flatTint, rnd);
             SpheneUI.Media.FillRoundedGradient(dl,
-                new Vector2(min.X, min.Y + bh * 0.6f), max,
+                new Vector2(min.X, min.Y + bh * 0.15f), max,
                 clear, clear, darkB, darkB, rnd, ImDrawFlags.RoundCornersBottom);
-            dl.AddRect(min, max, SpheneUI.ColorUtils.ToU32(
-                SpheneUI.ColorUtils.WithAlpha(accent, 0.35f)), rnd);
+            if (!fuseDesc)
+            {
+                dl.AddRect(min, max, SpheneUI.ColorUtils.ToU32(
+                    SpheneUI.ColorUtils.WithAlpha(accent, 0.35f)), rnd);
+            }
 
-            var pad2 = 16f * scale;
+            var pad2 = 14f * scale;
             var white = SpheneUI.ColorUtils.ToU32(Vector4.One);
             var subWhite = SpheneUI.ColorUtils.ToU32(
                 new Vector4(1f, 1f, 1f, 0.82f));
             var font = ImGui.GetFont();
-            var verSize = lineH * 1.9f;
-            var blockH = verSize + lineH * 0.6f + lineH
-                + (hasDesc ? lineH * 1.9f : 0f);
-            var ty = min.Y + (bh - blockH) * 0.56f;
+            var verSize = lineH * 1.7f;
+            var hasTitle = !string.IsNullOrWhiteSpace(e.Title);
+            var blockH = verSize + lineH * 0.45f
+                + (hasTitle ? lineH * 1.15f : 0f) + lineH;
+            var ty = max.Y - pad2 * 0.75f - blockH;
             var tx = min.X + pad2;
-            var descW = bw * 0.55f - pad2;
             var verText = $"v{e.Version}";
             var verW = ImGui.CalcTextSize(verText).X * (verSize / lineH);
 
@@ -528,42 +685,89 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
                     badgeY + (bh2 - lineH) * 0.5f),
                 SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 1f)), badge);
 
-            var dateY = ty + verSize + lineH * 0.55f;
+            var lineY = ty + verSize + lineH * 0.4f;
+            if (hasTitle)
+            {
+                dl.PushClipRect(new Vector2(tx, lineY),
+                    new Vector2(max.X - pad2, lineY + lineH * 1.2f), true);
+                dl.AddText(new Vector2(tx, lineY), white, e.Title);
+                dl.PopClipRect();
+                lineY += lineH * 1.15f;
+            }
             if (!string.IsNullOrWhiteSpace(e.Date))
             {
-                dl.AddText(new Vector2(tx, dateY), subWhite,
+                dl.AddText(new Vector2(tx, lineY), subWhite,
                     FormatReleaseDate(e.Date));
             }
-            if (hasDesc)
+            if (pickerList != null)
             {
-                var nd = NormalizeDescription(heroText);
-                var lines = WrapText(nd, descW, 2);
-                var dy = dateY + lineH * 1.35f;
-                for (var i = 0; i < lines.Count; i++)
-                {
-                    dl.AddText(new Vector2(tx, dy + i * lineH), subWhite,
-                        lines[i]);
-                }
+                DrawVersionPicker(pickerList, e, max.X - 10f * scale,
+                    min.Y + 10f * scale, bw * 0.55f);
             }
-            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
-        }
-        else if (hasDesc)
-        {
-            SpheneUI.Layout.SectionCard(() =>
+            if (fuseDesc && fusedLines != null)
             {
-                var nd = NormalizeDescription(e.Description);
-                if (!TryDrawImportantCallout(nd))
-                {
-                    SpheneUI.Text.MutedWrapped(nd);
-                }
-            }, title: "Description", icon: FontAwesomeIcon.AlignLeft);
+                // Flush attachment: rewind past the inter-item spacing so the card
+                // shares the hero's bottom edge exactly, then drop the text into the
+                // surface that was already laid down behind the artwork.
+                ImGui.SetCursorScreenPos(new Vector2(min.X, heroMaxY));
+                ImGui.Dummy(new Vector2(bw, fusedCardH));
+                var cardMin = ImGui.GetItemRectMin();
+                var cardMax = ImGui.GetItemRectMax();
+                DrawDescriptionLines(fusedLines, cardMin, cardPad, lineH);
+
+                var outline = SpheneUI.ColorUtils.ToU32(
+                    SpheneUI.ColorUtils.WithAlpha(accent, 0.35f));
+                dl.AddRect(min, cardMax, outline, heroRnd);
+                dl.AddLine(new Vector2(min.X + heroRnd, heroMaxY),
+                    new Vector2(max.X - heroRnd, heroMaxY), outline);
+                dl.PathArcTo(new Vector2(min.X + heroRnd, heroMaxY - heroRnd),
+                    heroRnd, MathF.PI * 0.5f, MathF.PI);
+                dl.PathStroke(outline, ImDrawFlags.None, 1f);
+                dl.PathArcTo(new Vector2(max.X - heroRnd, heroMaxY - heroRnd),
+                    heroRnd, 0f, MathF.PI * 0.5f);
+                dl.PathStroke(outline, ImDrawFlags.None, 1f);
+            }
+            else
+            {
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            }
         }
+
+        // Bannerless releases keep the picker at the same top-right spot in a slim row.
+        if (pickerList != null && wrap == null)
+        {
+            var rowY = ImGui.GetCursorScreenPos();
+            DrawVersionPicker(pickerList, e,
+                leftX + bw, rowY.Y, bw * 0.55f);
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+        }
+
+        // The description sits in a plain surface card - no title, no icon.
+        if (hasDesc)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(leftX,
+                ImGui.GetCursorScreenPos().Y));
+            if (important)
+            {
+                DrawImportantCallout(nd);
+            }
+            else if (!fuseDesc)
+            {
+                DrawDescriptionCard(nd, heroRnd, bw);
+            }
+        }
+    }
+
+    private void DrawReleaseSections(ReleaseChangelogViewEntry e)
+    {
+        var accent = SpheneUI.Theme.Current.AccentCyan;
+        var scale = ImGuiHelpers.GlobalScale;
 
         if (e.Highlights.Count > 0)
         {
             SpheneUI.Layout.SectionCard(() =>
             {
-                SpheneUI.Layout.CardGrid(e.Highlights, 200f * scale,
+                SpheneUI.Layout.CardGrid(e.Highlights, 290f * scale,
                     (hl, i) => DrawHighlightCard(hl, accent));
             }, title: "Highlights", icon: FontAwesomeIcon.Star);
         }
@@ -782,16 +986,83 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         return FontAwesomeIcon.Sync;
     }
 
+    /// <summary>Wraps the normalized description - explicit newlines are paragraph
+    /// breaks, each paragraph wraps without a line cap so nothing truncates.</summary>
+    private static List<string> WrapDescriptionLines(string nd, float textW)
+    {
+        var lines = new List<string>();
+        foreach (var para in nd.Split('\n'))
+        {
+            var trimmed = para.Trim();
+            if (trimmed.Length == 0)
+            {
+                lines.Add(string.Empty);
+                continue;
+            }
+            lines.AddRange(SpheneUI.Text.WrapLines(trimmed, textW, int.MaxValue));
+        }
+        return lines;
+    }
+
+    private static void DrawDescriptionLines(List<string> lines, Vector2 min,
+        float pad, float lineH)
+    {
+        var dl = ImGui.GetWindowDrawList();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Length == 0)
+            {
+                continue;
+            }
+            dl.AddText(new Vector2(min.X + pad, min.Y + pad + i * lineH),
+                SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted), lines[i]);
+        }
+    }
+
+    /// <summary>Standalone (bannerless) plain surface card for the description -
+    /// full-width flowing text, measured height, no title or icon.</summary>
+    private static void DrawDescriptionCard(string nd, float rnd, float width = -1f)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var pad = 12f * scale;
+        var lineH = ImGui.GetTextLineHeight();
+        var dl = ImGui.GetWindowDrawList();
+        var w = width > 0f ? width : ImGui.GetContentRegionAvail().X;
+        var lines = WrapDescriptionLines(nd, w - pad * 2f);
+        var h = pad * 2f + lines.Count * lineH;
+
+        ImGui.Dummy(new Vector2(w, h));
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        dl.AddRectFilled(min, max, SpheneUI.ColorUtils.ToU32(
+            SpheneUI.Colors.Surface), rnd);
+        dl.AddRect(min, max, SpheneUI.ColorUtils.ToU32(
+            SpheneUI.ColorUtils.WithAlpha(SpheneUI.Colors.Border, 0.5f)), rnd);
+        DrawDescriptionLines(lines, min, pad, lineH);
+        ImGui.SetCursorScreenPos(new Vector2(min.X, max.Y));
+    }
+
     private static void DrawHighlightCard(ReleaseHighlightView hl,
         Vector4 accent)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var pad = 10f * scale;
         var lineH = ImGui.GetTextLineHeight();
-        var chip = 26f * scale;
-        var h = chip + lineH * 2.6f + pad * 2.2f;
+        var chip = 24f * scale;
         var dl = ImGui.GetWindowDrawList();
         var cellW = ImGui.GetContentRegionAvail().X;
+
+        // Height is measured from the actually wrapped text - fixed-height cards
+        // either ellipsized real texts or wasted empty space on short ones.
+        var textW = cellW - pad * 2f;
+        var lines = !string.IsNullOrWhiteSpace(hl.Text)
+            ? WrapText(hl.Text, textW, 4)
+            : new List<string>();
+        var textBlockH = lines.Count > 0
+            ? 6f * scale + lines.Count * lineH
+            : 0f;
+        var h = pad * 2f + chip + textBlockH;
+
         ImGui.Dummy(new Vector2(cellW, h));
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
@@ -811,16 +1082,12 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextPrimary),
             SpheneUI.Text.Ellipsize(hl.Title, max.X - titleX - pad));
 
-        if (!string.IsNullOrWhiteSpace(hl.Text))
+        for (var i = 0; i < lines.Count; i++)
         {
-            var textY = chipMin.Y + chip + 6f * scale;
-            var lines = WrapText(hl.Text, max.X - min.X - pad * 2f, 2);
-            for (var i = 0; i < lines.Count; i++)
-            {
-                dl.AddText(new Vector2(min.X + pad, textY + i * lineH),
-                    SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted),
-                    lines[i]);
-            }
+            dl.AddText(new Vector2(min.X + pad,
+                    chipMin.Y + chip + 6f * scale + i * lineH),
+                SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextMuted),
+                lines[i]);
         }
         ImGui.SetCursorScreenPos(new Vector2(min.X, max.Y));
     }
@@ -883,46 +1150,12 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         return SpheneUI.Colors.Accent;
     }
 
-    private static bool TryDrawImportantCallout(string description)
+    private static void DrawImportantCallout(string description)
     {
         const string token = "!!IMPORTANT!!";
-        if (string.IsNullOrWhiteSpace(description)
-            || !description.Contains(token, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
         var text = description.Replace(token, string.Empty, StringComparison.Ordinal).Trim();
         SpheneUI.Layout.Callout(text, FontAwesomeIcon.ExclamationTriangle,
             SpheneUI.Colors.Warning, "Important");
-        return true;
-    }
-
-    private void DrawSpheneWatermark(ImDrawListPtr drawList, Vector2 rectMin, Vector2 rectMax, float alpha, float verticalOffsetFactor)
-    {
-        try
-        {
-            var logoWrap = SpheneBrandIcons.SpheneLogo();
-            if (logoWrap == null)
-                return;
-
-            var regionSize = rectMax - rectMin;
-            if (regionSize.X <= 1f || regionSize.Y <= 1f)
-                return;
-
-            var side = MathF.Min(regionSize.X, regionSize.Y) * 0.9f;
-            var center = rectMin + (regionSize * 0.5f) + new Vector2(0f, regionSize.Y * verticalOffsetFactor);
-            var half = new Vector2(side * 0.5f, side * 0.5f);
-            var pMin = center - half;
-            var pMax = center + half;
-
-            var tint = new Vector4(1f, 1f, 1f, Math.Clamp(alpha, 0f, 1f));
-            SpheneUI.Media.ImageInRect(drawList, logoWrap, pMin, pMax, ImageFit.Stretch, tint);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Failed to draw Sphene watermark");
-        }
     }
 
     private static Version ParseVersionSafe(string? v)

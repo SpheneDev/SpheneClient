@@ -151,6 +151,50 @@ public static partial class SpheneBrandIcons
     }
 
     /// <summary>
+    /// Draws a centered brand glyph button with a tinted fill and a fine outline in the brand accent color.
+    /// The outline is produced by shifted silhouette passes behind the fill, so the original alpha artwork stays unchanged.
+    /// </summary>
+    public static bool OutlinedIconButton(Brand brand, string id,
+        float size, Vector4 fillTint, string? tooltip = null, float glyphScale = 0.60f)
+    {
+        ImGui.PushID(id);
+        var pos = ImGui.GetCursorScreenPos();
+        var result = ImGui.InvisibleButton($"##outlinedBrandBtn{id}", new Vector2(size, size));
+        var hovered = ImGui.IsItemHovered();
+        var texture = GetTexture(brand);
+        if (texture != null)
+        {
+            var glyphSize = size * glyphScale;
+            var glyphMin = pos + new Vector2((size - glyphSize) * 0.5f);
+            var glyphMax = glyphMin + new Vector2(glyphSize);
+            var outline = hovered ? GetBrandHoverColor(brand) : GetBrandColor(brand);
+            var outlineWidth = MathF.Max(1f, size * 0.03f);
+            var diagonal = outlineWidth * 0.70710678f;
+            var drawList = ImGui.GetWindowDrawList();
+
+            for (var y = -1; y <= 1; y++)
+            {
+                for (var x = -1; x <= 1; x++)
+                {
+                    if (x == 0 && y == 0) continue;
+                    var useDiagonal = x != 0 && y != 0;
+                    var offset = new Vector2(x * (useDiagonal ? diagonal : outlineWidth),
+                        y * (useDiagonal ? diagonal : outlineWidth));
+                    SpheneUI.Media.ImageInRect(drawList, texture,
+                        glyphMin + offset, glyphMax + offset, ImageFit.Stretch, outline);
+                }
+            }
+
+            SpheneUI.Media.ImageInRect(drawList, texture, glyphMin, glyphMax,
+                ImageFit.Stretch, fillTint);
+        }
+        if (tooltip != null && hovered)
+            SpheneUI.AttachTooltip(tooltip);
+        ImGui.PopID();
+        return result;
+    }
+
+    /// <summary>
     /// One button split down the middle: left half Patreon (supporter-perks path), right half perks preview -
     /// breathing pulse, per-half hover, shared by setup and supporter page. Returns (patreon hit, perks hit).
     /// </summary>

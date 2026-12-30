@@ -2202,8 +2202,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var utilityPlateMaxX = controlPlateMin.X - groupGap;
         var bellX = utilityPlateMaxX - groupPaddingX - btnSize;
         var spheneX = bellX - utilityGap - btnSize;
-        var kofiX = spheneX - utilityGap - btnSize;
-        var discordX = kofiX - utilityGap - btnSize;
+        var patreonX = spheneX - utilityGap - btnSize;
+        var discordX = patreonX - utilityGap - btnSize;
         var updateAvailable = _hubUpdateInfo?.IsUpdateAvailable == true;
         var updateX = discordX - utilityGap - btnSize;
         var utilityPlateMin = new Vector2(
@@ -2255,9 +2255,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             Util.OpenLink("https://discord.gg/GbnwsP2XsF");
         }
-        ImGui.SetCursorScreenPos(new Vector2(kofiX, btnY));
-        if (SpheneBrandIcons.IconButton(SpheneBrandIcons.Brand.Patreon, "hub-patreon",
-                btnSize, tooltip: "Supporter perks unlock via Patreon - see what it gets you"))
+        ImGui.SetCursorScreenPos(new Vector2(patreonX, btnY));
+        if (SpheneBrandIcons.OutlinedIconButton(SpheneBrandIcons.Brand.Patreon, "hub-patreon",
+                btnSize, Vector4.One, tooltip: "Supporter perks unlock via Patreon - see what it gets you"))
         {
             _supporterStudio.OpenUnlockWindow();
         }
