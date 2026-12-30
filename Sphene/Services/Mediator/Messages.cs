@@ -230,6 +230,13 @@ public enum FriendHubSubPage
     Chat = 3,
     Activity = 4
 }
+
+/// <summary>Public-profile tab - matches SpheneHubUi's public profile tab order; carried through HubLocation.SubPage.</summary>
+public enum PublicProfileSubPage
+{
+    Profile = 0,
+    Chat = 1
+}
 public record OpenSpheneHubMessage(SpheneHubPage? Page = null, string? GroupGid = null, Pair? Friend = null, bool EditProfile = false, SyncshellHubSubPage? SyncshellSub = null,
     /// <summary>Prefill target for the Join subpage - discovery CTAs hand the shell gid straight to the join flow.</summary>
     string? JoinGid = null,

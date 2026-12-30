@@ -95,6 +95,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private (string OwnerUid, long Id)? _openChronicle;
     private readonly PublicProfileService _publicProfiles;
     private string? _publicUid;
+    private int _publicProfileTab;
+    private readonly List<SpheneUI.Controls.TabItem> _publicTabItems = [];
     private byte[] _publicAvatarBytes = [];
     private byte[] _publicBannerBytes = [];
     private string? _publicAvatarB64;
@@ -413,7 +415,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             else if (msg.PublicProfileUid is { } pubUid)
             {
                 NavigateTo(new HubLocation(SpheneHubPage.PublicProfile, null, null,
-                    PublicUid: pubUid, ChroniclePostId: msg.ChroniclePostId,
+                    msg.SubPage, PublicUid: pubUid, ChroniclePostId: msg.ChroniclePostId,
                     FocusCommentId: msg.FocusCommentId, OpenDiscussion: msg.OpenDiscussion));
             }
             else if (msg.ChroniclePostId is { } chronId)
@@ -1317,6 +1319,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 // Profile-tab surfaces carry their tab in SubPage so back/forward lands on the same tab.
                 SpheneHubPage.Friends => _pendingFriendTab ?? _friendPageTab,
                 SpheneHubPage.Profile => _profilePageTab,
+                SpheneHubPage.PublicProfile => _publicProfileTab,
                 _ => null
             },
             _activePage == SpheneHubPage.Housing ? _housingPageView.SelectedKey : null,
@@ -1524,6 +1527,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _publicBannerBytes = [];
             _publicAvatarB64 = null;
             _publicBannerB64 = null;
+            _publicProfileTab = 0;
         }
         _publicUid = nextPublicUid;
         if (target.ChroniclePostId is { } chronId)
@@ -1634,6 +1638,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 case SpheneHubPage.Community:
                     _communityTab = 0;
                     break;
+                case SpheneHubPage.PublicProfile:
+                    _publicProfileTab = 0;
+                    break;
             }
         }
         if (target.SubPage is { } subPage)
@@ -1676,6 +1683,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     break;
                 case SpheneHubPage.Community:
                     _communityTab = Math.Clamp(subPage, 0, 7);
+                    break;
+                case SpheneHubPage.PublicProfile:
+                    _publicProfileTab = Math.Clamp(subPage, 0,
+                        (int)PublicProfileSubPage.Chat);
                     break;
                 case SpheneHubPage.Friends:
                     _pendingFriendTab = Math.Clamp(subPage, 0, 4);
@@ -7033,10 +7044,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return null;
     }
 
-    /// <summary>Direct messages - history bubbles, fixed-height scroll area, send row at the bottom; opening marks the conversation read.</summary>
-    private void DrawFriendChat(Pair pair, Vector4 accent)
+    /// <summary>Direct messages - history bubbles, fixed-height scroll area, send row at the bottom; opening marks the conversation read. Works for pairs and public-profile contacts alike - everything below is uid-keyed.</summary>
+    private void DrawFriendChat(UserData user, Vector4 accent)
     {
-        var uid = pair.UserData.UID;
+        var uid = user.UID;
         var scale = SpheneUI.Scale;
         _chatService.EnsureHistory(uid);
         _chatService.MarkOpen(uid, ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows));
@@ -7277,7 +7288,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             if (items.Count == 0)
             {
                 SpheneUI.Layout.EmptyState(FontAwesomeIcon.CommentDots,
-                    "No messages yet", $"Say hi to {pair.UserData.AliasOrUID}.");
+                    "No messages yet", $"Say hi to {user.AliasOrUID}.");
             }
             var padX = 10f * scale;
             var padY = 7f * scale;
@@ -7437,7 +7448,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         SpheneUI.Layout.EndScrollArea(fadeStrength: chatAlpha);
 
-        DrawChatSecurityStrip(pair, uid);
+        DrawChatSecurityStrip(user, uid);
 
         var sealedBlocked = canSeal == false;
         if (_chatEmojiQueue.ConsumeRefocus())
@@ -7548,7 +7559,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         if (sealedBlocked)
         {
             SpheneUI.Text.Muted(
-                $"Encryption keys are not available for {pair.UserData.AliasOrUID} yet " +
+                $"Encryption keys are not available for {user.AliasOrUID} yet " +
                 "(they may need to update Sphene). Messages can't be sent without encryption.");
         }
     }
@@ -7860,7 +7871,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
     /// <summary>Encryption status line plus a verify affordance - honest about legacy plaintext and undecryptable rows.</summary>
-    private void DrawChatSecurityStrip(Pair pair, string uid)
+    private void DrawChatSecurityStrip(UserData user, string uid)
     {
         var items = _chatService.History(uid);
         var hasPlain = false;
@@ -7919,14 +7930,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.Text.Muted(label + (hasLocked
             ? " · some messages can't be decrypted here"
             : string.Empty));
-        DrawChatVerifyPopup(pair, uid);
+        DrawChatVerifyPopup(user, uid);
     }
 
     private readonly ConcurrentDictionary<string, (Task<string?> Task, DateTime At)>
         _chatSafetyNumbers = new(StringComparer.Ordinal);
 
     /// <summary>Verification popup - pairwise safety number plus peer key fingerprint, recomputed at most every 30s.</summary>
-    private void DrawChatVerifyPopup(Pair pair, string uid)
+    private void DrawChatVerifyPopup(UserData user, string uid)
     {
         var popupId = "chat-verify##" + uid;
         if (!SpheneUI.Popups.BeginStyled(popupId))
@@ -7944,7 +7955,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var task = cached.Task;
             var number = task.IsCompletedSuccessfully ? task.Result : null;
             var fingerprint = _chatService.PeerFingerprintFor(uid);
-            SpheneUI.Text.Muted($"Verify {pair.UserData.AliasOrUID}");
+            SpheneUI.Text.Muted($"Verify {user.AliasOrUID}");
             if (!task.IsCompleted)
             {
                 SpheneUI.Text.Muted("Resolving encryption keys...");
@@ -8054,7 +8065,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 if (nsfwGated) DrawNsfwGatePanel(accent); else DrawFriendProfileBlog(pair, accent);
                 break;
             case 3:
-                DrawFriendChat(pair, accent);
+                DrawFriendChat(pair.UserData, accent);
                 break;
             case 4:
                 DrawFriendActivity(pair, accent);
@@ -11546,6 +11557,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             : SpheneUI.Media.Texture(
                 $"public-banner:{_publicUid}:{ContentKey(_publicBannerB64)}",
                 () => _publicBannerBytes);
+        var isSelf = dto != null && string.Equals(dto.User.UID, _apiController.UID,
+            StringComparison.Ordinal);
         var actions = dto != null
             ? new List<SpheneUI.Profile.HeroAction>
             {
@@ -11555,18 +11568,50 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         ? "You follow this profile - click to unfollow"
                         : "Follow this profile's public Chronicles - no pair needed",
                     () => TogglePublicFollow(dto)),
-                new(FontAwesomeIcon.Flag, "Report",
-                    "Report this profile to the admin team",
-                    () => OpenContentReport(new ReportCreateDto(
-                        ReportTargetKind.Profile, 0, ReportReason.Spam,
-                        TargetUid: dto.User.UID,
-                        ContentSnapshotJson: ReportSnapshot.Profile(dto.User.UID,
-                            dto.User.Alias, profile.Description)))),
             }
             : null;
+        if (dto != null && !isSelf)
+        {
+            // Stranger DM entry - the chat lives on this page's Chat tab.
+            actions!.Add(new(FontAwesomeIcon.Comment, "Message",
+                $"Send {dto.User.AliasOrUID} a direct message - no pair needed",
+                () => NavigateTo(new HubLocation(SpheneHubPage.PublicProfile, null, null,
+                    (int)PublicProfileSubPage.Chat, PublicUid: dto.User.UID))));
+        }
+        if (dto != null)
+        {
+            actions!.Add(new(FontAwesomeIcon.Flag, "Report",
+                "Report this profile to the admin team",
+                () => OpenContentReport(new ReportCreateDto(
+                    ReportTargetKind.Profile, 0, ReportReason.Spam,
+                    TargetUid: dto.User.UID,
+                    ContentSnapshotJson: ReportSnapshot.Profile(dto.User.UID,
+                        dto.User.Alias, profile.Description)))));
+        }
         SpheneUI.Profile.Hero(name, string.Empty, profile, avatar, banner,
             profile.ProfileTheme.Value, accent, theme.AccentBlue,
             isNsfw: dto?.IsNsfw ?? false, actions: actions, host: heroHost);
+
+        // Profile/Chat split - the tab strip mirrors the friend view's pattern.
+        // Chat stays reachable on NSFW-gated profiles: contact is not content.
+        if (dto != null && !isSelf)
+        {
+            _publicTabItems.Clear();
+            _publicTabItems.Add(new SpheneUI.Controls.TabItem(FontAwesomeIcon.IdCard, "Profile"));
+            _publicTabItems.Add(new SpheneUI.Controls.TabItem(FontAwesomeIcon.Comment, "Chat"));
+            _publicProfileTab = Math.Clamp(_publicProfileTab, 0,
+                _publicTabItems.Count - 1);
+            var clickedTab = SpheneUI.Controls.TabBar("##public-tabs",
+                _publicTabItems, _publicProfileTab, accent);
+            if (clickedTab >= 0 && clickedTab != _publicProfileTab)
+            {
+                _publicProfileTab = clickedTab;
+            }
+        }
+        else
+        {
+            _publicProfileTab = 0;
+        }
     }
 
     /// <summary>Optimistic follow/unfollow with a busy guard and rollback.</summary>
@@ -11626,6 +11671,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 "Profile not public",
                 "This profile isn't shared in the Community Hub - it may be private, removed, or not supported by this server.",
                 "Back", NavigateBack, FontAwesomeIcon.ArrowLeft, accent);
+            return;
+        }
+        // The Chat tab bypasses the NSFW gate - it carries text only, and a
+        // message from an NSFW-profile owner must stay answerable.
+        if (_publicProfileTab == (int)PublicProfileSubPage.Chat)
+        {
+            DrawFriendChat(dto.User, accent);
             return;
         }
         if (_publicProfiles.IsNsfwGated(dto))

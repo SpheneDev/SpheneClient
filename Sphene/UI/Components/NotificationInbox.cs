@@ -363,6 +363,15 @@ internal static class NotificationInbox
                     null, chatPair, FriendSub: FriendHubSubPage.Chat));
                 inbox.Dismiss(i.Id);
             }
+            : item.Actor != null
+            ? (m, inbox, i) =>
+            {
+                // Not paired - stranger chats live on the public profile's Chat tab.
+                m.Publish(new OpenSpheneHubMessage(SpheneHubPage.PublicProfile,
+                    PublicProfileUid: item.Actor.UID,
+                    SubPage: (int)PublicProfileSubPage.Chat));
+                inbox.Dismiss(i.Id);
+            }
             : null,
         InboxKind.CrashReport when item.Payload is CrashArtifactInfo crash =>
             (m, inbox, i) => m.Publish(new OpenCrashSupportReportMessage(crash)),
