@@ -110,9 +110,13 @@ public class DrawGroupedGroupFolder : IDrawFolder
         if (group.IsOpen)
         {
             var bodyX = contMin.X + padX;
+            // ItemSize re-anchors every row to Pos.x + Indent.x, so a one-shot cursor
+            // placement only insets the first row - carry the inset via Indent instead.
+            var bodyIndent = bodyX - ImGui.GetCursorScreenPos().X;
             ImGui.SetCursorScreenPos(new Vector2(bodyX,
                 contentBottom + ImGui.GetStyle().ItemSpacing.Y));
             SpheneUI.ContentBounds.Push(new Vector2(bodyX, contMaxX - padX));
+            using var indent = ImRaii.PushIndent(bodyIndent, false);
             try
             {
                 if (group.HasVisiblePairs)

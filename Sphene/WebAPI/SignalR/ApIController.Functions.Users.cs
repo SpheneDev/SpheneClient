@@ -98,6 +98,14 @@ public partial class ApiController
             nameof(UserSearchPublicProfiles), dto).ConfigureAwait(false);
     }
 
+    /// <summary>Random pick of public profiles for the unsearched People tab - slim rows, same shape as search hits.</summary>
+    public async Task<List<PublicProfileSummaryDto>> UserGetPublicProfileSuggestions(int take)
+    {
+        if (!IsConnected) return [];
+        return await _spheneHub!.InvokeAsync<List<PublicProfileSummaryDto>>(
+            nameof(UserGetPublicProfileSuggestions), take).ConfigureAwait(false);
+    }
+
     public async Task<PublicProfileDto?> UserGetPublicProfile(UserDto dto)
     {
         var normalized = NormalizeIdentityInput(dto);

@@ -459,7 +459,7 @@ public static partial class SpheneUI
                     textMaxX - 8f * scale - bubbleMin.X - bubblePad.X * 2f);
                 if (bubbleInnerW >= 96f * scale)
                 {
-                    var maxTextH = lineH * 3f;
+                    var maxTextH = lineH * 2f;
                     var textSize = ImGui.CalcTextSize(profile.StatusMessage,
                         false, bubbleInnerW);
                     statusTruncated = textSize.Y > maxTextH + 1f;
@@ -467,6 +467,11 @@ public static partial class SpheneUI
                     bubbleMin.Y = MathF.Max(bannerMin.Y + 6f * scale,
                         rim.Y - trailY - bubbleH * 0.78f);
                     thoughtBubble = true;
+                    // A top-clamped bubble can still reach into the identity row - sink the
+                    // name block under the bubble instead of letting it be covered.
+                    var intrude = bubbleMin.Y + bubbleH + 4f * scale - textMin.Y;
+                    if (intrude > 0f)
+                        textMin.Y += intrude;
                 }
             }
             var columnMaxX = textMaxX;

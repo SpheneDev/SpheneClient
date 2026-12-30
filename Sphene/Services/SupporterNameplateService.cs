@@ -2509,16 +2509,28 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
                         };
                     }
                 }
-                var module0 = RaptureAtkModule.Instance();
-                var tex0 = module0 != null && module0->AtkFontManager.Gfd != null
-                    ? module0->AtkFontManager.Gfd->Texture : null;
-                _gfdSrv = tex0 != null ? (nint)tex0->D3D11ShaderResourceView : 0;
             }
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "[Nameplate] gfd capture failed");
             }
         }
+        // The gfd texture is game-owned and can be recreated across transitions (zone,
+        // cutscene) - a latched SRV pointer would dangle and crash the next AddRef.
+        // Re-read the live pointer every frame instead.
+        nint srv = 0;
+        try
+        {
+            var module0 = RaptureAtkModule.Instance();
+            var tex0 = module0 != null && module0->AtkFontManager.Gfd != null
+                ? module0->AtkFontManager.Gfd->Texture : null;
+            srv = tex0 != null ? (nint)tex0->D3D11ShaderResourceView : 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "[Nameplate] gfd srv pointer invalid this frame");
+        }
+        _gfdSrv = srv;
         if (_gfdSrv != 0 && baseSlot < _atlasTextures.Length)
         {
             _atlasTextures[baseSlot] = _gfdSrv;
@@ -3122,7 +3134,17 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         // Borrowed game SRV -
         // keep the COM resource alive until the registry resets or a released texture leaves a dangling pointer in the shader
         // (access violation).
-        SrvAddRef(srv);
+        try
+        {
+            SrvAddRef(srv);
+        }
+        catch (AccessViolationException ex)
+        {
+            // The snapshot pointer can already be dead when the game released the texture
+            // between capture and this registration - skip the slot instead of crashing.
+            _logger.LogDebug(ex, "[Nameplate] skipping dead SRV {Srv:X} key {Key:X}", srv, texKey);
+            return -1;
+        }
         _maskTexSrvs[_maskTexSrvCount] = srv;
         _maskTexKeys[_maskTexSrvCount] = texKey;
         return _maskTexSrvCount++;

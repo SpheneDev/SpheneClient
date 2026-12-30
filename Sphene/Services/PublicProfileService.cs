@@ -51,6 +51,13 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
     public bool SearchFailed => _store.SearchFailed;
     public bool SearchHasMore => _store.SearchHasMore;
 
+    /// <summary>How many public profiles the unsearched People tab offers.</summary>
+    public const int SuggestionCount = 8;
+    public IReadOnlyList<PublicProfileSummaryDto> Suggestions => _store.Suggestions;
+    public bool SuggestionsLoading => _store.SuggestionsLoading;
+    public bool SuggestionsFailed => _store.SuggestionsFailed;
+    public bool SuggestionsResolved => _store.SuggestionsResolved;
+
     /// <summary>
     /// Whether this server speaks the public-profile contract - additive capability;
     /// old servers report false and the surfaces stay hidden.
@@ -191,6 +198,41 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
     /// <summary>Clears the result list when the search surface closes.</summary>
     public void ClearSearch() => _store.ClearSearch();
 
+    /// <summary>
+    /// Lazy fetch for the unsearched People state - fires once; a failure retries at most
+    /// once per revalidation window so the open tab cannot spam requests. A landed pick
+    /// stays stable until invalidation or an explicit shuffle.
+    /// </summary>
+    public void EnsureSuggestionsRequested()
+    {
+        if (!Enabled) return;
+        if (_store.SuggestionsResolved && !_store.SuggestionsFailed) return;
+        var now = DateTime.UtcNow;
+        if (now - _suggestionsFetchedUtc < SearchRevalidation) return;
+        _suggestionsFetchedUtc = now;
+        _ = RefreshSuggestions();
+    }
+
+    /// <summary>Re-rolls the People pick - the shuffle affordance; dedupes a still-flying fetch.</summary>
+    public async Task RefreshSuggestions()
+    {
+        if (!Enabled) return;
+        if (!_store.TryBeginSuggestions(out var request)) return;
+        try
+        {
+            var rows = await _apiController.UserGetPublicProfileSuggestions(
+                SuggestionCount).ConfigureAwait(false);
+            _store.ApplySuggestions(request, rows);
+            _suggestionsFetchedUtc = DateTime.UtcNow;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Public profile suggestions failed");
+            _store.ApplySuggestionsFailure(request);
+        }
+        finally { _store.EndSuggestions(request); }
+    }
+
     /// <summary>The cached profile for uid - starts the fetch when missing or past the TTL; Resolved+null means "not available".</summary>
     public (bool Resolved, PublicProfileDto? Dto) EnsureProfile(string uid)
     {
@@ -215,6 +257,7 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
     /// <summary>Refresh chunk bound - 10 x 50-row requests cover 500 held results per pass.</summary>
     private const int MaxRefreshHops = 10;
     private DateTime _searchAppliedUtc = DateTime.MinValue;
+    private DateTime _suggestionsFetchedUtc = DateTime.MinValue;
 
     /// <summary>
     /// Follow/unfollow - optimistic flag flip, rollback on rejection;

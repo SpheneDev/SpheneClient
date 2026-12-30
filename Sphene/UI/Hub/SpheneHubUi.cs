@@ -1087,6 +1087,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     break;
                 case SpheneHubPage.PublicProfile:
                     DrawPublicProfilePage(accentCommunity);
+                    DrawProfileViewerOverlay();
                     break;
                 case SpheneHubPage.Profile:
                     DrawProfilePage(accentMe);
@@ -9178,6 +9179,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 .ConfigureAwait(false);
             if (result == null)
             {
+                if (index < _profileViewerImages.Count && _profileViewerImages[index].Id == img.Id)
+                {
+                    _profileViewerImages[index] = img;
+                }
                 return;
             }
             if (index < _profileViewerImages.Count && _profileViewerImages[index].Id == result.ImageId)
@@ -9201,6 +9206,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Profile photo like toggle failed");
+            if (index < _profileViewerImages.Count && _profileViewerImages[index].Id == img.Id)
+            {
+                _profileViewerImages[index] = img;
+            }
         }
     }
 
@@ -11809,9 +11818,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             var results = _publicProfiles.SearchResults;
             if (_publicSearchCommitted == null)
             {
-                SpheneUI.Layout.EmptyState(FontAwesomeIcon.Users,
-                    "Find people",
-                    "Profiles shared in the Community Hub show up here by display name.");
+                DrawPeopleSuggestions(accent);
                 return;
             }
             // A transport failure is its own state - never reads as "no matches".
@@ -11873,6 +11880,65 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             description:
                 "Search profiles shared in the Community Hub by display name.",
             accentColor: accent);
+    }
+
+    /// <summary>
+    /// The unsearched People state - a random pick of opted-in public profiles fetched once
+    /// per surface lifetime; the shuffle button re-rolls it. Rows are the same component as search hits.
+    /// </summary>
+    private void DrawPeopleSuggestions(Vector4 accent)
+    {
+        _publicProfiles.EnsureSuggestionsRequested();
+        var suggestions = _publicProfiles.Suggestions;
+        if (suggestions.Count == 0 && _publicProfiles.SuggestionsLoading)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                SpheneUI.Fx.SkeletonLine(0.85f - i * 0.12f);
+            }
+            return;
+        }
+        if (_publicProfiles.SuggestionsFailed && suggestions.Count == 0)
+        {
+            SpheneUI.Layout.EmptyState(FontAwesomeIcon.ExclamationTriangle,
+                "People list unavailable",
+                "The suggestions could not be loaded - try again now.",
+                "Retry", () => _ = _publicProfiles.RefreshSuggestions(),
+                FontAwesomeIcon.SyncAlt, accent);
+            return;
+        }
+        if (suggestions.Count == 0)
+        {
+            SpheneUI.Layout.EmptyState(FontAwesomeIcon.Users,
+                "Find people",
+                "Profiles shared in the Community Hub show up here by display name.");
+            return;
+        }
+
+        SpheneUI.Text.Muted("People to discover");
+        var shuffleW = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.SyncAlt).X;
+        var targetX = ImGui.GetCursorScreenPos().X
+            + ImGui.GetContentRegionAvail().X - shuffleW;
+        ImGui.SameLine(0f, targetX - ImGui.GetItemRectMax().X);
+        using (ImRaii.Disabled(_publicProfiles.SuggestionsLoading))
+        {
+            if (SpheneUI.Icons.Button(FontAwesomeIcon.SyncAlt))
+            {
+                _ = _publicProfiles.RefreshSuggestions();
+            }
+        }
+        SpheneUI.AttachTooltip("Show different people");
+        SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+
+        for (var i = 0; i < suggestions.Count; i++)
+        {
+            var hit = _publicProfiles.RedactIfNsfw(suggestions[i]);
+            if (i > 0)
+            {
+                SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
+            }
+            DrawPeopleSearchRow(hit);
+        }
     }
 
     /// <summary>One search-result row - opens the profile; the follow button is its own hit target.</summary>

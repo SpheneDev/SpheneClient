@@ -21,6 +21,14 @@ public sealed class PublicProfileStore
     public readonly record struct SearchRequest(int Generation, string Query,
         int Skip, long Stamp);
 
+    /// <summary>
+    /// One in-flight suggestions fetch bound to (generation, stamp) - Stamp records
+    /// the invalidation clock at issue time so revoked rows cannot slip in late.
+    /// </summary>
+    [System.Runtime.InteropServices.StructLayout(
+        System.Runtime.InteropServices.LayoutKind.Auto)]
+    public readonly record struct SuggestionRequest(int Generation, long Stamp);
+
     /// <summary>Per-uid cache entry - resolved profiles and explicit "not available" answers share one slot; only one fetch at a time.</summary>
     private sealed class ProfileEntry
     {
@@ -40,6 +48,13 @@ public sealed class PublicProfileStore
     private int _generation;
     /// <summary>Server rows consumed by the held pages - the paging position, decoupled from the VISIBLE row count.</summary>
     private int _position;
+    /// <summary>The random pick shown while no search is committed - own slot so a query reset never fights it.</summary>
+    private IReadOnlyList<PublicProfileSummaryDto> _suggestions = [];
+    private bool _suggestionsLoading;
+    private bool _suggestionsFailed;
+    /// <summary>A suggestions fetch landed at least once (empty pool included) - the tab stops asking until invalidated.</summary>
+    private bool _suggestionsResolved;
+    private int _suggestionsGeneration;
     /// <summary>
     /// Monotonic clock for every invalidation/override - requests bind its value at issue time;
     /// an answer only filters rows stamped after its issue stamp.
@@ -89,6 +104,79 @@ public sealed class PublicProfileStore
     public int SearchPosition
     {
         get { lock (_lock) { return _position; } }
+    }
+
+    /// <summary>The held random pick - immutable snapshot like Results.</summary>
+    public IReadOnlyList<PublicProfileSummaryDto> Suggestions
+    {
+        get { lock (_lock) { return _suggestions; } }
+    }
+
+    public bool SuggestionsLoading
+    {
+        get { lock (_lock) { return _suggestionsLoading; } }
+    }
+
+    /// <summary>The last suggestions fetch failed - the surface offers a retry.</summary>
+    public bool SuggestionsFailed
+    {
+        get { lock (_lock) { return _suggestionsFailed; } }
+    }
+
+    /// <summary>A suggestions answer landed (empty pool counts) - fetching stays lazy after that.</summary>
+    public bool SuggestionsResolved
+    {
+        get { lock (_lock) { return _suggestionsResolved; } }
+    }
+
+    /// <summary>Begins a suggestions fetch - refused while one is in flight.</summary>
+    public bool TryBeginSuggestions(out SuggestionRequest request)
+    {
+        lock (_lock)
+        {
+            if (_suggestionsLoading)
+            {
+                request = default;
+                return false;
+            }
+            _suggestionsGeneration++;
+            _suggestionsLoading = true;
+            _suggestionsFailed = false;
+            request = new SuggestionRequest(_suggestionsGeneration, _stamp);
+            return true;
+        }
+    }
+
+    /// <summary>Applies the fetched pick - dropped when a newer fetch or an invalidation superseded it.</summary>
+    public void ApplySuggestions(SuggestionRequest request,
+        List<PublicProfileSummaryDto> rows)
+    {
+        lock (_lock)
+        {
+            if (request.Generation != _suggestionsGeneration) return;
+            _suggestions = StampFilter(rows, request.Stamp);
+            _suggestionsResolved = true;
+        }
+    }
+
+    /// <summary>Marks the bound fetch failed - held rows survive, the surface flags retryable state.</summary>
+    public void ApplySuggestionsFailure(SuggestionRequest request)
+    {
+        lock (_lock)
+        {
+            if (request.Generation != _suggestionsGeneration) return;
+            _suggestionsFailed = true;
+            _suggestionsResolved = true;
+        }
+    }
+
+    public void EndSuggestions(SuggestionRequest request)
+    {
+        lock (_lock)
+        {
+            if (request.Generation != _suggestionsGeneration) return;
+            _suggestionsLoading = false;
+        }
     }
 
     /// <summary>
@@ -307,6 +395,8 @@ public sealed class PublicProfileStore
             }
             _results = MapRow(_results, uid,
                 r => r with { Following = following });
+            _suggestions = MapRow(_suggestions, uid,
+                r => r with { Following = following });
         }
     }
 
@@ -332,6 +422,10 @@ public sealed class PublicProfileStore
             _results = _results.Count == 0
                 ? _results
                 : _results.Where(r => !string.Equals(r.User.UID, uid,
+                    StringComparison.Ordinal)).ToList();
+            _suggestions = _suggestions.Count == 0
+                ? _suggestions
+                : _suggestions.Where(r => !string.Equals(r.User.UID, uid,
                     StringComparison.Ordinal)).ToList();
         }
         FollowingFeed.Invalidate();
@@ -388,6 +482,11 @@ public sealed class PublicProfileStore
             _invalidatedUidStamps.Clear();
             _invalidatedOrder.Clear();
             _followOverrides.Clear();
+            _suggestionsGeneration++;
+            _suggestions = [];
+            _suggestionsLoading = false;
+            _suggestionsFailed = false;
+            _suggestionsResolved = false;
             foreach (var e in _profiles.Values)
             {
                 e.Generation++;
