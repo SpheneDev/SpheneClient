@@ -93,6 +93,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private long? _pendingViewerRemoveId;
     private readonly Sphene.UI.Chronicles.ChronicleComposer _chronicleComposer = new();
     private (string OwnerUid, long Id)? _openChronicle;
+    private readonly HashSet<string> _chronicleViewsMarked = [];
     private readonly PublicProfileService _publicProfiles;
     private string? _publicUid;
     private int _publicProfileTab;
@@ -3768,6 +3769,23 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     /// </summary>
     private bool IsCommunityMember(string gid)
         => _pairManager.GroupPairs.Keys.Any(group => string.Equals(group.Group.GID, gid, StringComparison.Ordinal));
+
+    private void MarkChronicleViewed(string ownerUid, long postId)
+    {
+        if (string.Equals(ownerUid, _apiController.UID, StringComparison.Ordinal)) return;
+        if (!_chronicleViewsMarked.Add(ownerUid + ":" + postId)) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _apiController.UserMarkBlogPostViewed(postId).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Failed to mark chronicle {Id} viewed", postId);
+            }
+        });
+    }
 
     private void OpenFeedComments(SyncshellCommunityFeedItemDto item) => NavigateFeedItem(item, openDiscussion: true);
 
@@ -9088,6 +9106,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                             return Task.CompletedTask;
                         },
                         uid => CommunityNameFor(uid, null, null), ProfileForUid);
+                    MarkChronicleViewed(pair.UserData.UID, post.Id);
                     Sphene.UI.Chronicles.ChronicleReaderView.Draw(post,
                         pair.UserData.UID, SyncshellCommunityView.HumanName(pair.UserData)
                             ?? "Unknown user", avatarWrap, accent,
@@ -9144,19 +9163,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     onCommentClick: OpenFeedComments, liveReactions: LiveFeedRow, isMember: IsCommunityMember, reportFor: FeedItemReportTemplate))
                         {
                             _openChronicle = (pair.UserData.UID, post.Id);
-                            _ = Task.Run(async () =>
-                            {
-                                try
-                                {
-                                    await _apiController.UserMarkBlogPostViewed(post.Id)
-                                        .ConfigureAwait(false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogDebug(ex,
-                                        "Failed to mark chronicle {Id} viewed", post.Id);
-                                }
-                            });
                         }
                     }
                 }
@@ -11938,6 +11944,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         return Task.CompletedTask;
                     },
                     authorUid => CommunityNameFor(authorUid, null, null), ProfileForUid);
+                MarkChronicleViewed(uid, post.Id);
                 Sphene.UI.Chronicles.ChronicleReaderView.Draw(post, uid,
                     displayName, avatarWrap, accent, _blogComments, ops,
                     onAuthorClick: NavigateToAuthor, actions: () =>
