@@ -314,9 +314,10 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         sel ??= list[0];
         _selectedVersion = sel.Version;
 
+        var isLatest = ReferenceEquals(list[0], sel);
         if (standalone)
         {
-            DrawStandaloneChangelog(list, sel);
+            DrawStandaloneChangelog(list, sel, isLatest);
             return;
         }
 
@@ -365,7 +366,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
         if (SpheneUI.Layout.BeginScrollArea("rel-det-scroll",
                 new Vector2(colW1, _colScrollH)))
         {
-            DrawReleaseDetail(sel);
+            DrawReleaseDetail(sel, isLatest: isLatest);
             SpheneUI.Layout.EndScrollArea();
         }
         SpheneUI.ContentBounds.Pop();
@@ -380,7 +381,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     /// reachable through the dropdown without costing permanent horizontal space.
     /// </summary>
     private void DrawStandaloneChangelog(List<ReleaseChangelogViewEntry> list,
-        ReleaseChangelogViewEntry sel)
+        ReleaseChangelogViewEntry sel, bool isLatest)
     {
         // Fixed header zone: hero + description card stay pinned while highlights and
         // changelog scroll underneath. The column rides the window's true content
@@ -398,7 +399,7 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
             - (colX - ImGui.GetWindowPos().X);
         var colW = MathF.Max(60f * scale, contentR - colX);
         SpheneUI.ContentBounds.Push(new Vector2(colX, contentR));
-        DrawReleaseHero(sel, list, colW);
+        DrawReleaseHero(sel, list, colW, isLatest);
         SpheneUI.ContentBounds.Pop();
         ImGui.SetCursorScreenPos(new Vector2(colX,
             ImGui.GetCursorScreenPos().Y + SpheneUI.Spacing.X4.Scaled));
@@ -570,9 +571,9 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     }
 
     private void DrawReleaseDetail(ReleaseChangelogViewEntry e,
-        List<ReleaseChangelogViewEntry>? pickerList = null)
+        List<ReleaseChangelogViewEntry>? pickerList = null, bool isLatest = false)
     {
-        DrawReleaseHero(e, pickerList);
+        DrawReleaseHero(e, pickerList, isLatest: isLatest);
         SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         DrawReleaseSections(e);
     }
@@ -585,7 +586,8 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
     /// up behind the hero so the corner scoops read as one grown surface.
     /// </summary>
     private void DrawReleaseHero(ReleaseChangelogViewEntry e,
-        List<ReleaseChangelogViewEntry>? pickerList = null, float contentW = -1f)
+        List<ReleaseChangelogViewEntry>? pickerList = null, float contentW = -1f,
+        bool isLatest = false)
     {
         var accent = SpheneUI.Theme.Current.AccentCyan;
         var scale = ImGuiHelpers.GlobalScale;
@@ -671,19 +673,27 @@ public class ReleaseChangelogUi : WindowMediatorSubscriberBase
 
             dl.AddText(font, verSize, new Vector2(tx, ty), white, verText);
 
-            var badge = "Latest Release";
-            var bw2 = ImGui.CalcTextSize(badge).X + 16f * scale;
-            var bh2 = lineH * 1.35f;
-            var badgeX = tx + verW + 10f * scale;
-            var badgeY = ty + (verSize - bh2) * 0.55f;
-            dl.AddRectFilled(new Vector2(badgeX, badgeY),
-                new Vector2(badgeX + bw2, badgeY + bh2),
-                SpheneUI.ColorUtils.ToU32(
-                    SpheneUI.ColorUtils.WithAlpha(accent, 0.85f)),
-                bh2 * 0.5f);
-            dl.AddText(new Vector2(badgeX + 8f * scale,
-                    badgeY + (bh2 - lineH) * 0.5f),
-                SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 1f)), badge);
+            // The badge names what the entry actually is: the newest visible
+            // release gets "Latest Release", older testbuilds get "Testbuild",
+            // older regular releases show no badge.
+            var badge = isLatest ? "Latest Release"
+                : e.IsPrerelease ? "Testbuild" : null;
+            if (badge != null)
+            {
+                var badgeColor = isLatest ? accent : SpheneUI.Colors.Warning;
+                var bw2 = ImGui.CalcTextSize(badge).X + 16f * scale;
+                var bh2 = lineH * 1.35f;
+                var badgeX = tx + verW + 10f * scale;
+                var badgeY = ty + (verSize - bh2) * 0.55f;
+                dl.AddRectFilled(new Vector2(badgeX, badgeY),
+                    new Vector2(badgeX + bw2, badgeY + bh2),
+                    SpheneUI.ColorUtils.ToU32(
+                        SpheneUI.ColorUtils.WithAlpha(badgeColor, 0.85f)),
+                    bh2 * 0.5f);
+                dl.AddText(new Vector2(badgeX + 8f * scale,
+                        badgeY + (bh2 - lineH) * 0.5f),
+                    SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 1f)), badge);
+            }
 
             var lineY = ty + verSize + lineH * 0.4f;
             if (hasTitle)
