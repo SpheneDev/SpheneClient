@@ -799,7 +799,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<IPopupHandler, ContentReportPopupHandler>();
             collection.AddScoped<CacheCreationService>();
             collection.AddScoped<PlayerDataFactory>();
-            collection.AddScoped<VisibleUserDataDistributor>();
+            collection.AddSingleton<VisibleUserDataDistributor>();
             
             // Enhanced Acknowledgment System
             collection.AddSingleton<AcknowledgmentConfiguration>();

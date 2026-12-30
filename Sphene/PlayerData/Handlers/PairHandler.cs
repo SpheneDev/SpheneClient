@@ -138,6 +138,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private int _minionValidationRedrawCount;
     private readonly SemaphoreSlim _minionTempModsApplyLock = new(1, 1);
     private readonly SemaphoreSlim _playerCollectionWriteLock = new(1, 1);
+    private readonly SemaphoreSlim _penumbraCollectionCreateLock = new(1, 1);
     private readonly ConcurrentDictionary<string, long> _minionLogThrottle = new(StringComparer.Ordinal);
     private const int MinionReapplyRetryDelayMs = 500;
     private const int MinionCollectionBindRetryDelayMs = 1500;
@@ -239,17 +240,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _pairCharacterCacheConfigService = pairCharacterCacheConfigService;
         _localVisibilityGateActive = visibilityGateService.IsGateActive;
         // Initialize Penumbra collection asynchronously to avoid blocking the constructor.
-        _ = Task.Run(async () => 
-        {
-            try
-            {
-                _penumbraCollection = await _ipcManager.Penumbra.CreateTemporaryCollectionAsync(logger, Pair.UserData.UID).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, "Failed to create Penumbra collection for {uid}", Pair.UserData.UID);
-            }
-        });
+        _ = Task.Run(EnsurePenumbraCollectionAsync);
 
         Mediator.Subscribe<FrameworkUpdateMessage>(this, (_) => FrameworkUpdate());
         Mediator.Subscribe<PenumbraResourceLoadMessage>(this, msg => _ = OnPenumbraResourceLoadAsync(msg));
@@ -322,7 +313,15 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             {
                 try
                 {
-                    _penumbraCollection = await _ipcManager.Penumbra.CreateTemporaryCollectionAsync(logger, Pair.UserData.UID).ConfigureAwait(false);
+                    await _penumbraCollectionCreateLock.WaitAsync().ConfigureAwait(false);
+                    try
+                    {
+                        _penumbraCollection = await _ipcManager.Penumbra.CreateTemporaryCollectionAsync(logger, Pair.UserData.UID).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        _penumbraCollectionCreateLock.Release();
+                    }
                     _penumbraMinionCollection = Guid.Empty;
                     InvalidateLoadedCollectionPathStates();
                     if (!IsVisible && _charaHandler != null)
@@ -2664,6 +2663,17 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             var modFileChangesAffectOnlyCompanions = false;
             var playbackRelevantLazyContentChanged = false;
 
+            if (updateModdedPaths || updateManip)
+            {
+                // Collection can be Guid.Empty after actor churn destroyed it (ctor race, PenumbraDisposed,
+                // visibility flicker) - assigning that yields CollectionMissing and every write below fails.
+                await EnsurePenumbraCollectionAsync().ConfigureAwait(false);
+                if (_penumbraCollection == Guid.Empty)
+                {
+                    throw new InvalidOperationException($"Penumbra temporary collection unavailable for {Pair.UserData.AliasOrUID}");
+                }
+            }
+
             if (updateModdedPaths)
             {
                 var objIndex = await _dalamudUtil.RunOnFrameworkThread(() => _charaHandler!.GetGameObject()!.ObjectIndex).ConfigureAwait(false);
@@ -3173,7 +3183,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         // BypassEmote is NOT reapplied on ready - only applied via fast-path (BypassEmoteUpdateMessage)
 
-        _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraCollection, _charaHandler.GetGameObject()!.ObjectIndex).GetAwaiter().GetResult();
+        _ = Task.Run(EnsurePenumbraCollectionAsync);
     }
 
     private unsafe string GetMinionOrMountTypeIdentity(nint address)
@@ -3296,6 +3306,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             try
             {
+                await EnsureMinionPenumbraCollectionAsync().ConfigureAwait(false);
+                if (_penumbraMinionCollection == Guid.Empty) return;
                 await _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraMinionCollection, objectIndex).ConfigureAwait(false);
                 if (minionAddress != _lastBoundMinionAddress)
                 {
@@ -5465,21 +5477,36 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
+        // Serialized against the ctor kickoff, PenumbraInitializedMessage and concurrent callers -
+        // a second create would orphan a live temp collection and can misbind the assign below.
+        await _penumbraCollectionCreateLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            _penumbraCollection = await _ipcManager.Penumbra.CreateTemporaryCollectionAsync(Logger, Pair.UserData.UID).ConfigureAwait(false);
-            _lastMinionTempModsCollection = Guid.Empty;
-            _lastMinionTempModsAddress = nint.Zero;
-            _lastMinionTempModsHash = 0;
-            if (_charaHandler != null && _charaHandler.Address != nint.Zero)
+            if (_penumbraCollection != Guid.Empty)
             {
-                var idx = await _dalamudUtil.RunOnFrameworkThread(() => _charaHandler.GetGameObject()!.ObjectIndex).ConfigureAwait(false);
-                await _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraCollection, idx).ConfigureAwait(false);
+                return;
+            }
+
+            try
+            {
+                _penumbraCollection = await _ipcManager.Penumbra.CreateTemporaryCollectionAsync(Logger, Pair.UserData.UID).ConfigureAwait(false);
+                _lastMinionTempModsCollection = Guid.Empty;
+                _lastMinionTempModsAddress = nint.Zero;
+                _lastMinionTempModsHash = 0;
+                if (_charaHandler != null && _charaHandler.Address != nint.Zero)
+                {
+                    var idx = await _dalamudUtil.RunOnFrameworkThread(() => _charaHandler.GetGameObject()!.ObjectIndex).ConfigureAwait(false);
+                    await _ipcManager.Penumbra.AssignTemporaryCollectionAsync(Logger, _penumbraCollection, idx).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Failed to create Penumbra collection for {uid}", Pair.UserData.UID);
             }
         }
-        catch (Exception ex)
+        finally
         {
-            Logger.LogWarning(ex, "Failed to create Penumbra collection for {uid}", Pair.UserData.UID);
+            _penumbraCollectionCreateLock.Release();
         }
     }
     private async Task EnsureMinionPenumbraCollectionAsync()
@@ -5489,21 +5516,34 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
+        await _penumbraCollectionCreateLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            _penumbraMinionCollection = await _ipcManager.Penumbra.CreateTemporaryCollectionAsync(Logger, Pair.UserData.UID, "Minion").ConfigureAwait(false);
-            Logger.LogDebug("{tag} Created isolated minion collection for {user}: playerCollection={playerCollection} minionCollection={minionCollection}",
-                SyncProgressTag, Pair.UserData.AliasOrUID, _penumbraCollection, _penumbraMinionCollection);
-            PublishMinionDebug("Created isolated minion collection",
-                $"playerCollection={_penumbraCollection} minionCollection={_penumbraMinionCollection}");
-            _lastLoadedMinionCollectionPathsCollection = Guid.Empty;
-            _lastMinionTempModsCollection = Guid.Empty;
-            _lastMinionTempModsAddress = nint.Zero;
-            _lastMinionTempModsHash = 0;
+            if (_penumbraMinionCollection != Guid.Empty)
+            {
+                return;
+            }
+
+            try
+            {
+                _penumbraMinionCollection = await _ipcManager.Penumbra.CreateTemporaryCollectionAsync(Logger, Pair.UserData.UID, "Minion").ConfigureAwait(false);
+                Logger.LogDebug("{tag} Created isolated minion collection for {user}: playerCollection={playerCollection} minionCollection={minionCollection}",
+                    SyncProgressTag, Pair.UserData.AliasOrUID, _penumbraCollection, _penumbraMinionCollection);
+                PublishMinionDebug("Created isolated minion collection",
+                    $"playerCollection={_penumbraCollection} minionCollection={_penumbraMinionCollection}");
+                _lastLoadedMinionCollectionPathsCollection = Guid.Empty;
+                _lastMinionTempModsCollection = Guid.Empty;
+                _lastMinionTempModsAddress = nint.Zero;
+                _lastMinionTempModsHash = 0;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Failed to create minion Penumbra collection for {uid}", Pair.UserData.UID);
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            Logger.LogWarning(ex, "Failed to create minion Penumbra collection for {uid}", Pair.UserData.UID);
+            _penumbraCollectionCreateLock.Release();
         }
     }
 

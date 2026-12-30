@@ -1566,6 +1566,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         if (IsProfileFamily(_activePage) && !IsProfileFamily(target.Page))
         {
+            FlushHeroDescriptionEdit();
             _profileEditMode = false;
             _heroEdit.AddingTag = false;
             _profileViewerImages.Clear();
@@ -1744,6 +1745,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _areaBoundLoading = false;
         // New generation: in-flight completions land as stale and the freed flags let this profile request immediately.
         _discover.Reset();
+        FlushHeroDescriptionEdit();
         _profileEditMode = false;
         _styleSeeded = false;
         _navBack.Clear();
@@ -2674,6 +2676,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 : "Edit your profile · click avatar/banner to change, edit status, tags and description inline",
             () =>
             {
+                if (_profileEditMode)
+                {
+                    FlushHeroDescriptionEdit();
+                }
                 _profileEditMode = !_profileEditMode;
                 _heroEdit.AddingTag = false;
                 _heroEdit.EditingDisplayName = false;
@@ -2706,6 +2712,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _profilePageTab, accent);
         if (clickedTab >= 0 && clickedTab != _profilePageTab)
         {
+            FlushHeroDescriptionEdit();
             _profilePageTab = clickedTab;
             _profileTabSwitchT = 0f;
             CloseEmbeddedViewers();
@@ -3014,8 +3021,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             {
                 if (editing)
                 {
-                    // Keystrokes only update the buffer - committing per char would stage the draft early and pop the toast,
-                    // stealing nav focus mid-typing.
+                    // Every keystroke stages the draft - the unsaved-changes toast appears while editing
+                    // and its Apply replaces the Done flow.
                     var edit = _heroEdit;
                     if (edit.EmojiQueue.ConsumeRefocus())
                     {
@@ -3027,7 +3034,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     var descW = availW - (emojiHook != null
                         ? ImGui.GetFrameHeight() + 4f * scale : 0f);
                     var descBuf = edit.DescriptionBuffer;
-                    _ = SpheneUI.Controls.InputTextMultiline("##profile-bio-edit",
+                    var bioEdited = SpheneUI.Controls.InputTextMultiline("##profile-bio-edit",
                         ref descBuf, 2000,
                         new Vector2(descW, ImGui.GetTextLineHeight() * 5f + 8f * scale),
                         ImGuiInputTextFlags.CallbackAlways,
@@ -3046,7 +3053,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                             "Your bio · tell others about yourself...");
                     }
                     edit.DescriptionBuffer = descBuf;
-                    if (ImGui.IsItemDeactivatedAfterEdit())
+                    if (bioEdited || ImGui.IsItemDeactivatedAfterEdit())
                     {
                         edit.OnDescriptionCommitted?.Invoke(descBuf.Trim());
                     }
@@ -3153,6 +3160,16 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _heroEdit.EditingHandle = false;
         SeedHeroEditBuffers(_spheneProfileManager.GetSpheneProfile(
             new UserData(_apiController.UID)));
+    }
+
+    /// <summary>
+    /// Commits the bio buffer on every path that stops drawing the input - Done, tab switch,
+    /// navigation. IsItemDeactivatedAfterEdit cannot fire for a widget that is no longer drawn.
+    /// </summary>
+    private void FlushHeroDescriptionEdit()
+    {
+        if (!_profileEditMode) return;
+        _heroEdit.OnDescriptionCommitted?.Invoke(_heroEdit.DescriptionBuffer.Trim());
     }
 
     private void SeedStyleBuffers(SpheneProfileTheme theme)
@@ -3477,6 +3494,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 await _apiController.UserSetProfile(_profilePatch).ConfigureAwait(false);
             }
             ClearProfileDraftState();
+            // Apply is the Done flow - a published draft leaves edit mode.
+            _profileEditMode = false;
         }
         catch (Exception ex)
         {
@@ -3688,10 +3707,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 {
                     var shown = 0;
                     var any = false;
-                    foreach (var item in items)
+                    foreach (var raw in items)
                     {
                         // Activity-on-your-content rows live in the Activity tab, never in a feed.
-                        if (item.Kind is SyncshellFeedItemKind.Comment
+                        if (raw.Kind is SyncshellFeedItemKind.Comment
                             or SyncshellFeedItemKind.Reaction or SyncshellFeedItemKind.Rsvp)
                         {
                             continue;
@@ -3701,6 +3720,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         {
                             SpheneUI.Layout.ItemSeparator();
                         }
+                        var item = _publicProfiles.RedactIfNsfw(raw);
                         if (FeedItemRow.Draw($"feed-{item.Kind}-{item.Id}-{item.ActorUid}", item, "hub:",
                                 fallbackAccent: accent, onActorClick: NavigateToAuthor,
                                 profileFor: ProfileForUid, shellAvatarFor: ShellAvatar,
@@ -3756,6 +3776,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 ChronicleOwnerUid: target.Owner,
                 ChroniclePostId: target.PostId,
                 FocusCommentId: item.SubItemId, OpenDiscussion: openDiscussion));
+            return;
+        }
+        // Shell-less photo rows are followed users' gallery photos - the row deep-links to the owner's profile.
+        if (item.Kind == SyncshellFeedItemKind.Photo)
+        {
+            NavigateToAuthor(item.TargetOwnerUid ?? item.ActorUid ?? string.Empty);
             return;
         }
         if (!string.IsNullOrEmpty(item.GroupGID))
@@ -6403,7 +6429,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         for (var i = 0; i < items.Count; i++)
         {
             if (i > 0) SpheneUI.Layout.ItemSeparator();
-            var item = items[i];
+            // NSFW-author rows redact at read time - a settings flip applies the same frame.
+            var item = _publicProfiles.RedactIfNsfw(items[i]);
             if (FeedItemRow.Draw($"commfy-{item.Kind}-{item.GroupGID}-{item.Id}-{item.ActorUid}",
                     item, "hub:", fallbackAccent: accent,
                     onActorClick: NavigateToAuthor, profileFor: ProfileForUid,
@@ -6423,12 +6450,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SyncshellFeedItemKind? only)
     {
         var any = false;
-        foreach (var item in items)
+        foreach (var raw in items)
         {
             // Comment/reaction/RSVP rows on the viewer's own content live in the Activity tab, never a content feed.
-            if (item.Kind is SyncshellFeedItemKind.Comment
+            if (raw.Kind is SyncshellFeedItemKind.Comment
                 or SyncshellFeedItemKind.Reaction or SyncshellFeedItemKind.Rsvp
-                || (only.HasValue && item.Kind != only.Value))
+                || (only.HasValue && raw.Kind != only.Value))
             {
                 continue;
             }
@@ -6436,6 +6463,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             {
                 SpheneUI.Layout.ItemSeparator();
             }
+            var item = _publicProfiles.RedactIfNsfw(raw);
             if (FeedItemRow.Draw($"commfeed-{item.Kind}-{item.Id}-{item.ActorUid}",
                     item, "hub:", fallbackAccent: accent,
                     onActorClick: NavigateToAuthor, profileFor: ProfileForUid,
@@ -6691,11 +6719,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             _ => (SyncshellFeedItemKind?)null,
         };
         var any = false;
-        foreach (var item in items)
+        foreach (var raw in items)
         {
-            if (item.Kind is not (SyncshellFeedItemKind.Comment
+            if (raw.Kind is not (SyncshellFeedItemKind.Comment
                 or SyncshellFeedItemKind.Reaction or SyncshellFeedItemKind.Rsvp)
-                || (only.HasValue && item.Kind != only.Value))
+                || (only.HasValue && raw.Kind != only.Value))
             {
                 continue;
             }
@@ -6703,6 +6731,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             {
                 SpheneUI.Layout.ItemSeparator();
             }
+            var item = _publicProfiles.RedactIfNsfw(raw);
             if (FeedItemRow.Draw($"commact-{item.Kind}-{item.Id}-{item.ActorUid}",
                     item, "hub:", fallbackAccent: accent,
                     onActorClick: NavigateToAuthor, profileFor: ProfileForUid,

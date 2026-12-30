@@ -859,6 +859,7 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             var shortHash = string.IsNullOrEmpty(hash) ? "NONE" : hash[..Math.Min(8, hash.Length)];
             AddApplyDebug($"Apply skipped hash already applied hash={shortHash}");
             Logger.LogDebug("{tag} Apply skipped: already applied hash={hash} user={user}", SyncProgressTag, shortHash, UserData.AliasOrUID);
+            DrainQueuedAcknowledgmentsForHash(hash);
             return;
         }
 
@@ -894,6 +895,40 @@ public class Pair : DisposableMediatorSubscriberBase, IPairAcknowledgment
             forced,
             forceRedrawIfDisabled,
             forceRedrawApplication: forceRedrawIfDisabled);
+    }
+
+    // Acks queued while the hash was in flight would otherwise sit until the next
+    // apply cycle - send the success ack immediately since the hash is applied.
+    private void DrainQueuedAcknowledgmentsForHash(string? hash)
+    {
+        if (string.IsNullOrEmpty(hash) || _pendingAcknowledgmentQueue.IsEmpty) return;
+
+        OnlineUserCharaDataDto? matching = null;
+        var remaining = new List<OnlineUserCharaDataDto>();
+        while (_pendingAcknowledgmentQueue.TryDequeue(out var item))
+        {
+            if (string.Equals(item.DataHash, hash, StringComparison.Ordinal))
+            {
+                if (matching == null || item.SequenceNumber > matching.SequenceNumber)
+                {
+                    matching = item;
+                }
+            }
+            else
+            {
+                remaining.Add(item);
+            }
+        }
+
+        foreach (var entry in remaining)
+        {
+            _pendingAcknowledgmentQueue.Enqueue(entry);
+        }
+
+        if (matching != null)
+        {
+            _ = SendAcknowledgmentIfRequired(matching, true, true);
+        }
     }
 
     /// <summary>
