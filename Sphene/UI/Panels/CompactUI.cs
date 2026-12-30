@@ -431,7 +431,6 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
     }
 
-#if IS_TEST_BUILD
     /// <summary>First-connect hub hint - dismissed once the user opened the hub or closed the chip.</summary>
     private void MarkHubHintSeen()
     {
@@ -440,6 +439,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         _configService.Save();
     }
 
+#if IS_TEST_BUILD
     private void DrawTestServerToggleButton()
     {
         if (TitleBarGhostButton(FontAwesomeIcon.Bug, ButtonStyleKeys.Compact_TestServer))
