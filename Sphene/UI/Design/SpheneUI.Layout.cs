@@ -196,6 +196,7 @@ public static partial class SpheneUI
             Vector4? accentColor = null, string? description = null, bool animatedBackdrop = true,
             string? id = null, bool border = false, FontAwesomeIcon? icon = null,
             int? count = null,
+            (float Width, Action<Vector2> Draw)? headerAccessory = null,
             params (FontAwesomeIcon Icon, string Tooltip, Action OnClick)?[] actions)
         {
             if (InChannelSplit)
@@ -234,7 +235,7 @@ public static partial class SpheneUI
             if (!string.IsNullOrEmpty(title))
             {
                 var headerBottom = CardHeader(title, icon, accent,
-                    count, innerRight, actions);
+                    count, innerRight, headerAccessory, actions);
                 bandBottom = headerBottom + bandTopPad;
                 ImGui.SetCursorScreenPos(new Vector2(cardMin.X + padX,
                     bandBottom + HeaderBodyGap));
@@ -302,10 +303,12 @@ public static partial class SpheneUI
         /// <summary>
         /// Integrated card header row - icon slot, heading, optional count, right-docked actions,
         /// one title line shared across stacked cards. Returns the header's bottom Y; draws no hairline inside a RowGroup.
+        /// <paramref name="headerAccessory"/> docks a measured-width widget (e.g. a ToggleChip pill) left of the icon actions.
         /// </summary>
         public static float CardHeader(string title, FontAwesomeIcon? icon = null,
             Vector4? accent = null, int? count = null,
             float rightEdge = -1f,
+            (float Width, Action<Vector2> Draw)? headerAccessory = null,
             params (FontAwesomeIcon Icon, string Tooltip, Action OnClick)?[] actions)
         {
             var scale = SpheneUI.Scale;
@@ -374,6 +377,15 @@ public static partial class SpheneUI
                     AttachTooltip(a.Value.Tooltip);
                     x += Icons.ButtonSize(a.Value.Icon).X + gap;
                 }
+            }
+            // Measured-width accessory (e.g. a ToggleChip pill) docks left of the icon actions.
+            if (headerAccessory is { } accessory)
+            {
+                var accGap = Spacing.X4.Scaled;
+                var accLeft = actionsLeft - (actionCount > 0 ? accGap : 0f) - accessory.Width;
+                accessory.Draw(new Vector2(accLeft,
+                    headerMin.Y + (rowH - ImGui.GetFrameHeight()) * 0.5f));
+                actionsLeft = accLeft - accGap;
             }
             var textRight = actionsLeft - Spacing.X8.Scaled;
 
@@ -578,7 +590,7 @@ public static partial class SpheneUI
             var tone = accent ?? Colors.Accent;
             ImGui.SetCursorScreenPos(cardMin + new Vector2(padX, padY));
             var headerBottom = CardHeader(title, icon, accent,
-                count, innerRight, actions);
+                count, innerRight, null, actions);
             var bandBottom = headerBottom + padY;
             // The shared gap below the divider is owned by this helper (HeaderBodyGap).
             ImGui.SetCursorScreenPos(new Vector2(cardMin.X + padX,
@@ -651,7 +663,7 @@ public static partial class SpheneUI
             ImGui.SetCursorScreenPos(cardMin + new Vector2(padX,
                 Spacing.X8.Scaled));
             var headerBottom = CardHeader(title, icon, accent,
-                count, innerRight, actions);
+                count, innerRight, null, actions);
             var bandBottom = headerBottom + Spacing.X8.Scaled;
             ImGui.SetCursorScreenPos(new Vector2(cardMin.X + padX,
                 bandBottom + HeaderBodyGap));

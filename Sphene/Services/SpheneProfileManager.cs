@@ -177,6 +177,10 @@ public class SpheneProfileManager : MediatorSubscriberBase
         => !_spheneProfiles.TryGetValue(data, out var profile)
             || ReferenceEquals(profile, _loadingProfileData);
 
+    /// <summary>True when the profile hides behind the viewer's NSFW gate - the sentinel replaced its mapped data (own profiles are never gated).</summary>
+    internal bool IsNsfwGated(UserData data)
+        => ReferenceEquals(GetSpheneProfile(data), _nsfwProfileData);
+
     /// <summary>
     /// Lazily-fetched profile extras (gallery + blog) - heavier content kept off the hot profile path; null while loading,
     /// patched via UpdateProfileExtras after a write.
@@ -186,7 +190,10 @@ public class SpheneProfileManager : MediatorSubscriberBase
         if (_spheneProfileExtras.TryGetValue(data, out var extras))
         {
             TryRefreshStale(data);
-            return extras;
+            // Authored content on an NSFW-gated profile stays hidden regardless of which surface reads the extras.
+            return IsNsfwGated(data)
+                ? extras with { Gallery = null, Blog = null, Albums = null }
+                : extras;
         }
         if (_diskSeedAttempts.TryAdd(data, 0))
         {

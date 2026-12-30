@@ -172,6 +172,8 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
             Description = NsfwPlaceholder,
             Tags = null,
             Chronicles = [],
+            Gallery = null,
+            Albums = null,
         };
     }
 
@@ -194,6 +196,11 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
             ThumbnailBase64 = null,
         };
     }
+
+    /// <summary>True while this profile hides behind the viewer's NSFW gate - the surface shows the opt-in panel instead of content. The owner's own profile is never gated.</summary>
+    public bool IsNsfwGated(PublicProfileDto? dto)
+        => dto?.IsNsfw == true && !NsfwAllowed
+            && !string.Equals(dto.User.UID, _apiController.UID, StringComparison.Ordinal);
 
     /// <summary>Clears the result list when the search surface closes.</summary>
     public void ClearSearch() => _store.ClearSearch();

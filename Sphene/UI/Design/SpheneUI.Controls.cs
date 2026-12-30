@@ -1628,6 +1628,14 @@ public static partial class SpheneUI
             return clicked;
         }
 
+        /// <summary>Predicted ToggleChip width - the same metric the control draws with, for callers that dock the pill right-aligned.</summary>
+        public static float ToggleChipWidth(string label)
+        {
+            var idSplit = label.IndexOf("##", StringComparison.Ordinal);
+            var text = idSplit < 0 ? label : label[..idSplit];
+            return ImGui.CalcTextSize(text).X + ImGui.GetFrameHeight() * 0.9f;
+        }
+
         /// <summary>Compact pill toggle for inline groups - accent fill + accent text on, frame fill + muted off.</summary>
         public static bool ToggleChip(string label, ref bool value)
         {
@@ -1636,7 +1644,7 @@ public static partial class SpheneUI
             var idSplit = label.IndexOf("##", StringComparison.Ordinal);
             var text = idSplit < 0 ? label : label[..idSplit];
             var height = ImGui.GetFrameHeight();
-            var width = ImGui.CalcTextSize(text).X + height * 0.9f;
+            var width = ToggleChipWidth(label);
             var pos = ImGui.GetCursorScreenPos();
             var clicked = ImGui.InvisibleButton(label, new Vector2(width, height));
             var hovered = ImGui.IsItemHovered();

@@ -8044,13 +8044,14 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             ImGui.Indent(tabIndent);
         }
         ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0.35f + 0.65f * tabEase);
+        var nsfwGated = _spheneProfileManager.IsNsfwGated(pair.UserData);
         switch (_friendPageTab)
         {
             case 1:
-                DrawFriendProfileGallery(pair, accent);
+                if (nsfwGated) DrawNsfwGatePanel(accent); else DrawFriendProfileGallery(pair, accent);
                 break;
             case 2:
-                DrawFriendProfileBlog(pair, accent);
+                if (nsfwGated) DrawNsfwGatePanel(accent); else DrawFriendProfileBlog(pair, accent);
                 break;
             case 3:
                 DrawFriendChat(pair, accent);
@@ -8059,7 +8060,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 DrawFriendActivity(pair, accent);
                 break;
             default:
-                DrawFriendProfilePage(pair, vis, accent);
+                if (nsfwGated) DrawNsfwGatePanel(accent); else DrawFriendProfilePage(pair, vis, accent);
                 break;
         }
         ImGui.PopStyleVar();
@@ -11453,6 +11454,56 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private static int ContentKey(string? base64)
         => base64 == null ? 0 : StringComparer.Ordinal.GetHashCode(base64);
 
+    private const string NsfwEnablePopupId = "hub-nsfw-enable";
+
+    /// <summary>Shown in place of gated profile content - explains the gate and offers the opt-in dialog.</summary>
+    private void DrawNsfwGatePanel(Vector4 accent)
+    {
+        SpheneUI.Layout.EmptyState(FontAwesomeIcon.EyeSlash, "NSFW profile",
+            "This profile is marked as NSFW - pictures, gallery and posts stay hidden.",
+            "Enable NSFW profiles", () => ImGui.OpenPopup(NsfwEnablePopupId),
+            FontAwesomeIcon.Eye, accent);
+        DrawNsfwEnablePopup();
+    }
+
+    /// <summary>One-click opt-in for NSFW profiles - flips the same setting the Appearance page exposes.</summary>
+    private void DrawNsfwEnablePopup()
+    {
+        if (!SpheneUI.Popups.BeginStyled(NsfwEnablePopupId))
+        {
+            return;
+        }
+        try
+        {
+            SpheneUI.Text.MutedWrapped("Show profiles marked as NSFW - including their pictures, gallery and posts.");
+            SpheneUI.Text.MutedWrapped("You can turn this back off under Settings -> Appearance -> Profile Settings.");
+            SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X8);
+            if (SpheneUI.Controls.Button("Enable NSFW profiles"))
+            {
+                SetProfilesAllowNsfw(true);
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
+            if (SpheneUI.Controls.Button("Cancel"))
+            {
+                ImGui.CloseCurrentPopup();
+            }
+        }
+        finally
+        {
+            SpheneUI.Popups.EndStyled();
+        }
+    }
+
+    /// <summary>Flips ProfilesAllowNsfw exactly like the Appearance toggle - profile data clears first so every surface redraws consistently.</summary>
+    private void SetProfilesAllowNsfw(bool allow)
+    {
+        if (_configService.Current.ProfilesAllowNsfw == allow) return;
+        Mediator.Publish(new ClearProfileDataMessage());
+        _configService.Current.ProfilesAllowNsfw = allow;
+        _configService.Save();
+    }
+
     /// <summary>Fixed chrome of the public profile page - hero language plus the follow action.</summary>
     private void DrawPublicProfileChrome(Vector4 accent,
         SpheneUI.Profile.HeroHost heroHost)
@@ -11575,6 +11626,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 "Profile not public",
                 "This profile isn't shared in the Community Hub - it may be private, removed, or not supported by this server.",
                 "Back", NavigateBack, FontAwesomeIcon.ArrowLeft, accent);
+            return;
+        }
+        if (_publicProfiles.IsNsfwGated(dto))
+        {
+            DrawNsfwGatePanel(accent);
             return;
         }
         var displayName = dto.User.PreferredName;
@@ -11879,7 +11935,18 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }, title: "People", icon: FontAwesomeIcon.Users,
             description:
                 "Search profiles shared in the Community Hub by display name.",
-            accentColor: accent);
+            accentColor: accent,
+            headerAccessory: (SpheneUI.Controls.ToggleChipWidth("NSFW"), pos =>
+            {
+                // The NSFW filter pill docks in the card header - same setting as Appearance -> Profile Settings.
+                ImGui.SetCursorScreenPos(pos);
+                var allowNsfw = _configService.Current.ProfilesAllowNsfw;
+                if (SpheneUI.Controls.ToggleChip("NSFW##people-filter", ref allowNsfw))
+                {
+                    SetProfilesAllowNsfw(allowNsfw);
+                }
+                SpheneUI.AttachTooltip("Show profiles marked as NSFW");
+            }));
     }
 
     /// <summary>
