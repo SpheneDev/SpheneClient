@@ -199,7 +199,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
 
     public int OnlineUsers => SystemInfoDto.OnlineUsers;
 
-    public bool ServerAlive => ServerState is ServerState.Connected or ServerState.RateLimited or ServerState.Unauthorized or ServerState.Disconnected;
+    public bool ServerAlive => ServerState is ServerState.Connected or ServerState.AwaitingIdentitySetup or ServerState.RateLimited or ServerState.Unauthorized or ServerState.Disconnected;
 
     public ServerInfo ServerInfo => _connectionDto?.ServerInfo ?? new ServerInfo();
 
@@ -412,7 +412,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
             _connectionCancellationTokenSource?.Dispose();
             _connectionCancellationTokenSource = new CancellationTokenSource();
             var token = _connectionCancellationTokenSource.Token;
-            while (ServerState is not ServerState.Connected && !token.IsCancellationRequested)
+            while (ServerState is not ServerState.Connected and not ServerState.AwaitingIdentitySetup && !token.IsCancellationRequested)
             {
                 AuthFailureMessage = string.Empty;
 
@@ -459,7 +459,9 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
                         publishConnected: false,
                         forceCharacterDataReload: forceCharacterDataReload).ConfigureAwait(false);
 
-                    ServerState = ServerState.Connected;
+                    ServerState = _connectionDto.RequiresAliasSetup
+                        ? ServerState.AwaitingIdentitySetup
+                        : ServerState.Connected;
                     _hasEverConnected = true;
                     _initialConnectAttemptStartedAtUtc = DateTimeOffset.MinValue;
                     CancelPendingDisconnectGrace(clearUiGraceOnly: false);
@@ -957,7 +959,9 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
                 await StopConnectionAsync(ServerState.VersionMisMatch).ConfigureAwait(false);
                 return;
             }
-            ServerState = ServerState.Connected;
+            ServerState = _connectionDto.RequiresAliasSetup
+                ? ServerState.AwaitingIdentitySetup
+                : ServerState.Connected;
 
             if (graceExceededByTime)
             {

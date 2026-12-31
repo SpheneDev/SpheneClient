@@ -1042,6 +1042,7 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         return serverState switch
         {
             ServerState.Connected => t.CompactServerStatusConnected,
+            ServerState.AwaitingIdentitySetup => t.CompactServerStatusWarning,
             ServerState.Connecting => t.CompactServerStatusWarning,
             ServerState.Reconnecting => t.CompactServerStatusWarning,
             ServerState.Disconnected => t.CompactServerStatusWarning,
@@ -1064,6 +1065,7 @@ public class SpheneIcon : WindowMediatorSubscriberBase
         return serverState switch
         {
             ServerState.Connected => "Connected",
+            ServerState.AwaitingIdentitySetup => "Identity Setup Required",
             ServerState.Connecting => "Connecting...",
             ServerState.Reconnecting => "Reconnecting...",
             ServerState.Disconnected => "Disconnected",

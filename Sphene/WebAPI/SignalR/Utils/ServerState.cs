@@ -8,6 +8,7 @@ public enum ServerState
     Disconnecting,
     Disconnected,
     Connected,
+    AwaitingIdentitySetup,
     Unauthorized,
     VersionMisMatch,
     RateLimited,

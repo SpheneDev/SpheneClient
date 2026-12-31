@@ -421,13 +421,13 @@ public partial class ApiController
 
     public async Task UserSetProfile(UserProfileDto userDescription)
     {
-        if (!IsConnected) return;
+        if (!IsConnected && ServerState != SignalR.Utils.ServerState.AwaitingIdentitySetup) return;
         await _spheneHub!.InvokeAsync(nameof(UserSetProfile), userDescription).ConfigureAwait(false);
     }
 
     public async Task<AliasAvailabilityResult> UserCheckAliasAvailability(string alias)
     {
-        if (!IsConnected) return AliasAvailabilityResult.Invalid;
+        if (!IsConnected && ServerState != SignalR.Utils.ServerState.AwaitingIdentitySetup) return AliasAvailabilityResult.Invalid;
         try
         {
             return await _spheneHub!.InvokeAsync<AliasAvailabilityResult>(nameof(UserCheckAliasAvailability), alias).ConfigureAwait(false);
@@ -441,7 +441,7 @@ public partial class ApiController
 
     public async Task<SetAliasResult> UserSetAlias(string alias)
     {
-        if (!IsConnected || _connectionDto == null) return SetAliasResult.Invalid;
+        if ((!IsConnected && ServerState != SignalR.Utils.ServerState.AwaitingIdentitySetup) || _connectionDto == null) return SetAliasResult.Invalid;
         try
         {
             var result = await _spheneHub!.InvokeAsync<SetAliasResult>(nameof(UserSetAlias), alias).ConfigureAwait(false);
@@ -487,7 +487,7 @@ public partial class ApiController
 
     public async Task UserSetDisplayName(string? displayName)
     {
-        if (!IsConnected || _connectionDto == null) return;
+        if ((!IsConnected && ServerState != SignalR.Utils.ServerState.AwaitingIdentitySetup) || _connectionDto == null) return;
         try
         {
             await _spheneHub!.InvokeAsync(nameof(UserSetDisplayName), displayName).ConfigureAwait(false);
@@ -503,7 +503,11 @@ public partial class ApiController
     /// <summary>Continues the deferred connect flow after the user completed mandatory identity setup.</summary>
     public async Task CompleteIdentitySetupAsync()
     {
-        if (_connectionDto == null || !IsConnected) return;
+        if (_connectionDto == null || (!IsConnected && ServerState != SignalR.Utils.ServerState.AwaitingIdentitySetup)) return;
+        if (ServerState == SignalR.Utils.ServerState.AwaitingIdentitySetup)
+        {
+            ServerState = SignalR.Utils.ServerState.Connected;
+        }
         await RefreshPairStateAfterReconnectAsync(forceCharacterDataReload: true).ConfigureAwait(false);
     }
 
