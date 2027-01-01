@@ -32,6 +32,7 @@ public sealed class CommunityFeedStore
     private bool _nextEventRequested;
     private bool _nextEventLoading;
     private DateTime _nextEventRetryUtc;
+    private DateTime _lastAppliedUtc;
 
     /// <summary>Newest-first snapshot of the feed. Empty until the first refresh lands.</summary>
     public IReadOnlyList<SyncshellCommunityFeedItemDto> Items
@@ -49,6 +50,19 @@ public sealed class CommunityFeedStore
     public bool HasMore
     {
         get { lock (_lock) { return _nextCursor != null; } }
+    }
+
+    /// <summary>
+    /// True when held items outlived <paramref name="window"/> - the missed-push fallback:
+    /// pushes keep the feed fresh, a stale verdict schedules a silent full-depth re-pull.
+    /// </summary>
+    public bool IsStale(DateTime utcNow, TimeSpan window)
+    {
+        lock (_lock)
+        {
+            return _lastAppliedUtc != DateTime.MinValue
+                && utcNow - _lastAppliedUtc >= window;
+        }
     }
 
     /// <summary>The last first-page fetch failed - visible items stayed up; a manual retry is next once the backoff passes.</summary>
@@ -226,6 +240,7 @@ public sealed class CommunityFeedStore
             _refreshFailed = false;
             _pageFailed = false;
             _nextEventRequested = false;
+            _lastAppliedUtc = DateTime.MinValue;
         }
     }
 
@@ -248,6 +263,7 @@ public sealed class CommunityFeedStore
             _nextEventRequested = false;
             _nextEventLoading = false;
             _nextEventRetryUtc = default;
+            _lastAppliedUtc = DateTime.MinValue;
         }
     }
 
@@ -296,6 +312,7 @@ public sealed class CommunityFeedStore
                 _requested = request.ChangeVersion == _changeVersion;
                 if (_requested) _nextRetryUtc = default;
                 _refreshFailed = false;
+                _lastAppliedUtc = DateTime.UtcNow;
             }
             else
             {

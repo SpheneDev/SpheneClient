@@ -68,11 +68,24 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         _ = LoadNextEvent();
     }
 
-    /// <summary>Kicks a fetch on first feed render (idempotent, deduped against in-flight). After failure the flag releases under RetryBackoff.</summary>
+    /// <summary>Missed-push revalidation window - pushes keep the feed fresh; a warm page re-pulls silently after this.</summary>
+    private static readonly TimeSpan FeedRevalidation = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Kicks a fetch on first feed render (idempotent, deduped against in-flight) and quietly
+    /// revalidates a warm feed past the revalidation window - pushes from non-member followed
+    /// shells never reach this client, so the window bounds that staleness. After failure the
+    /// flag releases under RetryBackoff.
+    /// </summary>
     public void EnsureRequested()
     {
-        if (!_apiController.IsConnected
-            || !_store.ShouldRequest(DateTime.UtcNow))
+        if (!_apiController.IsConnected) return;
+        var now = DateTime.UtcNow;
+        if (_store.IsStale(now, FeedRevalidation))
+        {
+            _store.Refresh(); // marks stale, keeps visible items; ReadVisiblePages preserves held depth
+        }
+        if (!_store.ShouldRequest(now))
         {
             return;
         }
@@ -107,11 +120,16 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
     /// <summary>The last For You fetch failed - the tab surfaces retry.</summary>
     public bool ForYouRefreshFailed => _forYouStore.RefreshFailed;
 
-    /// <summary>Same first-touch trigger as EnsureRequested, bound to the For You store's own generation.</summary>
+    /// <summary>Same first-touch + revalidation trigger as EnsureRequested, bound to the For You store's own generation.</summary>
     public void EnsureForYouRequested()
     {
-        if (!_apiController.IsConnected
-            || !_forYouStore.ShouldRequest(DateTime.UtcNow)) return;
+        if (!_apiController.IsConnected) return;
+        var now = DateTime.UtcNow;
+        if (_forYouStore.IsStale(now, FeedRevalidation))
+        {
+            _forYouStore.Refresh();
+        }
+        if (!_forYouStore.ShouldRequest(now)) return;
         _forYouStore.MarkRequested();
         _ = RefreshForYou();
     }

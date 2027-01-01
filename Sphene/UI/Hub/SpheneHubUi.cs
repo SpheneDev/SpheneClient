@@ -6053,6 +6053,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     }
 
     private const int CommunityPeopleTabIndex = 7;
+    /// <summary>Warm-listing revalidation for the Discover directory while its surface is open.</summary>
+    private static readonly TimeSpan DirectoryRevalidation = TimeSpan.FromSeconds(60);
     private int _communityTab;
     private bool _peopleSurfaceActive;
     private readonly List<SpheneUI.Controls.TabItem> _communityTabItems = [];
@@ -8302,7 +8304,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     /// <summary>Activity tab - the friend's public-facing activity; the server applies the full gate chain.</summary>
     private void DrawFriendActivity(Pair pair, Vector4 accent)
     {
-        if (_apiController.IsConnected && _friendActivity.ShouldRequest(DateTime.UtcNow)
+        var now = DateTime.UtcNow;
+        // Quiet revalidation while the tab stays open - a missed push must not pin stale rows.
+        if (_friendActivity.IsStale(now, CommunityRevalidation))
+        {
+            _friendActivity.ActivityChanged(now);
+        }
+        if (_apiController.IsConnected && _friendActivity.ShouldRequest(now)
             && _friendActivity.TryBeginRefresh(out var request))
         {
             _ = FetchFriendActivity(pair.UserData.UID, request);
@@ -10158,7 +10166,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.Layout.VerticalSpace(SpheneUI.Spacing.X4);
         }
 
-        if (_discover.DirectoryLoading)
+        if (_discover.DirectoryLoading && _discover.Entries == null)
         {
             SpheneUI.Loading.Inline(SpheneLoadingTheme.Directory, "Loading public communities");
             return;
@@ -10289,7 +10297,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private void EnsureDirectoryLoaded()
     {
         // Gate + claim + generation capture are one atomic step - the latch stops per-frame requests during an outage.
-        if (!_discover.TryBeginDirectory(_discover.Entries != null,
+        // A warm listing revalidates silently once the window passes - new shells and member counts must not pin.
+        var held = _discover.Entries;
+        var stale = held != null
+            && DateTime.UtcNow - _discover.DirectoryFetchedUtc >= DirectoryRevalidation;
+        if (!_discover.TryBeginDirectory(held != null && !stale,
                 _apiController.IsConnected, out var generation))
         {
             return;
@@ -10573,8 +10585,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private static readonly SyncshellProfileDto EmptyShellProfile = new(string.Empty,
         null, null, null, null, null, null, null, null, null, null, null, null,
         false, false, false, DateTime.UnixEpoch, DateTime.UnixEpoch);
-    private readonly ConcurrentDictionary<string, SyncshellProfileDto> _shellMediaCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (SyncshellProfileDto Profile, DateTimeOffset FetchedUtc)> _shellMediaCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _shellMediaLoading = new(StringComparer.Ordinal);
+    /// <summary>Shell-profile revalidation while a surface reads it - non-member viewers are outside the CommunityChanged push audience.</summary>
+    private static readonly TimeSpan ShellMediaRevalidation = TimeSpan.FromSeconds(60);
 
     /// <summary>Per-shell avatar/banner for list rows - lazily fetched once each.</summary>
     /// <summary>Card media via the slim profile read - one welcome-page query per shell.</summary>
@@ -10598,7 +10612,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     internal void DevSeedShellMedia(string gid, SyncshellProfileDto profile)
     {
-        _shellMediaCache[gid] = profile;
+        _shellMediaCache[gid] = (profile, DateTimeOffset.UtcNow);
         _shellMediaLoading.TryRemove(gid, out _);
     }
 
@@ -10606,8 +10620,20 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     {
         if (_shellMediaCache.TryGetValue(gid, out var media))
         {
-            return ReferenceEquals(media, EmptyShellProfile) ? null : media;
+            // Serve the held value but revalidate quietly once it aged out - the
+            // CommunityChanged push only reaches members+staff of the shell.
+            if (DateTimeOffset.UtcNow - media.FetchedUtc >= ShellMediaRevalidation)
+            {
+                FetchShellMedia(gid);
+            }
+            return ReferenceEquals(media.Profile, EmptyShellProfile) ? null : media.Profile;
         }
+        FetchShellMedia(gid);
+        return null;
+    }
+
+    private void FetchShellMedia(string gid)
+    {
         if (_shellMediaLoading.TryAdd(gid, 0))
         {
             _ = Task.Run(async () =>
@@ -10617,12 +10643,12 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     var profile = await _apiController
                         .GroupGetCommunityProfile(new GroupDto(new GroupData(gid)))
                         .ConfigureAwait(false);
-                    _shellMediaCache[gid] = profile ?? EmptyShellProfile;
+                    _shellMediaCache[gid] = (profile ?? EmptyShellProfile, DateTimeOffset.UtcNow);
                 }
                 catch (Exception ex)
                 {
                     _logger.LogDebug(ex, "Failed to load shell media for {GID}", gid);
-                    _shellMediaCache[gid] = EmptyShellProfile;
+                    _shellMediaCache[gid] = (EmptyShellProfile, DateTimeOffset.UtcNow);
                 }
                 finally
                 {
@@ -10630,7 +10656,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 }
             });
         }
-        return null;
     }
 
     /// <summary>The configured syncshell avatar via the shared ShellMedia cache (hub-shell:avatar key).</summary>

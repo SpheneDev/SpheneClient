@@ -10,6 +10,7 @@ public sealed class DiscoverRequestTracker
     private List<SyncshellDirectoryEntryDto>? _entries;
     private bool _directoryLoading;
     private bool _directoryError;
+    private DateTime _directoryFetchedUtc;
     private string? _previewLoadingGid;
     private string? _previewError;
 
@@ -23,6 +24,12 @@ public sealed class DiscoverRequestTracker
     public bool DirectoryLoading
     {
         get { lock (_lock) { return _directoryLoading; } }
+    }
+
+    /// <summary>When the held snapshot landed - <see cref="DateTime.MinValue"/> until the first result.</summary>
+    public DateTime DirectoryFetchedUtc
+    {
+        get { lock (_lock) { return _directoryFetchedUtc; } }
     }
 
     /// <summary>The last directory fetch failed - the section shows a retry.</summary>
@@ -58,6 +65,7 @@ public sealed class DiscoverRequestTracker
             _entries = null;
             _directoryLoading = false;
             _directoryError = false;
+            _directoryFetchedUtc = DateTime.MinValue;
             _previewLoadingGid = null;
             _previewError = null;
         }
@@ -85,6 +93,7 @@ public sealed class DiscoverRequestTracker
         {
             if (generation != _generation) return false;
             _entries = entries;
+            _directoryFetchedUtc = DateTime.UtcNow;
             return true;
         }
     }
