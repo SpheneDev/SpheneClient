@@ -35,6 +35,9 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
     private readonly SpheneConfigService _configService;
     private readonly ConcurrentDictionary<string, Task<string?>> _pendingDownloads
         = new(StringComparer.Ordinal);
+    /// <summary>One-shot marker so a missing CDN base only logs once per hash instead of every frame.</summary>
+    private readonly ConcurrentDictionary<string, byte> _noCdnLogged
+        = new(StringComparer.Ordinal);
     /// <summary>
     /// Negative cache -
     /// hash -> retry-not-before; keeps failed media from restarting a request on every frame while still allowing recovery
@@ -140,6 +143,10 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
         {
             _ = _pendingDownloads.GetOrAdd(hash, h => DownloadAsync(h));
         }
+        else if (_noCdnLogged.TryAdd(hash, 0))
+        {
+            Logger.LogDebug("Community media fetch skipped · {hash} · FilesCdnUri unavailable", hash);
+        }
         return null;
     }
 
@@ -226,6 +233,7 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
     private async Task<string?> DownloadAsync(string hash)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        Logger.LogDebug("Community media fetch start · {hash}", hash);
         try
         {
             var uri = new Uri(_orchestrator.FilesCdnUri!, $"community/media/{hash}");
@@ -252,6 +260,8 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
             if (bytes.Length == 0 || !string.Equals(ComputeMediaHash(bytes), hash, StringComparison.Ordinal))
             {
                 _negativeCache[hash] = DateTimeOffset.UtcNow + PermanentRetryAfter;
+                Logger.LogDebug("Community media {hash} rejected · {bytes}b · content hash mismatch",
+                    hash, bytes.Length);
                 return null;
             }
 

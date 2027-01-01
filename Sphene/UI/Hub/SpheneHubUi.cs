@@ -94,6 +94,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly Sphene.UI.Chronicles.ChronicleComposer _chronicleComposer = new();
     private (string OwnerUid, long Id)? _openChronicle;
     private readonly HashSet<string> _chronicleViewsMarked = [];
+    /// <summary>First-seen dedup for the people-row avatar debug line - keeps one entry per (uid, hash) per session.</summary>
+    private readonly HashSet<string> _peopleAvatarLogged = new(StringComparer.Ordinal);
     private readonly PublicProfileService _publicProfiles;
     private string? _publicUid;
     private int _publicProfileTab;
@@ -149,17 +151,21 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly ConcurrentDictionary<string, DateTimeOffset> _communityFailedAt = new(StringComparer.Ordinal);
     /// <summary>Debounce latch - one in-flight-or-pending refresh per gid.</summary>
     private readonly ConcurrentDictionary<string, byte> _communityRefreshScheduled = new(StringComparer.Ordinal);
-    /// <summary>Shells that returned a null community - kept apart from the failure latch so they do not render as errors.</summary>
-    private readonly ConcurrentDictionary<string, byte> _communityNoPage = new(StringComparer.Ordinal);
+    /// <summary>Shells that returned a null community - kept apart from the failure latch so they do not render as errors. Stamped so a shell gaining a page re-probes after the window.</summary>
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _communityNoPage = new(StringComparer.Ordinal);
     private const int MaxCachedCommunities = 6;
     private static readonly TimeSpan CommunityFailureBackoff = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan CommunityRefreshDebounce = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan CommunityFetchTimeout = TimeSpan.FromSeconds(25);
+    /// <summary>Warm-entry revalidation while a shell page is open - the missed-push fallback (non-member viewers never get the push).</summary>
+    private static readonly TimeSpan CommunityRevalidation = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan CommunityNoPageRevalidation = TimeSpan.FromSeconds(60);
 
     private sealed class CommunityEntry
     {
         public SyncshellCommunityDto Dto;
         public long LastUsedTicks;
+        public DateTimeOffset FetchedUtc;
         public CommunityEntry(SyncshellCommunityDto dto) { Dto = dto; }
     }
 
@@ -225,7 +231,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
 
     private void PutCommunity(string gid, SyncshellCommunityDto dto)
     {
-        _communityMap[gid] = new CommunityEntry(dto) { LastUsedTicks = Environment.TickCount64 };
+        _communityMap[gid] = new CommunityEntry(dto)
+        {
+            LastUsedTicks = Environment.TickCount64,
+            FetchedUtc = DateTimeOffset.UtcNow,
+        };
         _communityFailedAt.TryRemove(gid, out _);
         _communityNoPage.TryRemove(gid, out _);
         if (_communityMap.Count > MaxCachedCommunities)
@@ -1698,6 +1708,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                     break;
             }
         }
+        if (target.Page != SpheneHubPage.Community || _communityTab != CommunityPeopleTabIndex)
+        {
+            _peopleSurfaceActive = false;
+        }
     }
 
     private static bool IsSectionPage(SpheneHubPage page)
@@ -1723,6 +1737,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _selectedGroupGid = null;
         _syncshellSubPage = SyncshellHubSubPage.List;
         _communityTab = 0;
+        _peopleSurfaceActive = false;
         _overviewFeedTab = 0;
         _communityCacheGid = null;
         _friendActivity.Invalidate();
@@ -6037,7 +6052,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         });
     }
 
+    private const int CommunityPeopleTabIndex = 7;
     private int _communityTab;
+    private bool _peopleSurfaceActive;
     private readonly List<SpheneUI.Controls.TabItem> _communityTabItems = [];
     private readonly List<SyncshellCommunityFeedItemDto> _communityFeedScratch = [];
 
@@ -10914,7 +10931,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         var community = CommunityFor(gid);
         if (community == null)
         {
-            if (_communityNoPage.ContainsKey(gid))
+            if (HasNoPage(gid))
             {
                 _communityLoadingVisuals.Remove(gid);
                 RemoveCommunityMediaPreloader(gid);
@@ -11579,7 +11596,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                 else
                 {
                     _communityMap.TryRemove(gid, out _);
-                    _communityNoPage[gid] = 0;
+                    _communityNoPage[gid] = DateTimeOffset.UtcNow;
                 }
             }
         }
@@ -11602,15 +11619,28 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
     }
 
+    /// <summary>True while a "no community page" verdict is still fresh - expires so a shell gaining a page re-probes.</summary>
+    private bool HasNoPage(string gid)
+        => _communityNoPage.TryGetValue(gid, out var stamped)
+            && DateTimeOffset.UtcNow - stamped < CommunityNoPageRevalidation;
+
     private void EnsureCommunityLoaded(string gid)
     {
         _communityCacheGid = gid;
         if (_communityMap.TryGetValue(gid, out var entry))
         {
             entry.LastUsedTicks = Environment.TickCount64;
+            // CommunityChanged pushes keep members fresh; a missed push (non-member viewers
+            // are outside the push audience) must not pin stale content while the page is open.
+            if (DateTimeOffset.UtcNow - entry.FetchedUtc >= CommunityRevalidation
+                && (!_communityFailedAt.TryGetValue(gid, out var lastFailed)
+                    || DateTimeOffset.UtcNow - lastFailed >= CommunityFailureBackoff))
+            {
+                _ = FetchCommunityAsync(gid, refresh: true);
+            }
             return;
         }
-        if (_communityNoPage.ContainsKey(gid) || _communityLoadingMap.ContainsKey(gid))
+        if (HasNoPage(gid) || _communityLoadingMap.ContainsKey(gid))
         {
             return;
         }
@@ -12234,6 +12264,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     /// </summary>
     private void DrawPeopleSuggestions(Vector4 accent)
     {
+        if (!_peopleSurfaceActive)
+        {
+            _peopleSurfaceActive = true;
+            _publicProfiles.NotifyPeopleSurfaceEntered();
+        }
         _publicProfiles.EnsureSuggestionsRequested();
         var suggestions = _publicProfiles.Suggestions;
         if (suggestions.Count == 0 && _publicProfiles.SuggestionsLoading)
@@ -12294,6 +12329,13 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         ImGui.PushID($"person-{hit.User.UID}");
         var rowH = 28f * SpheneUI.Scale;
         IDalamudTextureWrap? avatarWrap = null;
+        if (_peopleAvatarLogged.Add($"{hit.User.UID}|{hit.AvatarMediaHash ?? "-"}"))
+        {
+            // One line per distinct (uid, hash) - tells apart "server emitted no hash"
+            // from "hash announced, media pipeline must resolve it".
+            _logger.LogDebug("People row avatar · {uid} · hash={hash} · mediaSvc={svc}",
+                hit.User.UID, hit.AvatarMediaHash ?? "-", _communityMedia != null);
+        }
         if (hit.AvatarMediaHash is { } avatarHash && _communityMedia != null)
         {
             var hash = avatarHash;

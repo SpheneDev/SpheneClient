@@ -220,6 +220,20 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
         _ = RefreshSuggestions();
     }
 
+    /// <summary>
+    /// People-surface entry - the landed pick stays stable while the tab is open,
+    /// but a stale pick silently re-rolls on each entry so every visit starts fresh.
+    /// Bounded by the same window as the first fetch so rapid tab hopping cannot spam.
+    /// </summary>
+    public void NotifyPeopleSurfaceEntered()
+    {
+        if (!Enabled) return;
+        var now = DateTime.UtcNow;
+        if (now - _suggestionsFetchedUtc < SearchRevalidation) return;
+        _suggestionsFetchedUtc = now;
+        _ = RefreshSuggestions();
+    }
+
     /// <summary>Re-rolls the People pick - the shuffle affordance; dedupes a still-flying fetch.</summary>
     public async Task RefreshSuggestions()
     {

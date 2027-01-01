@@ -34,6 +34,9 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         // Follow/unfollow changes the eligible set (followed shells feed public events) - a cached result,
         // including an empty one, must re-resolve against the new set.
         Mediator.Subscribe<SyncshellFavoritesChangedMessage>(this, (_) => Invalidate());
+        // A follow edge changes For You's candidate set AND its author boost - mark stale,
+        // keep visible rows, let the next ensure refetch silently.
+        Mediator.Subscribe<PublicFollowChangedMessage>(this, (_) => _forYouStore.Refresh());
     }
 
     /// <summary>Newest-first snapshot of the feed. Empty until the first refresh lands.</summary>
