@@ -6413,6 +6413,22 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextSecondary),
             SpheneUI.Text.Ellipsize(presence, w));
 
+        // Last-refresh stamp under the action buttons - the same spot the removed
+        // tab-row button used to occupy, but passive: relative time from the feed
+        // store's first-page apply, "refreshing..." while a fetch is in flight.
+        var lastUtc = _communityFeed.LastRefreshedUtc;
+        var stamp = _communityFeed.IsLoading
+            ? "refreshing..."
+            : lastUtc == DateTime.MinValue
+                ? null
+                : $"updated {FeedItemRow.RelativeTime(lastUtc, withSeconds: true)}";
+        if (stamp != null)
+        {
+            var stampW = ImGui.CalcTextSize(stamp).X;
+            dl.AddText(new Vector2(bMax.X - pad - stampW, ty + plate + 6f * scale),
+                SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextSecondary), stamp);
+        }
+
         var refreshW = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.SyncAlt).X;
         var discoverW = SpheneUI.Icons.ButtonSize(FontAwesomeIcon.Compass).X;
         var gap = SpheneUI.Spacing.Inline.Scaled;
@@ -6422,6 +6438,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         {
             if (SpheneUI.Icons.Button(FontAwesomeIcon.SyncAlt))
             {
+                // Union of the old banner+tab-row buttons: mark both stores stale
+                // (ForYou refetches lazily on its next render) and kick the visible
+                // main feed's first-page fetch right away.
+                _communityFeed.Invalidate();
                 _ = _communityFeed.Refresh();
             }
         }
@@ -6473,18 +6493,6 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         if (hit >= 0 && hit != _communityTab)
         {
             NavigateTo(new HubLocation(SpheneHubPage.Community, null, null, hit));
-        }
-        ImGui.SameLine(0f, SpheneUI.Spacing.X8.Scaled);
-        if (SpheneUI.Controls.IconButton("community-feed-refresh",
-                FontAwesomeIcon.SyncAlt, enabled: !_communityFeed.IsLoading))
-        {
-            _communityFeed.Invalidate();
-        }
-        SpheneUI.AttachTooltip("Refresh feed");
-        if (_communityFeed.IsLoading)
-        {
-            ImGui.SameLine(0f, SpheneUI.Spacing.X4.Scaled);
-            SpheneUI.Text.Muted("refreshing...");
         }
     }
 

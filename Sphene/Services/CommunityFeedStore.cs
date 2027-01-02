@@ -71,6 +71,12 @@ public sealed class CommunityFeedStore
         get { lock (_lock) { return _refreshFailed; } }
     }
 
+    /// <summary>When the last first-page payload landed - MinValue while nothing has ever been applied.</summary>
+    public DateTime LastAppliedUtc
+    {
+        get { lock (_lock) { return _lastAppliedUtc; } }
+    }
+
     /// <summary>The last page-append failed - items and cursor are untouched, so the same page can retry.</summary>
     public bool PageFailed
     {
@@ -208,7 +214,8 @@ public sealed class CommunityFeedStore
     /// <summary>Development-only workbench seed for already-authorized live presentation state - production never calls this.</summary>
     internal void DevSeed(IReadOnlyList<SyncshellCommunityFeedItemDto> items,
         bool hasMore, bool refreshFailed, bool pageFailed,
-        SyncshellCommunityFeedItemDto? nextEvent)
+        SyncshellCommunityFeedItemDto? nextEvent,
+        DateTime? lastAppliedUtc = null)
     {
         lock (_lock)
         {
@@ -221,6 +228,7 @@ public sealed class CommunityFeedStore
             _nextEvent = nextEvent;
             _nextEventRequested = true;
             _nextEventLoading = false;
+            _lastAppliedUtc = lastAppliedUtc ?? DateTime.UtcNow;
         }
     }
 

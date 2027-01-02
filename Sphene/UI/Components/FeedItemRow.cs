@@ -666,12 +666,17 @@ public static class FeedItemRow
         return PadY * 2f * scale + bodyH;
     }
 
-    /// <summary>Short relative activity time ("just now" / "5 min ago" / "3 h ago"), switching to a short date past a week.</summary>
-    public static string RelativeTime(DateTime utc)
+    /// <summary>Short relative activity time ("just now" / "5 min ago" / "3 h ago"), switching to a short date past a week. Freshness indicators pass withSeconds for a sub-minute tick.</summary>
+    public static string RelativeTime(DateTime utc, bool withSeconds = false)
     {
         var delta = DateTime.UtcNow - utc;
         if (delta.TotalSeconds < 0) return "soon";
-        if (delta.TotalMinutes < 1) return "just now";
+        if (withSeconds)
+        {
+            if (delta.TotalSeconds < 10) return "just now";
+            if (delta.TotalSeconds < 60) return $"{(int)delta.TotalSeconds} s ago";
+        }
+        else if (delta.TotalMinutes < 1) return "just now";
         if (delta.TotalMinutes < 60) return $"{(int)delta.TotalMinutes} min ago";
         if (delta.TotalHours < 24) return $"{(int)delta.TotalHours} h ago";
         if (delta.TotalDays < 7) return $"{(int)delta.TotalDays} d ago";

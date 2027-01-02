@@ -59,6 +59,9 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
     /// <summary>The last LoadMoreAsync failed - items and cursor are untouched, so the same page can be retried.</summary>
     public bool PageFailed => _store.PageFailed;
 
+    /// <summary>When the last first-page payload landed - MinValue while the feed has never loaded.</summary>
+    public DateTime LastRefreshedUtc => _store.LastAppliedUtc;
+
     /// <summary>Earliest eligible upcoming event for the highlight tile, resolved server-side independent of feed paging.</summary>
     public SyncshellCommunityFeedItemDto? NextEvent => _store.NextEvent;
 
@@ -144,10 +147,11 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         bool hasMore, bool refreshFailed, bool pageFailed,
         SyncshellCommunityFeedItemDto? nextEvent,
         IReadOnlyList<SyncshellCommunityFeedItemDto> forYouItems,
-        bool forYouRefreshFailed)
+        bool forYouRefreshFailed,
+        DateTime? lastAppliedUtc = null)
     {
-        _store.DevSeed(items, hasMore, refreshFailed, pageFailed, nextEvent);
-        _forYouStore.DevSeed(forYouItems, false, forYouRefreshFailed, false, null);
+        _store.DevSeed(items, hasMore, refreshFailed, pageFailed, nextEvent, lastAppliedUtc);
+        _forYouStore.DevSeed(forYouItems, false, forYouRefreshFailed, false, null, lastAppliedUtc);
     }
 
     /// <summary>Fetches the ranked slice; dedupes concurrent calls.</summary>
