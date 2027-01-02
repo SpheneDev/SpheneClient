@@ -132,10 +132,10 @@ public partial class HousingOwnershipService
         }
 
         var propKey = GetPropertyKey(propertyLocation);
-        if (!_configService.Current.SuspendedAreaBoundLocationsByGroupAndProperty.TryGetValue(groupGid, out var groupMap))
+        if (!SuspendedConfig.TryGetValue(groupGid, out var groupMap))
         {
             groupMap = new Dictionary<string, List<AreaBoundLocationDto>>(StringComparer.Ordinal);
-            _configService.Current.SuspendedAreaBoundLocationsByGroupAndProperty[groupGid] = groupMap;
+            SuspendedConfig[groupGid] = groupMap;
         }
 
         if (!groupMap.TryGetValue(propKey, out var list))
@@ -163,7 +163,7 @@ public partial class HousingOwnershipService
         }
 
         var propKey = GetPropertyKey(propertyLocation);
-        if (!_configService.Current.SuspendedAreaBoundLocationsByGroupAndProperty.TryGetValue(groupGid, out var groupMap))
+        if (!SuspendedConfig.TryGetValue(groupGid, out var groupMap))
         {
             return [];
         }
@@ -176,7 +176,7 @@ public partial class HousingOwnershipService
         groupMap.Remove(propKey);
         if (groupMap.Count == 0)
         {
-            _configService.Current.SuspendedAreaBoundLocationsByGroupAndProperty.Remove(groupGid);
+            SuspendedConfig.Remove(groupGid);
         }
 
         _configService.Save();
@@ -191,7 +191,7 @@ public partial class HousingOwnershipService
         }
 
         var propKey = GetPropertyKey(propertyLocation);
-        if (!_configService.Current.SuspendedAreaBoundLocationsByGroupAndProperty.TryGetValue(groupGid, out var groupMap))
+        if (!SuspendedConfig.TryGetValue(groupGid, out var groupMap))
         {
             return [];
         }

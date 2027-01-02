@@ -26,12 +26,13 @@ public class MessageService : IEnumerable<KeyValuePair<string, Notification>>
     private readonly ConcurrentDictionary<string, List<Notification>> _taggedMessages = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
 
-    public MessageService(ILogger<MessageService> logger, INotificationManager? notificationManager = null, SpheneConfigService? configService = null, SpheneMediator? mediator = null)
+    public MessageService(ILogger<MessageService> logger, INotificationManager? notificationManager = null, SpheneConfigService? configService = null, SpheneMediator? mediator = null, SessionContentGate? sessionContentGate = null)
     {
         _logger = logger;
         _notificationManager = notificationManager;
         _configService = configService;
         _mediator = mediator;
+        sessionContentGate?.RegisterWipe(nameof(MessageService), Clear);
     }
 
     public int Count => _messages.Count;

@@ -53,6 +53,11 @@ public sealed class CommunityMediaClientService : DisposableMediatorSubscriberBa
     {
         _orchestrator = orchestrator;
         _configService = configService;
+        Mediator.Subscribe<SessionContentWipedMessage>(this, (_) =>
+        {
+            _negativeCache.Clear();
+            _noCdnLogged.Clear();
+        });
         Mediator.Subscribe<HubReconnectedMessage>(this, (_) => ResetFailures());
         Mediator.Subscribe<ConnectedMessage>(this, (_) => ResetFailures());
     }

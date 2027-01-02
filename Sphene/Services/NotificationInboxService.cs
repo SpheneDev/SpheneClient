@@ -47,6 +47,7 @@ public class NotificationInboxService : DisposableMediatorSubscriberBase, IHoste
         Mediator.Subscribe<CrashReportHandledMessage>(this, msg => _state.Remove($"crash:{msg.ArtifactKey}"));
         Mediator.Subscribe<ConnectedMessage>(this, msg => _ = SyncServerNotificationsAsync());
         Mediator.Subscribe<DisconnectedMessage>(this, msg => _state.Reset());
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => _state.Reset());
     }
 
     /// <summary>Current items, newest first - a snapshot of the live store.</summary>

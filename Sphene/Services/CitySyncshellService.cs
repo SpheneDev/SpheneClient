@@ -67,6 +67,7 @@ public class CitySyncshellService : DisposableMediatorSubscriberBase, IHostedSer
         {
             _lastLocation = null;
         });
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => _lastLocation = null);
     }
 
     public Task StartAsync(CancellationToken cancellationToken)

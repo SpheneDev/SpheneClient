@@ -237,6 +237,11 @@ public sealed class PhotoStudioUi : WindowMediatorSubscriberBase
 
         Mediator.Subscribe<OpenPhotoStudioMessage>(this, (msg) =>
             OpenStudio(msg.FilePath, msg.Target, msg.OnPrepared));
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ =>
+        {
+            _onPrepared = null;
+            IsOpen = false;
+        });
     }
 
     protected override FontAwesomeIcon? ChromeIcon => FontAwesomeIcon.Camera;

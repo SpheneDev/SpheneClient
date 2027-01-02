@@ -53,6 +53,7 @@ public sealed class MyReportsView : MediatorSubscriberBase
     {
         _apiController = apiController;
         Mediator.Subscribe<ReportMessageAddedMessage>(this, OnReportMessageAdded);
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => Reset());
     }
 
     /// <summary>Hub-supplied jump into the support-report page.</summary>
@@ -64,6 +65,28 @@ public sealed class MyReportsView : MediatorSubscriberBase
 
     /// <summary>Re-arm the lazy load - the hub calls this whenever the page activates.</summary>
     public void Activate() => _dirty = true;
+
+    /// <summary>Session-content wipe - drops the loaded ticket list, open thread, evidence and composer so the next activation refetches for the new identity.</summary>
+    public void Reset()
+    {
+        _items = [];
+        _total = 0;
+        _loaded = false;
+        _loading = false;
+        _dirty = true;
+        _selected = null;
+        _thread = [];
+        _threadLoading = false;
+        _evidence = null;
+        _evidenceLoading = false;
+        _evidenceFor = -1;
+        _reply = string.Empty;
+        _replyEmojiQueue = new();
+        _sending = false;
+        _sendError = null;
+        _seenThreadAt.Clear();
+        _previewSelect = null;
+    }
 
     /// <summary>Workbench hook - selects the ticket once the list has loaded.</summary>
     internal void PreviewSelect(ReportThreadKind kind, long id) => _previewSelect = (kind, id);

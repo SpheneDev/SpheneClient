@@ -68,6 +68,11 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
             IsOpen = true;
             BringToFront();
         });
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ =>
+        {
+            _images = [];
+            IsOpen = false;
+        });
 
         Flags = ImGuiWindowFlags.NoCollapse;
     }

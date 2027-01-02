@@ -70,12 +70,19 @@ public sealed class KlipyGifProvider : DisposableMediatorSubscriberBase, IGifPro
                 ? m.Connection.ServerInfo.GifTestKeyLimit
                 : GifApiMetrics.AssumedHourlyLimit;
         });
-        Mediator.Subscribe<DisconnectedMessage>(this, _ =>
-        {
-            _serverApiKey = null;
-            _serverGifAllowed = false;
-            _serverKeyLimit = GifApiMetrics.AssumedHourlyLimit;
-        });
+        Mediator.Subscribe<DisconnectedMessage>(this, _ => ClearServerState());
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => ClearServerState());
+    }
+
+    /// <summary>Session-content wipe - server capability flags and transient fetch state belong to the session that set them.</summary>
+    private void ClearServerState()
+    {
+        _serverApiKey = null;
+        _serverGifAllowed = false;
+        _serverKeyLimit = GifApiMetrics.AssumedHourlyLimit;
+        _rateLimitedUntil = default;
+        _negative.Clear();
+        _pendingBytes.Clear();
     }
 
     public string ProviderId => "klipy";

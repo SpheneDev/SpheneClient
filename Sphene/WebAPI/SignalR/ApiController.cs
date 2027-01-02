@@ -36,6 +36,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
     private readonly SpheneConfigService _SpheneConfigService;
     private readonly ConnectionHealthMonitor _healthMonitor;
     private readonly CircuitBreakerService _circuitBreaker;
+    private readonly SessionContentGate _sessionContentGate;
     private CancellationTokenSource _connectionCancellationTokenSource;
     private ConnectionDto? _connectionDto;
     private bool _doNotNotifyOnNextInfo = false;
@@ -74,13 +75,15 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
 
     public ApiController(ILogger<ApiController> logger, HubFactory hubFactory, DalamudUtilService dalamudUtil,
         PairManager pairManager, ServerConfigurationManager serverManager, SpheneMediator mediator,
-        TokenProvider tokenProvider, SpheneConfigService SpheneConfigService, 
-        ConnectionHealthMonitor healthMonitor, CircuitBreakerService circuitBreaker) : base(logger, mediator)
+        TokenProvider tokenProvider, SpheneConfigService SpheneConfigService,
+        ConnectionHealthMonitor healthMonitor, CircuitBreakerService circuitBreaker,
+        SessionContentGate sessionContentGate) : base(logger, mediator)
     {
         _hubFactory = hubFactory;
         _dalamudUtil = dalamudUtil;
         _pairManager = pairManager;
         _serverManager = serverManager;
+        _sessionContentGate = sessionContentGate;
         _tokenProvider = tokenProvider;
         _SpheneConfigService = SpheneConfigService;
         _healthMonitor = healthMonitor;
@@ -634,9 +637,10 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
             dto.ServerInfo.FileServerAddress, dto.ServerVersion, dto.CurrentClientVersion, dto.User.AliasOrUID);
         Logger.LogInformation("[Supporter] trial state: start={start} supporter={supporter}",
             dto.SupporterTrialStartUtc, dto.IsSupporter);
-        if (publishConnected) 
+        if (publishConnected)
         {
             Logger.LogDebug("Publishing ConnectedMessage with FileServerAddress: {fileServerAddress}", dto.ServerInfo.FileServerAddress);
+            _sessionContentGate.OnSessionEstablished(dto.User.UID);
             Mediator.Publish(new ConnectedMessage(dto, forceCharacterDataReload));
         }
         return dto;
@@ -905,6 +909,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         await LoadOnlinePairsAsync().ConfigureAwait(false);
         if (_connectionDto != null)
         {
+            _sessionContentGate.OnSessionEstablished(_connectionDto.User.UID);
             Mediator.Publish(new ConnectedMessage(_connectionDto, forceCharacterDataReload));
             _ = Task.Run(async () =>
             {

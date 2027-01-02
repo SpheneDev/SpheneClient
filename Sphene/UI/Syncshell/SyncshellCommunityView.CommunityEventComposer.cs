@@ -506,6 +506,13 @@ internal static partial class SyncshellCommunityView
 
         public void Close() => Open = false;
 
+        /// <summary>Session-content wipe - reseeds every field then closes so a staged draft can never submit under a different identity.</summary>
+        public void Reset()
+        {
+            OpenNew();
+            Open = false;
+        }
+
         /// <summary>Reference-keyed draft media encoder; the UI never converts image payloads synchronously.</summary>
         private sealed class AsyncBase64EncodeCache
         {

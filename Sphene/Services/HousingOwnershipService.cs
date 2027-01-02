@@ -8,6 +8,7 @@ using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Sphene.API.Data;
 using Sphene.API.Dto.CharaData;
+using Sphene.API.Dto.Group;
 using Sphene.API.Dto.User;
 using Sphene.SpheneConfiguration;
 using Sphene.SpheneConfiguration.Configurations;
@@ -24,6 +25,7 @@ public partial class HousingOwnershipService
     private readonly SpheneConfigService _configService;
     private readonly ApiController _apiController;
     private readonly ICondition _condition;
+    private readonly SessionContentGate _sessionContentGate;
     
     // Cache of verified owned properties to avoid repeated checks
     private readonly Dictionary<string, DateTime> _verifiedOwnedProperties = new(StringComparer.Ordinal);
@@ -39,13 +41,48 @@ public partial class HousingOwnershipService
         DalamudUtilService dalamudUtilService,
         SpheneConfigService configService,
         ApiController apiController,
-        ICondition condition)
+        ICondition condition,
+        SessionContentGate sessionContentGate)
     {
         _logger = logger;
         _dalamudUtilService = dalamudUtilService;
         _configService = configService;
         _apiController = apiController;
         _condition = condition;
+        _sessionContentGate = sessionContentGate;
+        sessionContentGate.RegisterWipe(nameof(HousingOwnershipService), ClearSessionState);
+    }
+
+    /// <summary>Per-account persisted verified properties - empty while no session is bound.</summary>
+    private List<VerifiedHousingProperty> VerifiedConfig
+    {
+        get => _sessionContentGate.ContextData?.VerifiedOwnedHousingProperties ?? [];
+        set
+        {
+            if (_sessionContentGate.ContextData is { } context) context.VerifiedOwnedHousingProperties = value;
+        }
+    }
+
+    /// <summary>Per-account persisted owned properties - empty while no session is bound.</summary>
+    private List<LocationInfo> OwnedConfig
+    {
+        get => _sessionContentGate.ContextData?.OwnedHousingProperties ?? [];
+        set
+        {
+            if (_sessionContentGate.ContextData is { } context) context.OwnedHousingProperties = value;
+        }
+    }
+
+    /// <summary>Per-account suspended area-bound locations - writes drop while no session is bound.</summary>
+    private Dictionary<string, Dictionary<string, List<AreaBoundLocationDto>>> SuspendedConfig
+        => _sessionContentGate.ContextData?.SuspendedAreaBoundLocationsByGroupAndProperty ?? new(StringComparer.Ordinal);
+
+    /// <summary>Session-content wipe - server sync and verification caches belong to the account that fetched them.</summary>
+    private void ClearSessionState()
+    {
+        _verifiedOwnedProperties.Clear();
+        _serverHousingProperties = null;
+        _lastServerSync = DateTime.MinValue;
     }
     
     // Check if the current player can create an area syncshell at the given location
@@ -365,7 +402,7 @@ public partial class HousingOwnershipService
         }
         
         // Fallback to local config for backward compatibility
-        var verifiedProperties = _configService.Current.VerifiedOwnedHousingProperties ?? new List<VerifiedHousingProperty>();
+        var verifiedProperties = VerifiedConfig ?? new List<VerifiedHousingProperty>();
         return verifiedProperties.Any(owned => LocationsMatch(owned.Location, location));
     }
     
@@ -412,12 +449,12 @@ public partial class HousingOwnershipService
         }
         
         // Fallback to local storage
-        var verifiedProperties = _configService.Current.VerifiedOwnedHousingProperties?.ToList() ?? new List<VerifiedHousingProperty>();
+        var verifiedProperties = VerifiedConfig?.ToList() ?? new List<VerifiedHousingProperty>();
         
         if (!verifiedProperties.Any(owned => LocationsMatch(owned.Location, location)))
         {
             verifiedProperties.Add(new VerifiedHousingProperty(location, allowOutdoor, allowIndoor, preferOutdoorSyncshells, preferIndoorSyncshells));
-            _configService.Current.VerifiedOwnedHousingProperties = verifiedProperties;
+            VerifiedConfig = verifiedProperties;
             _configService.Save();
             
             _logger.LogInformation("Added verified owned property locally: Ward {Ward}, House {House}, Room {Room}, Outdoor: {Outdoor}, Indoor: {Indoor}", 
@@ -438,12 +475,12 @@ public partial class HousingOwnershipService
     // Add a property to the user's owned properties list (legacy method)
     public void AddOwnedProperty(LocationInfo location)
     {
-        var ownedProperties = _configService.Current.OwnedHousingProperties?.ToList() ?? new List<LocationInfo>();
+        var ownedProperties = OwnedConfig?.ToList() ?? new List<LocationInfo>();
         
         if (!ownedProperties.Any(owned => LocationsMatch(owned, location)))
         {
             ownedProperties.Add(location);
-            _configService.Current.OwnedHousingProperties = ownedProperties;
+            OwnedConfig = ownedProperties;
             _configService.Save();
             
             _logger.LogInformation("Added owned property: Ward {Ward}, House {House}, Room {Room}", 
@@ -478,13 +515,13 @@ public partial class HousingOwnershipService
         }
         
         // Fallback to local removal
-        var verifiedProperties = _configService.Current.VerifiedOwnedHousingProperties?.ToList() ?? new List<VerifiedHousingProperty>();
+        var verifiedProperties = VerifiedConfig?.ToList() ?? new List<VerifiedHousingProperty>();
         var toRemove = verifiedProperties.FirstOrDefault(owned => LocationsMatch(owned.Location, location));
         
         if (toRemove != null)
         {
             verifiedProperties.Remove(toRemove);
-            _configService.Current.VerifiedOwnedHousingProperties = verifiedProperties;
+            VerifiedConfig = verifiedProperties;
             _configService.Save();
             
             // Also clear from session cache
@@ -499,13 +536,13 @@ public partial class HousingOwnershipService
     // Remove a property from the user's owned properties list (legacy method)
     public void RemoveOwnedProperty(LocationInfo location)
     {
-        var ownedProperties = _configService.Current.OwnedHousingProperties?.ToList() ?? new List<LocationInfo>();
+        var ownedProperties = OwnedConfig?.ToList() ?? new List<LocationInfo>();
         var index = ownedProperties.FindIndex(owned => LocationsMatch(owned, location));
         
         if (index >= 0)
         {
             ownedProperties.RemoveAt(index);
-            _configService.Current.OwnedHousingProperties = ownedProperties;
+            OwnedConfig = ownedProperties;
             _configService.Save();
             
             // Also clear from cache
@@ -544,7 +581,7 @@ public partial class HousingOwnershipService
         }
         
         // Clear local cache and config
-        _configService.Current.VerifiedOwnedHousingProperties = new List<VerifiedHousingProperty>();
+        VerifiedConfig = new List<VerifiedHousingProperty>();
         _configService.Save();
         ClearVerificationCache();
         _logger.LogInformation("Cleared all verified owned properties");
@@ -569,7 +606,7 @@ public partial class HousingOwnershipService
         }
         
         // Add local properties that aren't already in server list (for backward compatibility)
-        var localProperties = _configService.Current.VerifiedOwnedHousingProperties ?? new List<VerifiedHousingProperty>();
+        var localProperties = VerifiedConfig ?? new List<VerifiedHousingProperty>();
         foreach (var localProp in localProperties)
         {
             if (!result.Any(r => LocationsMatch(r.Location, localProp.Location)))
@@ -590,7 +627,7 @@ public partial class HousingOwnershipService
             var result = _serverHousingProperties.Select(p => new VerifiedHousingProperty(p.Location, p.AllowOutdoor, p.AllowIndoor, p.PreferOutdoorSyncshells, p.PreferIndoorSyncshells)).ToList();
             
             // Add local properties that aren't in server list
-            var localProperties = _configService.Current.VerifiedOwnedHousingProperties ?? new List<VerifiedHousingProperty>();
+            var localProperties = VerifiedConfig ?? new List<VerifiedHousingProperty>();
             foreach (var localProp in localProperties)
             {
                 if (!result.Any(r => LocationsMatch(r.Location, localProp.Location)))
@@ -602,7 +639,7 @@ public partial class HousingOwnershipService
             return result;
         }
         
-        return _configService.Current.VerifiedOwnedHousingProperties?.ToList() ?? new List<VerifiedHousingProperty>();
+        return VerifiedConfig?.ToList() ?? new List<VerifiedHousingProperty>();
     }
     
     // Sync housing properties with server
@@ -614,8 +651,11 @@ public partial class HousingOwnershipService
             {
                 return; // Skip if synced recently
             }
-            
-            _serverHousingProperties = await _apiController.UserGetHousingProperties().ConfigureAwait(false);
+
+            var generation = _sessionContentGate.Generation;
+            var properties = await _apiController.UserGetHousingProperties().ConfigureAwait(false);
+            if (generation != _sessionContentGate.Generation) return;
+            _serverHousingProperties = properties;
             _lastServerSync = DateTime.UtcNow;
             
             _logger.LogDebug("Synced {Count} housing properties from server", _serverHousingProperties?.Count ?? 0);
@@ -629,6 +669,6 @@ public partial class HousingOwnershipService
     // Get the list of owned properties for UI display (legacy)
     public List<LocationInfo> GetOwnedProperties()
     {
-        return _configService.Current.OwnedHousingProperties?.ToList() ?? new List<LocationInfo>();
+        return OwnedConfig?.ToList() ?? new List<LocationInfo>();
     }
 }

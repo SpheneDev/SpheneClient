@@ -53,6 +53,13 @@ public sealed class ChroniclePreviewUi : WindowMediatorSubscriberBase
             WindowName = $"{_authorName} · Chronicle Preview###ChroniclePreview";
             IsOpen = true;
         });
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ =>
+        {
+            _composer = null;
+            _avatarWrap = null;
+            _comments.InvalidateAll();
+            IsOpen = false;
+        });
     }
 
     protected override string? ChromeTrailingText => "Draft preview - nothing is saved";

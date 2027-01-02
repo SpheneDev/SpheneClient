@@ -510,6 +510,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             SetOpenWithoutPersist(false);
             ResetTransientState();
         });
+        Mediator.Subscribe<SessionContentWipedMessage>(this, (_) =>
+        {
+            SetOpenWithoutPersist(false);
+            ResetTransientState();
+        });
         Mediator.Subscribe<GposeStartMessage>(this, (_) => { _wasOpenBeforeGpose = IsOpen; SetOpenWithoutPersist(false); });
         Mediator.Subscribe<GposeEndMessage>(this, (_) => SetOpenWithoutPersist(_wasOpenBeforeGpose));
         Mediator.Subscribe<LifestreamTravelStateChangedMessage>(this, (_) =>
@@ -1776,6 +1781,22 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _heroEdit.AddingTag = false;
         ClearViewingFriend();
         DisposeEmbeddedAdminPanels();
+        _communityPage.Reset();
+        _blogComments.InvalidateAll();
+        _communityEditSession.Reset();
+        _communityEditSessionGid = null;
+        _communityEditSessionGroup = null;
+        _favoriteEntries = null;
+        _favoritesLoading = false;
+        _openChronicle = null;
+        _pendingFriendTab = null;
+        _chronicleViewsMarked.Clear();
+        _pendingEditEventId = null;
+        _pendingEditOccurrence = null;
+        _chatKeyWarnDismissed.Clear();
+        _supporterStudio.ResetSessionState();
+        _chronicleComposer.Reset();
+        _myReportsView.Reset();
         SpheneUI.Fx.Reset();
         SpheneUI.Popups.ResetDropdowns();
         SpheneUI.Layout.ResetExpanders();

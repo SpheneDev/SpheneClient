@@ -37,6 +37,11 @@ public class CitySyncshellExplanationUI : WindowMediatorSubscriberBase
         if (Mediator != null)
         {
             Mediator.Subscribe<CitySyncshellExplanationRequestMessage>(this, OnExplanationRequest);
+            Mediator.Subscribe<SessionContentWipedMessage>(this, _ =>
+            {
+                _currentRequest = null;
+                IsOpen = false;
+            });
         }
         _logger.LogDebug("CitySyncshellExplanationUI subscription completed - subscribed to CitySyncshellExplanationRequestMessage");
     }

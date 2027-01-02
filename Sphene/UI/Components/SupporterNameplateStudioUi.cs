@@ -320,6 +320,16 @@ public sealed class SupporterNameplateStudioUi
         _profileManager = profileManager;
     }
 
+    /// <summary>Session-content wipe - drops staged picks, the uncommitted draft and the perks window so nothing staged under the old identity can apply to the new one.</summary>
+    public void ResetSessionState()
+    {
+        _pendingFxId = null;
+        _pendingIcon = null;
+        _pendingSymbol = null;
+        _draft = null;
+        _showUnlockWindow = false;
+    }
+
     /// <summary>Unindents to the shared card edge - surfaces run full width.</summary>
     private static void FullWidth(Action draw)
     {

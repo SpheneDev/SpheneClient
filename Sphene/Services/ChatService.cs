@@ -23,6 +23,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
     private readonly ChatCryptoService _crypto;
     private readonly SpheneConfigService _configService;
     private readonly GameSoundManager _gameSoundManager;
+    private readonly SessionContentGate _sessionContentGate;
     // Mediator callbacks and background tasks mutate this while Draw reads per frame - concurrent dictionary, per-list locks.
     private readonly ConcurrentDictionary<string, List<ChatEntry>> _history
         = new(StringComparer.Ordinal);
@@ -43,12 +44,15 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
 
     public ChatService(ILogger<ChatService> logger, SpheneMediator mediator,
         ApiController apiController, ChatCryptoService crypto,
-        SpheneConfigService configService, GameSoundManager gameSoundManager) : base(logger, mediator)
+        SpheneConfigService configService, GameSoundManager gameSoundManager,
+        SessionContentGate sessionContentGate) : base(logger, mediator)
     {
         _apiController = apiController;
         _crypto = crypto;
         _configService = configService;
         _gameSoundManager = gameSoundManager;
+        _sessionContentGate = sessionContentGate;
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => ClearSessionState());
         Mediator.Subscribe<HubReconnectedMessage>(this, _ => RefreshLoadedConversations());
         Mediator.Subscribe<ConnectedMessage>(this, _ => RefreshLoadedConversations());
         Mediator.Subscribe<ChatPeerDeliveredMessage>(this,
@@ -138,6 +142,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
         {
             return;
         }
+        var generation = _sessionContentGate.Generation;
         _ = Task.Run(async () =>
         {
             try
@@ -148,6 +153,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
                 }
                 var page = await _apiController.UserGetChatHistory(
                     new UserDto(new UserData(uid)), take: 50).ConfigureAwait(false);
+                if (generation != _sessionContentGate.Generation) return;
                 page.Reverse();
                 AcknowledgeDelivered(uid, page);
                 MergePage(uid, page);
@@ -163,6 +169,19 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
             }
             MigrateConversationInBackground(uid);
         });
+    }
+
+    /// <summary>Session-content wipe - drops every conversation view so a reconnect refetches from the current account.</summary>
+    private void ClearSessionState()
+    {
+        _history.Clear();
+        _loading.Clear();
+        _loaded.Clear();
+        _migrating.Clear();
+        _unread.Clear();
+        _openConversation = null;
+        _openMarkedAt = default;
+        _openConversationFocused = false;
     }
 
     /// <summary>Flips the tick state on our own-sent rows when a delivery/read receipt arrives; read implies delivered.</summary>
@@ -242,6 +261,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
     /// </summary>
     private async Task SyncUnreadAsync()
     {
+        var generation = _sessionContentGate.Generation;
         try
         {
             if (_cts.IsCancellationRequested || !_apiController.IsConnected)
@@ -249,6 +269,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
                 return;
             }
             var rows = await _apiController.UserGetChatUnread().ConfigureAwait(false);
+            if (generation != _sessionContentGate.Generation) return;
             var fresh = new HashSet<string>(StringComparer.Ordinal);
             foreach (var row in rows)
             {
@@ -390,6 +411,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
     private void RefreshConversationInBackground(string uid)
     {
         if (!_loading.TryAdd(uid, 0)) return;
+        var generation = _sessionContentGate.Generation;
         _ = Task.Run(async () =>
         {
             try
@@ -400,6 +422,7 @@ public class ChatService : DisposableMediatorSubscriberBase, IHostedService
                 }
                 var page = await _apiController.UserGetChatHistory(
                     new UserDto(new UserData(uid)), take: 50).ConfigureAwait(false);
+                if (generation != _sessionContentGate.Generation) return;
                 page.Reverse();
                 if (!_history.ContainsKey(uid)) return;
                 AcknowledgeDelivered(uid, page);

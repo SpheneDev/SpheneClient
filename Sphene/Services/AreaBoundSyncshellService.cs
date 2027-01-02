@@ -30,6 +30,7 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     private readonly ApiController _apiController;
     private readonly SpheneConfigService _configService;
     private readonly PairManager _pairManager;
+    private readonly SessionContentGate _sessionContentGate;
     
     private LocationInfo? _lastLocation;
     private string? _currentInteriorPropertyKey;
@@ -51,7 +52,8 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         DalamudUtilService dalamudUtilService, 
         ApiController apiController,
         SpheneConfigService configService,
-        PairManager pairManager) : base(logger, mediator)
+        PairManager pairManager,
+        SessionContentGate sessionContentGate) : base(logger, mediator)
     {
         _logger = logger;
         _dalamudUtilService = dalamudUtilService;
@@ -59,13 +61,15 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         _apiController = apiController;
         _configService = configService;
         _pairManager = pairManager;
-        
+        _sessionContentGate = sessionContentGate;
+
         _locationCheckTimer = new Timer(CheckLocationChange, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-        
+
         Mediator.Subscribe<AreaBoundJoinRequestMessage>(this, OnAreaBoundJoinRequest);
         Mediator.Subscribe<AreaBoundJoinResponseMessage>(this, OnAreaBoundJoinResponse);
         Mediator.Subscribe<ConnectedMessage>(this, OnConnected);
         Mediator.Subscribe<DisconnectedMessage>(this, OnDisconnected);
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => ClearRuntimeState(clearLastLocation: true));
         Mediator.Subscribe<AreaBoundSyncshellConfigurationUpdateMessage>(this, OnAreaBoundSyncshellConfigurationUpdate);
         Mediator.Subscribe<UiServiceInitializedMessage>(this, OnUiServiceInitialized);
         
@@ -382,6 +386,10 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         }
     }
 
+    /// <summary>Per-account auto-paused shell set - writes drop while no session is bound.</summary>
+    private HashSet<string> AutoPausedShells
+        => _sessionContentGate.ContextData?.AreaBoundAutoPausedSyncshells ?? new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>
     /// Suspends appearance sync for a retained staff shell while the user is outside its bounds -
     /// rides the normal group preferred permissions; tracked in config for restart restore.
@@ -391,7 +399,7 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
         var syncshellId = groupInfo.Group.GID;
         try
         {
-            var autoPaused = _configService.Current.AreaBoundAutoPausedSyncshells;
+            var autoPaused = AutoPausedShells;
             if (autoPaused.Contains(syncshellId)) return;
             var group = _pairManager.Groups.Values.FirstOrDefault(g =>
                 string.Equals(g.Group.GID, syncshellId, StringComparison.Ordinal));
@@ -423,7 +431,7 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
     {
         try
         {
-            var autoPaused = _configService.Current.AreaBoundAutoPausedSyncshells;
+            var autoPaused = AutoPausedShells;
             if (!autoPaused.Remove(syncshellId)) return;
             _configService.Save();
             var group = _pairManager.Groups.Values.FirstOrDefault(g =>
@@ -514,7 +522,7 @@ public class AreaBoundSyncshellService : DisposableMediatorSubscriberBase, IHost
                 syncshellId, joinedBefore);
             await _apiController.GroupLeave(new GroupDto(new GroupData(syncshellId))).ConfigureAwait(false);
 
-            if (_configService.Current.AreaBoundAutoPausedSyncshells.Remove(syncshellId))
+            if (AutoPausedShells.Remove(syncshellId))
             {
                 _configService.Save();
             }

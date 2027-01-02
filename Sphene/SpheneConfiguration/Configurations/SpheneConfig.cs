@@ -207,6 +207,9 @@ public class SpheneConfig : ISpheneConfiguration
     public Dictionary<string, List<byte>> HousingPlotSizesByTerritoryId { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, HousingInteriorFloorMapIds> HousingInteriorFloorMapIdsByTerritoryAndSize { get; set; } = new(StringComparer.Ordinal);
     
+    /// <summary>Per-(server, account) state buckets - see <see cref="AccountContextData"/>. Key: "{serverHash}:{uid}".</summary>
+    public Dictionary<string, AccountContextData> AccountContexts { get; set; } = new(StringComparer.Ordinal);
+
     public string SelectedThemeName { get; set; } = "Default Sphene";
     public string SelectedTheme { get; set; } = "Default Sphene";
     public bool AutoLoadThemeOnStartup { get; set; } = true;

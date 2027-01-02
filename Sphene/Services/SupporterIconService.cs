@@ -39,13 +39,15 @@ public sealed class SupporterIconService : IDisposable
     private DateTime _catalogFetchedAtUtc = DateTime.MinValue;
     private Task? _catalogTask;
     private bool _disposed;
+    private int _generation;
 
     public SupporterIconService(ApiController apiController, ITextureProvider textureProvider,
-        ILogger<SupporterIconService> logger)
+        ILogger<SupporterIconService> logger, SessionContentGate sessionContentGate)
     {
         _apiController = apiController;
         _textureProvider = textureProvider;
         _logger = logger;
+        sessionContentGate.RegisterWipe(nameof(SupporterIconService), ClearSessionState);
     }
 
     public IReadOnlyList<SupporterIconInfoDto> GetCatalog()
@@ -66,7 +68,7 @@ public sealed class SupporterIconService : IDisposable
 
             var entry = new SupporterIconEntry();
             _icons[iconId] = entry;
-            _ = LoadIconAsync(iconId, entry);
+            _ = LoadIconAsync(iconId, entry, Volatile.Read(ref _generation));
             return null;
         }
     }
@@ -110,11 +112,14 @@ public sealed class SupporterIconService : IDisposable
         if (_disposed || _catalogTask != null || now - _catalogFetchedAtUtc < CatalogTtl)
             return;
 
+        var generation = Volatile.Read(ref _generation);
         _catalogTask = Task.Run(async () =>
         {
             try
             {
-                _catalog = await _apiController.SupporterGetIcons().ConfigureAwait(false);
+                var catalog = await _apiController.SupporterGetIcons().ConfigureAwait(false);
+                if (generation == Volatile.Read(ref _generation))
+                    _catalog = catalog;
             }
             catch (Exception ex)
             {
@@ -128,7 +133,7 @@ public sealed class SupporterIconService : IDisposable
         });
     }
 
-    private async Task LoadIconAsync(string iconId, SupporterIconEntry entry)
+    private async Task LoadIconAsync(string iconId, SupporterIconEntry entry, int generation)
     {
         try
         {
@@ -138,7 +143,7 @@ public sealed class SupporterIconService : IDisposable
             var icon = bytes == null || bytes.Length == 0 ? null : await DecodeIconAsync(bytes).ConfigureAwait(false);
             lock (_iconsLock)
             {
-                if (_disposed)
+                if (_disposed || generation != _generation)
                 {
                     icon?.Dispose();
                     return;
@@ -217,6 +222,25 @@ public sealed class SupporterIconService : IDisposable
         if (webp != null && webp.FrameDelay > 0)
             return webp.FrameDelay / 1000f;
         return DefaultFrameDelaySeconds;
+    }
+
+    /// <summary>Session-content wipe - drops catalog + loaded icons; in-flight loads discard their results.</summary>
+    private void ClearSessionState()
+    {
+        if (_disposed)
+            return;
+        Interlocked.Increment(ref _generation);
+        lock (_iconsLock)
+        {
+            foreach (var entry in _icons.Values)
+            {
+                entry.Icon?.Dispose();
+                entry.Icon = null;
+            }
+            _icons.Clear();
+        }
+        _catalog = [];
+        _catalogFetchedAtUtc = DateTime.MinValue;
     }
 
     public void Dispose()

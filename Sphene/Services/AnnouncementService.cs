@@ -18,6 +18,7 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
     private readonly ApiController _apiController;
     private readonly RemoteImageCache _imageCache;
     private readonly CommunityMediaClientService? _communityMedia;
+    private readonly SessionContentGate _sessionContentGate;
     private readonly Lock _lock = new();
     private List<AnnouncementDto> _items = [];
     private List<AnnouncementDto> _staffItems = [];
@@ -27,13 +28,16 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
 
     public AnnouncementService(ILogger<AnnouncementService> logger,
         SpheneMediator mediator, ApiController apiController, HttpClient httpClient,
-        string cacheDirectory, CommunityMediaClientService? communityMedia = null)
+        string cacheDirectory, SessionContentGate sessionContentGate,
+        CommunityMediaClientService? communityMedia = null)
         : base(logger, mediator)
     {
         _apiController = apiController;
         _communityMedia = communityMedia;
+        _sessionContentGate = sessionContentGate;
         _imageCache = new RemoteImageCache(logger, httpClient,
             Path.Combine(cacheDirectory, "announcement-media"));
+        Mediator.Subscribe<SessionContentWipedMessage>(this, (_) => ClearSessionState());
         Mediator.Subscribe<HubReconnectedMessage>(this, (_) => Invalidate());
         Mediator.Subscribe<HubClosedMessage>(this, (_) => Invalidate());
         Mediator.Subscribe<AnnouncementPublishedMessage>(this, OnPublished);
@@ -159,11 +163,13 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
             }
             _loading = true;
         }
+        var generation = _sessionContentGate.Generation;
         try
         {
             var items = await _apiController.GetAnnouncements().ConfigureAwait(false);
             lock (_lock)
             {
+                if (generation != _sessionContentGate.Generation) return;
                 _items = items;
                 // A completed fetch satisfies the lazy ensure-path too - without this a change push would refetch twice.
                 _requested = true;
@@ -197,11 +203,13 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
             }
             _loading = true;
         }
+        var generation = _sessionContentGate.Generation;
         try
         {
             var items = await _apiController.AdminGetAnnouncements().ConfigureAwait(false);
             lock (_lock)
             {
+                if (generation != _sessionContentGate.Generation) return;
                 _staffItems = items;
                 _staffRequested = true;
             }
@@ -239,6 +247,19 @@ public class AnnouncementService : DisposableMediatorSubscriberBase, IHostedServ
             return null;
         }
         return _imageCache.Get(url);
+    }
+
+    /// <summary>Session-content wipe - drops both lists so no previous-account announcement stays visible.</summary>
+    private void ClearSessionState()
+    {
+        lock (_lock)
+        {
+            _requested = false;
+            _staffRequested = false;
+            _loading = false;
+            _items = [];
+            _staffItems = [];
+        }
     }
 
     /// <summary>A publish landed - toast into the real inbox and refresh the cache.</summary>

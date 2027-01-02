@@ -30,6 +30,7 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
     private readonly ApiController _apiController;
     private readonly SpheneConfigService _configService;
     private readonly CommunityMediaClientService _communityMedia;
+    private readonly SessionContentGate _sessionContentGate;
     private Task<string?>? _prefetchTask;
     private bool _applyAttempted;
 
@@ -46,7 +47,8 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
         SpheneMediator mediator, HttpClient httpClient,
         DalamudUtilService dalamudUtilService, ApiController apiController,
         SpheneConfigService configService,
-        CommunityMediaClientService communityMedia)
+        CommunityMediaClientService communityMedia,
+        SessionContentGate sessionContentGate)
         : base(logger, mediator)
     {
         _httpClient = httpClient;
@@ -54,8 +56,24 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
         _apiController = apiController;
         _configService = configService;
         _communityMedia = communityMedia;
+        _sessionContentGate = sessionContentGate;
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => _applyAttempted = false);
         Mediator.Subscribe<DalamudLoginMessage>(this, _ => StartPrefetch());
         Mediator.Subscribe<ConnectedMessage>(this, _ => TryApply());
+    }
+
+    /// <summary>Per-account once-only flag - treated as applied while no session is bound so nothing seeds an unknown account.</summary>
+    private bool AvatarSeedApplied
+    {
+        get => _sessionContentGate.ContextData?.AutoLodestoneAvatarApplied ?? true;
+        set
+        {
+            if (_sessionContentGate.ContextData is { } context)
+            {
+                context.AutoLodestoneAvatarApplied = value;
+                _configService.Save();
+            }
+        }
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -81,7 +99,7 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
     /// <summary>Game login - the portrait fetch needs no server connection.</summary>
     private void StartPrefetch()
     {
-        if (_prefetchTask != null || _configService.Current.AutoLodestoneAvatarApplied)
+        if (_prefetchTask != null || AvatarSeedApplied)
         {
             return;
         }
@@ -94,7 +112,7 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
     {
         if (_applyAttempted) return;
         _applyAttempted = true;
-        if (_configService.Current.AutoLodestoneAvatarApplied)
+        if (AvatarSeedApplied)
         {
             Logger.LogDebug("[Lodestone] seed already applied previously · skipping");
             return;
@@ -106,10 +124,11 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
         }
         Logger.LogDebug("[Lodestone] connected · applying avatar seed for {uid}", _apiController.UID);
         StartPrefetch();
-        _ = Task.Run(ApplyAsync);
+        var generation = _sessionContentGate.Generation;
+        _ = Task.Run(() => ApplyAsync(generation));
     }
 
-    private async Task ApplyAsync()
+    private async Task ApplyAsync(int generation)
     {
         try
         {
@@ -117,8 +136,7 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
             var existing = await _apiController.UserGetProfile(new UserDto(userData)).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(existing.ProfilePictureBase64))
             {
-                _configService.Current.AutoLodestoneAvatarApplied = true;
-                _configService.Save();
+                AvatarSeedApplied = true;
                 return;
             }
 
@@ -130,7 +148,8 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
             }
 
             existing = await _apiController.UserGetProfile(new UserDto(userData)).ConfigureAwait(false);
-            if (!string.IsNullOrEmpty(existing.ProfilePictureBase64))
+            if (!string.IsNullOrEmpty(existing.ProfilePictureBase64)
+                || generation != _sessionContentGate.Generation)
             {
                 return;
             }
@@ -138,11 +157,11 @@ public partial class LodestoneAvatarService : DisposableMediatorSubscriberBase, 
             // Upload first - the server stamps the media hash from the same bytes.
             await _communityMedia.UploadBase64ImageAsync(prepared, "image/png")
                 .ConfigureAwait(false);
+            if (generation != _sessionContentGate.Generation) return;
             await _apiController.UserSetProfile(new UserProfileDto(userData,
                 Disabled: false, IsNSFW: null, ProfilePictureBase64: prepared,
                 Description: null)).ConfigureAwait(false);
-            _configService.Current.AutoLodestoneAvatarApplied = true;
-            _configService.Save();
+            AvatarSeedApplied = true;
             Logger.LogDebug("[Lodestone] seeded profile avatar from portrait");
         }
         catch (Exception ex)

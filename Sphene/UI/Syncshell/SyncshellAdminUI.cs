@@ -149,6 +149,8 @@ public class SyncshellAdminUI : WindowMediatorSubscriberBase
         
         _ = LoadCurrentAreaBinding();
 
+        // Session boundary - every cached list/DTO here belongs to the previous account.
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => IsOpen = false);
         Mediator.Subscribe<CommunityChangedMessage>(this, msg =>
         {
             if (!string.Equals(msg.Community.Group.GID, GroupFullInfo.Group.GID,

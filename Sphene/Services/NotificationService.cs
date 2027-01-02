@@ -454,7 +454,24 @@ public class NotificationService : DisposableMediatorSubscriberBase, IHostedServ
     {
         Mediator.Subscribe<NotificationMessage>(this, ShowNotification);
         Mediator.Subscribe<AreaBoundSyncshellNotificationMessage>(this, ShowAreaBoundSyncshellNotification);
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => ClearPendingModToast());
         return Task.CompletedTask;
+    }
+
+    /// <summary>Session-content wipe - a pending mod-transfer toast from the old session must never fire after the boundary.</summary>
+    private void ClearPendingModToast()
+    {
+        CancellationTokenSource? cts;
+        lock (_penumbraModToastLock)
+        {
+            _pendingPenumbraModToastHashes.Clear();
+            _pendingPenumbraModToastLastSender = null;
+            _pendingPenumbraModToastLastModName = null;
+            cts = _penumbraModToastCts;
+            _penumbraModToastCts = null;
+        }
+        try { cts?.Cancel(); } catch (ObjectDisposedException) { }
+        try { cts?.Dispose(); } catch (ObjectDisposedException) { }
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

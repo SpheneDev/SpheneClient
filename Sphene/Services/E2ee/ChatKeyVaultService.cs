@@ -29,7 +29,9 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
     private readonly ChatKeyStore _keyStore;
     private readonly ChatCryptoService _crypto;
     private readonly ServerConfigurationManager _serverManager;
-    private readonly string _statePath;
+    private readonly SessionContentGate _sessionContentGate;
+    private readonly string _legacyStatePath;
+    private readonly HashSet<string> _stateSeedAttempts = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly System.Threading.Lock _stateIoLock = new();
     private long _notifiedBlockedRevision = -1;
@@ -37,15 +39,19 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
     public ChatKeyVaultService(ILogger<ChatKeyVaultService> logger,
         SpheneMediator mediator, ApiController apiController,
         ChatKeyStore keyStore, ChatCryptoService crypto,
-        ServerConfigurationManager serverManager, string configDirectory)
+        ServerConfigurationManager serverManager, string configDirectory,
+        SessionContentGate sessionContentGate)
         : base(logger, mediator)
     {
         _apiController = apiController;
         _keyStore = keyStore;
         _crypto = crypto;
         _serverManager = serverManager;
-        _statePath = Path.Combine(configDirectory, "chat-e2ee",
+        _sessionContentGate = sessionContentGate;
+        _legacyStatePath = Path.Combine(configDirectory, "chat-e2ee",
             "vault-state.json");
+        Mediator.Subscribe<SessionContentWipedMessage>(this,
+            _ => _notifiedBlockedRevision = -1);
         Mediator.Subscribe<ConnectedMessage>(this, (m) =>
         {
             _ = SyncAsync();
@@ -55,6 +61,11 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
             _ = SyncAsync();
         });
     }
+
+    /// <summary>Per-account marker path while bound; the legacy shared file is the unbound fallback.</summary>
+    private string StatePath()
+        => Path.Combine(_sessionContentGate.TryContentDirectory("chat-e2ee")
+            ?? Path.GetDirectoryName(_legacyStatePath)!, "vault-state.json");
 
     /// <summary>Restore-merge-backup pass for one connect - retries ride the CAS loop; nothing is lost unless a write provably loses nothing.</summary>
     private async Task SyncAsync()
@@ -77,10 +88,12 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
             vaultKey = ChatKeyVaultCore.DeriveVaultKey(secret, uid);
             var aad = ChatKeyVaultCore.BuildAad(uid);
             var legacyAad = ChatKeyVaultCore.BuildLegacyAad(uid);
+            var generation = _sessionContentGate.Generation;
             for (var attempt = 1; attempt <= MaxSyncAttempts; attempt++)
             {
                 var stored = await _apiController.UserGetChatKeyBackup()
                     .ConfigureAwait(false);
+                if (generation != _sessionContentGate.Generation) return;
                 var remote = ToRemote(stored, vaultKey, aad, legacyAad);
                 var localDevices = _keyStore.GetAll();
                 var localTofu = _crypto.ExportTofu();
@@ -105,6 +118,7 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
                             ChatKeyVaultCore.SerializePayload(plan.Payload!));
                         var result = await _apiController.UserPutChatKeyBackup(
                             blob, plan.ExpectedRevision).ConfigureAwait(false);
+                        if (generation != _sessionContentGate.Generation) return;
                         if (result.Success)
                         {
                             WriteMarker(result.Revision, plan.Payload!);
@@ -208,15 +222,34 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
         {
             try
             {
-                if (!File.Exists(_statePath)) return null;
+                var path = StatePath();
+                SeedLegacyState(path);
+                if (!File.Exists(path)) return null;
                 return JsonSerializer.Deserialize<VaultStateFile>(
-                    File.ReadAllText(_statePath));
+                    File.ReadAllText(path));
             }
             catch (Exception ex)
             {
                 Logger.LogDebug(ex, "Chat vault state marker unreadable");
                 return null;
             }
+        }
+    }
+
+    /// <summary>Copies the legacy shared marker into a fresh account dir once per path.</summary>
+    private void SeedLegacyState(string target)
+    {
+        if (string.Equals(target, _legacyStatePath, StringComparison.Ordinal)
+            || !_stateSeedAttempts.Add(target)) return;
+        try
+        {
+            if (!File.Exists(_legacyStatePath) || File.Exists(target)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(_legacyStatePath, target);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Chat vault state legacy seed failed");
         }
     }
 
@@ -236,15 +269,16 @@ public sealed class ChatKeyVaultService : DisposableMediatorSubscriberBase,
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
+                var path = StatePath();
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 var state = new VaultStateFile
                 {
                     LastWrittenRevision = revision,
                     DeviceIds = deviceIds,
                 };
-                var tmp = _statePath + ".tmp";
+                var tmp = path + ".tmp";
                 File.WriteAllText(tmp, JsonSerializer.Serialize(state));
-                File.Move(tmp, _statePath, overwrite: true);
+                File.Move(tmp, path, overwrite: true);
             }
             catch (Exception ex)
             {

@@ -57,6 +57,12 @@ public class PopupHandler : WindowMediatorSubscriberBase
             ((ContentReportPopupHandler)_currentHandler).Open(msg);
             IsOpen = true;
         });
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ =>
+        {
+            _openPopup = false;
+            _currentHandler = null;
+            IsOpen = false;
+        });
         DisableWindowSounds = true;
     }
 

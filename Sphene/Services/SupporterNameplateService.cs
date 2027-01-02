@@ -221,7 +221,8 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         PairManager pairManager,
         IpcCallerHonorific honorificIpc,
         IGameInteropProvider gameInterop,
-        ILogger<SupporterNameplateService> logger)
+        ILogger<SupporterNameplateService> logger,
+        SessionContentGate sessionContentGate)
     {
         _namePlateGui = namePlateGui;
         _objectTable = objectTable;
@@ -235,6 +236,7 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
         _pairManager = pairManager;
         _honorificIpc = honorificIpc;
         _logger = logger;
+        sessionContentGate.RegisterWipe(nameof(SupporterNameplateService), ClearSessionState);
         _plates = new NameplateReader(gameGui, objectTable, gameInterop, logger)
         {
             TuneProvider = ResolvePlateTune,
@@ -382,6 +384,15 @@ public sealed class SupporterNameplateService : IDisposable, IHostedService
             ? string.Empty
             : string.Join(";", styles.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(k => $"{k.Key}~{k.Value.IndicatorsEnabled}~{k.Value.SymbolChar}~{k.Value.SymbolPosition}~{k.Value.TextEnabled}~{k.Value.LabelText}~{k.Value.LabelOrder}~{k.Value.SymbolColorKey}~{k.Value.LabelColorKey}~{k.Value.SymbolGlowEnabled}~{k.Value.SymbolGlowKey}~{k.Value.LabelGlowEnabled}~{k.Value.LabelGlowKey}~{k.Value.IconEnabled}~{k.Value.IconId}~{k.Value.IconLabelEnabled}~{k.Value.IconLabelText}~{k.Value.IconLabelColor}~{k.Value.FxId}"));
+    }
+
+    /// <summary>Session-content wipe - supporter plates must not outlive the account they were resolved for.</summary>
+    private void ClearSessionState()
+    {
+        _supporterNameCache = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _supporterStyleMap = new Dictionary<string, SupporterStyleDto>(StringComparer.OrdinalIgnoreCase);
+        _supporterStyleFingerprint = string.Empty;
+        _lastCacheRefresh = DateTime.MinValue;
     }
 
     private bool IsSupporter(string characterName)

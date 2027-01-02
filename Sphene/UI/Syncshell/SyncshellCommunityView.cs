@@ -120,6 +120,54 @@ internal static partial class SyncshellCommunityView
             ViewerEditImgId = -1;
             ViewerEditError = null;
         }
+
+        /// <summary>Session-content wipe - drops every drill-in, editor buffer and cached payload bound to the previous identity's community.</summary>
+        public void Reset()
+        {
+            _tab = null;
+            SwitchT = 1f;
+            TabItems.Clear();
+            AlbumId = null;
+            EventId = null;
+            FocusItemId = null;
+            CloseViewer();
+            ViewerDeleteArmed = false;
+            ViewerEditSaving = false;
+            NewsComposer.Reset();
+            EventComposer.Reset();
+            Planner.Reset();
+            EventsCalendar.Invalidate();
+            EventsCalendar.Fetch = null;
+            Comments.InvalidateAll();
+            EventParticipants = null;
+            ParticipantsFor = 0;
+            ParticipantsLoading = false;
+            Subpage = CommunitySubpage.None;
+            PreviewAsVisitor = false;
+            ScrollNudge = 0f;
+            NameBuffer = TaglineBuffer = AboutBuffer = RulesBuffer = string.Empty;
+            EditingName = EditingTagline = EditingAbout = EditingRules = false;
+            NameFocusPending = TaglineFocusPending = AboutFocusPending = RulesFocusPending = false;
+            EditingLinks = false;
+            LinksBuffer.Clear();
+            ManagingAlbums = false;
+            PendingStaffRoles.Clear();
+            StaffAssignmentSource = null;
+            AlbumDrafts.Clear();
+            AlbumSavedId = -1;
+            AlbumSavedAtTicks = 0;
+            PickingAlbumPhotos = false;
+            NewAlbumName = NewRoleName = string.Empty;
+            SelectedStaffRoleId = 0;
+            RoleIconFilter = string.Empty;
+            RoleIconCategory = "All";
+            SectionsBuffer = null;
+            TravelFor = -1;
+            TravelKey = 0;
+            TravelStatus = null;
+            TravelLoading = false;
+            TravelVersion = 0;
+        }
         /// <summary>0..1 eased entry animation progress of the current tab.</summary>
         public float SwitchT = 1f;
         /// <summary>Scratch list the shared TabBar renders from · rebuilt per frame, no per-frame alloc.</summary>
@@ -352,6 +400,13 @@ internal static partial class SyncshellCommunityView
         }
 
         public void Close() => Open = false;
+
+        /// <summary>Session-content wipe - drops the open flag and every staged draft field.</summary>
+        public void Reset()
+        {
+            OpenNew();
+            Open = false;
+        }
     }
 
 

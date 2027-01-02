@@ -82,6 +82,18 @@ public sealed class EventPreviewUi : WindowMediatorSubscriberBase
             WindowName = $"{msg.Group.AliasOrGID} · Event Preview###EventPreview";
             IsOpen = true;
         });
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ =>
+        {
+            _composer = null;
+            _community = null;
+            _group = null;
+            _groupData = null;
+            _mediaPreloader?.Dispose();
+            _mediaPreloader = null;
+            _previewEventId = -1;
+            _draftMediaPreloadRestartPending = false;
+            IsOpen = false;
+        });
     }
 
     protected override string? ChromeTrailingText => "Draft preview - nothing is saved";

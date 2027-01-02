@@ -36,6 +36,12 @@ public class AreaBoundSyncshellSelectionUI : WindowMediatorSubscriberBase
         
         Mediator.Subscribe<AreaBoundSyncshellSelectionRequestMessage>(this, OnSelectionRequest);
         Mediator.Subscribe<AreaBoundLocationChangedMessage>(this, OnLocationChanged);
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ =>
+        {
+            _availableSyncshells = null;
+            _errorMessage = string.Empty;
+            IsOpen = false;
+        });
     }
 
     private void OnSelectionRequest(AreaBoundSyncshellSelectionRequestMessage message)

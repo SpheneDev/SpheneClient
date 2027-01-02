@@ -43,6 +43,18 @@ internal static class EventPlannerView
         public readonly UI.Components.EventsCalendarView Calendar = new();
         /// <summary>Occurrence picker cache - (event id → loaded occurrence rows).</summary>
         public readonly Dictionary<long, List<SyncshellEventOccurrenceDto>> Occurrences = new();
+
+        /// <summary>Session-content wipe - drops filters, selection and the fetched occurrence cache bound to the old identity.</summary>
+        public void Reset()
+        {
+            Filter = string.Empty;
+            Scope = 0;
+            ViewMode = 0;
+            SelectedEventId = null;
+            Calendar.Invalidate();
+            Calendar.Fetch = null;
+            Occurrences.Clear();
+        }
     }
 
     /// <summary>

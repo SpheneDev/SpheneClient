@@ -29,6 +29,7 @@ public class PublicProfileService : DisposableMediatorSubscriberBase, IHostedSer
     {
         _apiController = apiController;
         _configService = configService;
+        Mediator.Subscribe<SessionContentWipedMessage>(this, (_) => InvalidateAll());
         Mediator.Subscribe<HubReconnectedMessage>(this, (_) => InvalidateAll());
         Mediator.Subscribe<HubClosedMessage>(this, (_) => InvalidateAll());
         Mediator.Subscribe<ClearProfileDataMessage>(this, (msg) =>

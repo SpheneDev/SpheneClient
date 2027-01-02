@@ -93,6 +93,7 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
         _serverConfigurationManager = serverConfigurationManager;
 
         Mediator.Subscribe<DisconnectedMessage>(this, (_) => ClearPairs());
+        Mediator.Subscribe<SessionContentWipedMessage>(this, (_) => ClearPairs());
         Mediator.Subscribe<ConnectedMessage>(this, (_message) =>
         {
             _ = Task.Run(ReconcilePairCacheWithServerAsync);

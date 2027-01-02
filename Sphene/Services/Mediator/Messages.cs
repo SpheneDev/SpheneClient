@@ -40,6 +40,15 @@ public record CutsceneEndMessage : MessageBase;
 public record CutsceneFrameworkUpdateMessage : SameThreadMessage;
 public record ConnectedMessage(ConnectionDto Connection, bool ForceCharacterDataReload = false) : MessageBase;
 public record DisconnectedMessage : SameThreadMessage;
+/// <summary>Why the <see cref="SessionContentWipedMessage"/> boundary fired.</summary>
+public enum SessionWipeReason { Disconnect, AccountSwitch, ServerSwitch, Shutdown }
+/// <summary>
+/// Published by SessionContentGate whenever a session boundary (disconnect or connect under a
+/// different server/account identity) invalidates all session-scoped community state. Any service,
+/// store or window that holds server-sourced community content must either subscribe this or call
+/// SessionContentGate.RegisterWipe - see AGENTS.md "Session content gate".
+/// </summary>
+public record SessionContentWipedMessage(SessionWipeReason Reason, int Generation) : SameThreadMessage;
 public record PenumbraModSettingChangedMessage : MessageBase;
 public record PenumbraInitializedMessage : MessageBase;
 public record PenumbraDisposedMessage : MessageBase;

@@ -29,7 +29,9 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
 
     private readonly ApiController _apiController;
     private readonly ChatKeyStore _keyStore;
-    private readonly string _tofuPath;
+    private readonly SessionContentGate _sessionContentGate;
+    private readonly string _legacyTofuPath;
+    private readonly HashSet<string> _tofuSeedAttempts = new(StringComparer.Ordinal);
 
     /// <summary>uid -> (deviceId -> key) session cache.</summary>
     private readonly ConcurrentDictionary<string, Dictionary<string, ChatDeviceKeyDto>> _keyCache
@@ -48,12 +50,15 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
     private TofuFile? _tofu;
 
     public ChatCryptoService(ILogger<ChatCryptoService> logger, SpheneMediator mediator,
-        ApiController apiController, ChatKeyStore keyStore, string configDirectory)
+        ApiController apiController, ChatKeyStore keyStore, string configDirectory,
+        SessionContentGate sessionContentGate)
         : base(logger, mediator)
     {
         _apiController = apiController;
         _keyStore = keyStore;
-        _tofuPath = Path.Combine(configDirectory, "chat-e2ee", "tofu.json");
+        _sessionContentGate = sessionContentGate;
+        _legacyTofuPath = Path.Combine(configDirectory, "chat-e2ee", "tofu.json");
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => ClearSessionState());
         Mediator.Subscribe<ConnectedMessage>(this, (m) =>
         {
             _publishedThisSession = false;
@@ -110,12 +115,14 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
             || !_keyFetchedAt.TryGetValue(u, out var at)
             || DateTime.UtcNow - at > (_keyCache.TryGetValue(u, out var existing) && existing.Count == 0
                 ? _keyCacheNegativeTtl : _keyCacheTtl)).ToList();
+        var generation = _sessionContentGate.Generation;
         if (missing.Count > 0)
         {
             try
             {
                 var fetched = await _apiController.UserGetChatDeviceKeys(missing)
                     .ConfigureAwait(false);
+                if (generation != _sessionContentGate.Generation) return EmptyResult(wanted);
                 var grouped = fetched.GroupBy(k => k.Uid, StringComparer.Ordinal)
                     .ToDictionary(g => g.Key,
                         g => g.ToDictionary(k => k.DeviceId, StringComparer.Ordinal),
@@ -135,6 +142,11 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
                     string.Join(",", missing));
             }
         }
+        return EmptyResult(wanted);
+    }
+
+    private Dictionary<string, Dictionary<string, ChatDeviceKeyDto>> EmptyResult(List<string> wanted)
+    {
         var result = new Dictionary<string, Dictionary<string, ChatDeviceKeyDto>>(StringComparer.Ordinal);
         foreach (var uid in wanted)
         {
@@ -143,6 +155,15 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
                 : new Dictionary<string, ChatDeviceKeyDto>(StringComparer.Ordinal);
         }
         return result;
+    }
+
+    /// <summary>Session-content wipe - key caches and the TOFU view belong to the account that learned them.</summary>
+    private void ClearSessionState()
+    {
+        InvalidateKeyCache();
+        _keyChanged.Clear();
+        _publishedThisSession = false;
+        lock (_tofuLock) _tofu = null;
     }
 
     /// <summary>
@@ -452,14 +473,21 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         _keyFetchedAt.Clear();
     }
 
+    /// <summary>Per-account TOFU path while bound; the legacy shared file is the unbound fallback.</summary>
+    private string TofuPath()
+        => Path.Combine(_sessionContentGate.TryContentDirectory("chat-e2ee")
+            ?? Path.GetDirectoryName(_legacyTofuPath)!, "tofu.json");
+
     private TofuFile LoadTofu()
     {
         if (_tofu != null) return _tofu;
+        var path = TofuPath();
+        SeedLegacyTofu(path);
         try
         {
-            if (File.Exists(_tofuPath))
+            if (File.Exists(path))
             {
-                _tofu = JsonSerializer.Deserialize<TofuFile>(File.ReadAllText(_tofuPath))
+                _tofu = JsonSerializer.Deserialize<TofuFile>(File.ReadAllText(path))
                     ?? new TofuFile();
                 return _tofu;
             }
@@ -472,14 +500,32 @@ public sealed class ChatCryptoService : DisposableMediatorSubscriberBase, IHoste
         return _tofu;
     }
 
+    /// <summary>Copies the legacy shared TOFU baseline into a fresh account dir once per path.</summary>
+    private void SeedLegacyTofu(string target)
+    {
+        if (string.Equals(target, _legacyTofuPath, StringComparison.Ordinal)
+            || !_tofuSeedAttempts.Add(target)) return;
+        try
+        {
+            if (!File.Exists(_legacyTofuPath) || File.Exists(target)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(_legacyTofuPath, target);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Chat TOFU legacy seed failed");
+        }
+    }
+
     private void SaveTofu(TofuFile tofu)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_tofuPath)!);
-            var tmp = _tofuPath + ".tmp";
+            var path = TofuPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(tofu));
-            File.Move(tmp, _tofuPath, overwrite: true);
+            File.Move(tmp, path, overwrite: true);
         }
         catch (Exception ex)
         {

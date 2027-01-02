@@ -66,6 +66,13 @@ public sealed class ChronicleComposer
 
     public void Close() => Open = false;
 
+    /// <summary>Session-content wipe - reseeds the draft then closes so a staged chronicle can never publish under a different identity.</summary>
+    public void Reset()
+    {
+        OpenNew();
+        Open = false;
+    }
+
     /// <summary>Replaces the draft with the saved server projection.</summary>
     public void CommitSaved(UserProfileBlogPostDto saved)
     {

@@ -332,6 +332,12 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<SpheneMediator>();
             collection.AddSingleton<FileCacheManager>();
             collection.AddSingleton<ServerConfigurationManager>();
+            collection.AddSingleton(s => new SessionContentGate(
+                s.GetRequiredService<ILogger<SessionContentGate>>(),
+                s.GetRequiredService<SpheneMediator>(),
+                s.GetRequiredService<ServerConfigurationManager>(),
+                s.GetRequiredService<SpheneConfigService>(),
+                _pluginInterface.ConfigDirectory.FullName));
             collection.AddSingleton<ApiController>();
             collection.AddSingleton<PerformanceCollectorService>();
             collection.AddSingleton<HubFactory>();
@@ -572,7 +578,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<DalamudUtilService>(),
                 s.GetRequiredService<SpheneConfigService>(),
                 s.GetRequiredService<ApiController>(),
-                _condition));
+                _condition,
+                s.GetRequiredService<SessionContentGate>()));
 
             collection.AddSingleton(s => new VfxSpawnManager(s.GetRequiredService<ILogger<VfxSpawnManager>>(),
                 _gameInteropProvider, s.GetRequiredService<SpheneMediator>()));
@@ -650,7 +657,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton((s) => new LifestreamTravelService(s.GetRequiredService<ILogger<LifestreamTravelService>>(),
                 s.GetRequiredService<SpheneMediator>(), s.GetRequiredService<IpcCallerLifestream>(),
                 s.GetRequiredService<DalamudUtilService>()));
-            collection.AddSingleton((s) => new MessageService(s.GetRequiredService<ILogger<MessageService>>(), _notificationManager, s.GetRequiredService<SpheneConfigService>(), s.GetRequiredService<SpheneMediator>()));
+            collection.AddSingleton((s) => new MessageService(s.GetRequiredService<ILogger<MessageService>>(), _notificationManager, s.GetRequiredService<SpheneConfigService>(), s.GetRequiredService<SpheneMediator>(), s.GetRequiredService<SessionContentGate>()));
             collection.AddSingleton((s) => new AcknowledgmentBatchingService(
                 s.GetRequiredService<ILogger<AcknowledgmentBatchingService>>(),
                 s.GetRequiredService<SpheneMediator>(),
@@ -827,6 +834,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(s => new AnnouncementService(s.GetRequiredService<ILogger<AnnouncementService>>(),
                 s.GetRequiredService<SpheneMediator>(), s.GetRequiredService<ApiController>(),
                 s.GetRequiredService<HttpClient>(), _pluginInterface.ConfigDirectory.FullName,
+                s.GetRequiredService<SessionContentGate>(),
                 s.GetRequiredService<CommunityMediaClientService>()));
             collection.AddSingleton<ChatService>();
             collection.AddSingleton(s => new Services.Gifs.KlipyGifProvider(
@@ -844,7 +852,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<SpheneMediator>(),
                 s.GetRequiredService<ApiController>(),
                 s.GetRequiredService<Services.E2ee.ChatKeyStore>(),
-                _pluginInterface.ConfigDirectory.FullName));
+                _pluginInterface.ConfigDirectory.FullName,
+                s.GetRequiredService<SessionContentGate>()));
             collection.AddSingleton(s => new Services.E2ee.ChatKeyVaultService(
                 s.GetRequiredService<ILogger<Services.E2ee.ChatKeyVaultService>>(),
                 s.GetRequiredService<SpheneMediator>(),
@@ -852,7 +861,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<Services.E2ee.ChatKeyStore>(),
                 s.GetRequiredService<Services.E2ee.ChatCryptoService>(),
                 s.GetRequiredService<ServerConfigurationManager>(),
-                _pluginInterface.ConfigDirectory.FullName));
+                _pluginInterface.ConfigDirectory.FullName,
+                s.GetRequiredService<SessionContentGate>()));
             
 #if SPHENE_DEV_BRIDGE
             collection.AddScoped(s => new Development.DevBridge.DevBridgeUiStateRestoreService(

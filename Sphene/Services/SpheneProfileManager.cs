@@ -21,6 +21,7 @@ public class SpheneProfileManager : MediatorSubscriberBase
     private const string _nsfw = "Profile not displayed - NSFW";
     private readonly ApiController _apiController;
     private readonly SpheneConfigService _SpheneConfigService;
+    private readonly SessionContentGate _sessionContentGate;
     private readonly ConcurrentDictionary<UserData, SpheneProfileData> _spheneProfiles = new(UserDataComparer.Instance);
     private readonly ConcurrentDictionary<UserData, API.Dto.User.UserProfileExtrasDto> _spheneProfileExtras = new(UserDataComparer.Instance);
     /// <summary>Last seen identity row per uid - DisplayName/Alias resolve for surfaces that only carry a uid (comments, staff rosters).</summary>
@@ -41,12 +42,15 @@ public class SpheneProfileManager : MediatorSubscriberBase
 
     public SpheneProfileManager(ILogger<SpheneProfileManager> logger, SpheneConfigService SpheneConfigService,
         SpheneMediator mediator, ApiController apiController,
-        IDalamudPluginInterface pluginInterface) : base(logger, mediator)
+        IDalamudPluginInterface pluginInterface,
+        SessionContentGate sessionContentGate) : base(logger, mediator)
     {
         _SpheneConfigService = SpheneConfigService;
         _apiController = apiController;
+        _sessionContentGate = sessionContentGate;
         _profileDiskCache = new ProfileDiskCache(logger,
-            pluginInterface.ConfigDirectory.FullName);
+            pluginInterface.ConfigDirectory.FullName,
+            () => _sessionContentGate.TryContentDirectory("profile-cache"));
 
         Mediator.Subscribe<ClearProfileDataMessage>(this, (msg) =>
         {
@@ -70,17 +74,8 @@ public class SpheneProfileManager : MediatorSubscriberBase
                 _diskSeedAttempts.Clear();
             }
         });
-        Mediator.Subscribe<DisconnectedMessage>(this, (_) =>
-        {
-            _spheneProfiles.Clear();
-            _spheneProfileExtras.Clear();
-            _userIdentities.Clear();
-            _profileFetchTracker.Reset();
-            _extrasFetchTracker.Reset();
-            _staleProfiles.Clear();
-            _staleExtras.Clear();
-            _diskSeedAttempts.Clear();
-        });
+        Mediator.Subscribe<DisconnectedMessage>(this, (_) => ClearSessionState());
+        Mediator.Subscribe<SessionContentWipedMessage>(this, (_) => ClearSessionState());
         Mediator.Subscribe<ConnectedMessage>(this, (_) =>
         {
             _profileFetchTracker.ResetFailures();
@@ -277,11 +272,26 @@ public class SpheneProfileManager : MediatorSubscriberBase
         TryRefreshStale(data);
     }
 
+    /// <summary>Session-content wipe - drops the live profile caches; the per-account disk store stays.</summary>
+    private void ClearSessionState()
+    {
+        _spheneProfiles.Clear();
+        _spheneProfileExtras.Clear();
+        _userIdentities.Clear();
+        _profileFetchTracker.Reset();
+        _extrasFetchTracker.Reset();
+        _staleProfiles.Clear();
+        _staleExtras.Clear();
+        _diskSeedAttempts.Clear();
+    }
+
     private async Task GetProfileExtrasFromService(UserData data)
     {
+        var generation = _sessionContentGate.Generation;
         try
         {
             var extras = await _apiController.UserGetProfileExtras(new API.Dto.User.UserDto(data)).ConfigureAwait(false);
+            if (generation != _sessionContentGate.Generation) return;
             _spheneProfileExtras[data] = extras;
             _profileDiskCache.StoreExtras(data.UID, extras);
             _extrasFetchTracker.ReportSucceeded(data);
@@ -296,9 +306,11 @@ public class SpheneProfileManager : MediatorSubscriberBase
 
     private async Task GetSpheneProfileFromService(UserData data)
     {
+        var generation = _sessionContentGate.Generation;
         try
         {
             var profile = await _apiController.UserGetProfile(new API.Dto.User.UserDto(data)).ConfigureAwait(false);
+            if (generation != _sessionContentGate.Generation) return;
             if (profile.User != null) _userIdentities[profile.User.UID] = profile.User;
             _profileDiskCache.StoreProfile(profile);
             _spheneProfiles.TryGetValue(data, out var previous);
@@ -342,8 +354,10 @@ public class SpheneProfileManager : MediatorSubscriberBase
     /// <summary>Seeds the memory caches from the persisted payload - runs once per user per session, only fills missing/loading entries.</summary>
     private void SeedFromDisk(UserData data)
     {
+        var generation = _sessionContentGate.Generation;
         try
         {
+            if (generation != _sessionContentGate.Generation) return;
             // A failure-parked default entry counts as missing - the disk payload is a better placeholder than the logo either way.
             if (!_spheneProfiles.TryGetValue(data, out var current)
                 || ReferenceEquals(current, _loadingProfileData)

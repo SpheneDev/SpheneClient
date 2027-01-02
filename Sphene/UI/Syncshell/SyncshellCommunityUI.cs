@@ -75,6 +75,8 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
         _page.PreviewAsVisitor = previewAsVisitor;
         Mediator.Subscribe<LifestreamTravelStateChangedMessage>(this, (_) =>
             _page.TravelVersion++);
+        // Session boundary - the window's whole snapshot belongs to the previous account.
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ => IsOpen = false);
         // Another user's save lands via the pushed change notification -
         // without a reload the open window keeps rendering its stale snapshot.
         Mediator.Subscribe<CommunityChangedMessage>(this, msg =>

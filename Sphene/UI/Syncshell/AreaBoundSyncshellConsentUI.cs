@@ -39,6 +39,12 @@ public class AreaBoundSyncshellConsentUI : WindowMediatorSubscriberBase
 
         Mediator.Subscribe<AreaBoundSyncshellConsentRequestMessage>(this, OnConsentRequest);
         Mediator.Subscribe<AreaBoundLocationChangedMessage>(this, OnLocationChanged);
+        Mediator.Subscribe<SessionContentWipedMessage>(this, _ =>
+        {
+            _currentRequest = null;
+            _contentState = null;
+            IsOpen = false;
+        });
     }
 
     private void OnConsentRequest(AreaBoundSyncshellConsentRequestMessage message)

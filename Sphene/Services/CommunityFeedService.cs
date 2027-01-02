@@ -20,6 +20,11 @@ public class CommunityFeedService : DisposableMediatorSubscriberBase, IHostedSer
         : base(logger, mediator)
     {
         _apiController = apiController;
+        Mediator.Subscribe<SessionContentWipedMessage>(this, (_) =>
+        {
+            _store.Invalidate();
+            _forYouStore.Invalidate();
+        });
         Mediator.Subscribe<HubReconnectedMessage>(this, (_) => Invalidate());
         Mediator.Subscribe<HubClosedMessage>(this, (_) => Invalidate());
         Mediator.Subscribe<CommunityChangedMessage>(this, (msg) =>
