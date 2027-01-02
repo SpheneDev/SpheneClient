@@ -214,17 +214,19 @@ internal static class SyncshellImageViewer
         dl.PopClipRect();
 
         var capY = areaMax.Y + 6f * scale;
-        var likeReserve = 0f;
+        var chromeReserve = 0f;
+        var statsEdge = winMax.X - pad;
         if (onLike != null)
         {
             var likeR = 11f * scale;
             var countText = img.LikeCount > 0 ? img.LikeCount.ToString() : string.Empty;
             var countW = countText.Length > 0 ? ImGui.CalcTextSize(countText).X : 0f;
-            var likePos = new Vector2(winMax.X - pad - likeR, capY + capH * 0.5f);
+            var likePos = new Vector2(statsEdge - likeR, capY + capH * 0.5f);
             var countPos = new Vector2(
                 likePos.X - likeR - 6f * scale - countW,
                 likePos.Y - ImGui.GetTextLineHeight() * 0.5f);
-            likeReserve = winMax.X - MathF.Min(likePos.X - likeR, countPos.X);
+            chromeReserve = winMax.X - MathF.Min(likePos.X - likeR, countPos.X);
+            statsEdge = MathF.Min(likePos.X - likeR, countPos.X) - 14f * scale;
             LikeButton(dl, likePos, likeR, img.LikedByMe, ease, () => onLike(index));
             if (countText.Length > 0)
             {
@@ -232,12 +234,34 @@ internal static class SyncshellImageViewer
                     SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.9f * ease)), countText);
             }
         }
+        if (img.ViewCount is > 0)
+        {
+            // Passive "unique viewers" chip left of the heart cluster -
+            // zero-suppressed like the feed stats line; absent on old servers.
+            var viewText = img.ViewCount.Value.ToString();
+            var vw = ImGui.CalcTextSize(viewText).X;
+            var glyph = FontAwesomeIcon.Eye.ToIconString();
+            float gw;
+            using (SpheneUI.Icons.PushFont())
+            {
+                gw = ImGui.CalcTextSize(glyph).X;
+            }
+            var startX = statsEdge - vw - 4f * scale - gw;
+            var textY = capY + capH * 0.5f - ImGui.GetTextLineHeight() * 0.5f;
+            var col = SpheneUI.ColorUtils.ToU32(new Vector4(1f, 1f, 1f, 0.7f * ease));
+            using (SpheneUI.Icons.PushFont())
+            {
+                dl.AddText(new Vector2(startX, textY), col, glyph);
+            }
+            dl.AddText(new Vector2(startX + gw + 4f * scale, textY), col, viewText);
+            chromeReserve = winMax.X - startX;
+        }
         if (!showEditor && !string.IsNullOrWhiteSpace(img.Caption))
         {
             var capW = ImGui.CalcTextSize(img.Caption).X;
             var cx = winMin.X + (winSize.X - capW) * 0.5f;
             dl.PushClipRect(new Vector2(winMin.X + pad, capY),
-                new Vector2(winMax.X - pad - likeReserve, capY + capH), true);
+                new Vector2(winMax.X - pad - chromeReserve, capY + capH), true);
             dl.AddText(new Vector2(MathF.Max(winMin.X + pad, cx), capY),
                 SpheneUI.ColorUtils.ToU32(SpheneUI.Colors.TextSecondary), img.Caption);
             dl.PopClipRect();

@@ -194,6 +194,22 @@ public partial class ApiController
             .ConfigureAwait(false);
     }
 
+    /// <summary>Fire-and-forget "seen" marker for a profile photo the caller just opened - the server dedups per (image, viewer) and skips owner reads.</summary>
+    public async Task UserMarkProfileGalleryImageViewed(UserProfileGalleryImageRequestDto dto)
+    {
+        if (!IsConnected) return;
+        await _spheneHub!.SendAsync(nameof(UserMarkProfileGalleryImageViewed), dto)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Fire-and-forget "seen" marker for a community photo the caller just opened - the server dedups per (image, viewer) and skips uploader reads.</summary>
+    public async Task GroupMarkCommunityGalleryImageViewed(SyncshellGalleryImageRequestDto dto)
+    {
+        if (!IsConnected) return;
+        await _spheneHub!.SendAsync(nameof(GroupMarkCommunityGalleryImageViewed), dto)
+            .ConfigureAwait(false);
+    }
+
     // Track last push data time per session to debounce rapid successive pushes (e.g. after zoning).
     private DateTime _lastPushDataTime = DateTime.MinValue;
     private const int PushDataDebounceMs = 500; // Minimum 500ms between data pushes to prevent duplicates

@@ -271,6 +271,7 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
                         }
                     }),
                 onLikeImage: _group == null ? null : ToggleImageLike,
+                onImageViewed: _group == null ? null : MarkImageViewed,
                 areaTravel: isAreaPreview ? BuildAreaTravel(travelHooks) : null,
                 onPreviewToggle: baseEdit == null ? null
                     : () => _page.PreviewAsVisitor = !_page.PreviewAsVisitor,
@@ -719,6 +720,29 @@ public sealed class SyncshellCommunityUI : WindowMediatorSubscriberBase
             _logger.LogWarning(ex, "Failed to toggle gallery image like");
         }
         return null;
+    }
+
+    /// <summary>Fire-and-forget "seen" marker for a community photo - the uploader's own reads never count.</summary>
+    private void MarkImageViewed(SyncshellGalleryImageDto img)
+    {
+        if (_group == null || img.Id <= 0
+            || string.Equals(img.UploadedByUid, _apiController.UID, StringComparison.Ordinal))
+        {
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _apiController.GroupMarkCommunityGalleryImageViewed(
+                    new SyncshellGalleryImageRequestDto(_group.Group, img.Id))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Failed to mark gallery image {Id} viewed", img.Id);
+            }
+        });
     }
 
     /// <summary>The folded strip: a thin slice of the hero - banner backdrop, expand chevron, shell name, close.</summary>

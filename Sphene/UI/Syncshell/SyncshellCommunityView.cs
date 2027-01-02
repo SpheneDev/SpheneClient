@@ -119,6 +119,7 @@ internal static partial class SyncshellCommunityView
             ViewerEditOpen = false;
             ViewerEditImgId = -1;
             ViewerEditError = null;
+            ViewerViewsMarked.Clear();
         }
 
         /// <summary>Session-content wipe - drops every drill-in, editor buffer and cached payload bound to the previous identity's community.</summary>
@@ -181,6 +182,8 @@ internal static partial class SyncshellCommunityView
         /// <summary>Lightbox state - the list the viewer scrolls; null when closed.</summary>
         public List<SyncshellGalleryImageDto>? ViewerImages;
         public int ViewerIndex;
+        /// <summary>Image ids already reported as viewed this open - the server dedups again, this just saves repeat calls.</summary>
+        public readonly HashSet<long> ViewerViewsMarked = [];
         /// <summary>Lightbox edit drawer - open flag plus per-photo buffers seeded per image.</summary>
         public bool ViewerEditOpen;
         public long ViewerEditImgId = -1;
@@ -551,7 +554,8 @@ internal static partial class SyncshellCommunityView
         CommunityMemberHooks? members = null,
         Func<SyncshellGalleryImageDto, Task<SyncshellGalleryImageDto?>>? onLikeImage = null,
         Action? onPreviewToggle = null, bool previewActive = false,
-        CommunityTravelHooks? travel = null, CommunityAreaTravel? areaTravel = null)
+        CommunityTravelHooks? travel = null, CommunityAreaTravel? areaTravel = null,
+        Action<SyncshellGalleryImageDto>? onImageViewed = null)
     {
         var scale = SpheneUI.Scale;
         var profile = community.Profile;
@@ -770,7 +774,7 @@ internal static partial class SyncshellCommunityView
                     contentX, scrollY, onClose, onFold, foldCollapsed,
                     onPreviewToggle, previewActive, standalone: heroBleed.HasValue);
                 DrawCommunityViewerOverlay(community, profile, texturePrefix, scale,
-                    edit, page!, bleed!.Value, onViewerPopout, onLikeImage);
+                    edit, page!, bleed!.Value, onViewerPopout, onLikeImage, onImageViewed);
             };
         }
         return () => DrawChromeOverlay(heroBleed, onClose, onFold, foldCollapsed, scale,
@@ -2140,11 +2144,20 @@ internal static partial class SyncshellCommunityView
         SyncshellCommunityEdit? edit, CommunityPageState page,
         (Vector2 Min, Vector2 Size) bleed,
         Action<List<SyncshellGalleryImageDto>, int>? onViewerPopout,
-        Func<SyncshellGalleryImageDto, Task<SyncshellGalleryImageDto?>>? onLikeImage)
+        Func<SyncshellGalleryImageDto, Task<SyncshellGalleryImageDto?>>? onLikeImage,
+        Action<SyncshellGalleryImageDto>? onImageViewed = null)
     {
         if (page.ViewerImages is not { Count: > 0 } viewerImgs)
         {
             return;
+        }
+        if (onImageViewed != null && page.ViewerIndex >= 0 && page.ViewerIndex < viewerImgs.Count)
+        {
+            var shown = viewerImgs[page.ViewerIndex];
+            if (page.ViewerViewsMarked.Add(shown.Id))
+            {
+                onImageViewed(shown);
+            }
         }
         var viewerId = $"##community-viewer-{profile.GroupGID}";
         if (page.ViewerOpenT <= 0f)

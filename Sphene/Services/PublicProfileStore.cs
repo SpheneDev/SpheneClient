@@ -391,7 +391,16 @@ public sealed class PublicProfileStore
             _followOverrides[uid] = (following, ++_stamp);
             if (_profiles.TryGetValue(uid, out var e) && e.Dto != null)
             {
-                e.Dto = e.Dto with { Following = following };
+                // The caller's own edge moves the target's follower count by
+                // exactly one - bump it optimistically; a successful call
+                // invalidates and the refetch lands the authoritative number.
+                e.Dto = e.Dto with
+                {
+                    Following = following,
+                    FollowerCount = e.Dto.FollowerCount is { } fc
+                        ? Math.Max(0, fc + (following ? 1 : -1))
+                        : null
+                };
             }
             _results = MapRow(_results, uid,
                 r => r with { Following = following });

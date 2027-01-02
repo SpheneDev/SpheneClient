@@ -94,6 +94,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
     private readonly Sphene.UI.Chronicles.ChronicleComposer _chronicleComposer = new();
     private (string OwnerUid, long Id)? _openChronicle;
     private readonly HashSet<string> _chronicleViewsMarked = [];
+    /// <summary>"{viewerKey}:{imageId}" keys already reported as viewed this session - the server dedups again, this just saves repeat calls.</summary>
+    private readonly HashSet<string> _galleryViewsMarked = [];
     /// <summary>First-seen dedup for the people-row avatar debug line - keeps one entry per (uid, hash) per session.</summary>
     private readonly HashSet<string> _peopleAvatarLogged = new(StringComparer.Ordinal);
     private readonly PublicProfileService _publicProfiles;
@@ -1791,6 +1793,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         _openChronicle = null;
         _pendingFriendTab = null;
         _chronicleViewsMarked.Clear();
+        _galleryViewsMarked.Clear();
         _pendingEditEventId = null;
         _pendingEditOccurrence = null;
         _chatKeyWarnDismissed.Clear();
@@ -8237,6 +8240,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         SpheneUI.Profile.Hero(pair.UserData.PreferredName, friendSubtitle, profile,
             avatar, banner, friendTheme, accent, theme.AccentBlue,
             isNsfw: profile.IsNSFW,
+            drawStats: profile.FollowerCount is { } friendFollowers
+                ? _ => DrawFollowStats(friendFollowers, profile.FollowingCount ?? 0)
+                : null,
             presence: pair.IsMutuallyVisible || pair.IsOnline
                 ? SpheneUI.Palette.NetworkActive : (Vector4?)null,
             actions:
@@ -8581,7 +8587,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             target.Add(new SyncshellGalleryImageDto(img.Id, ownerKey, img.ImageBase64,
                 img.FileName, img.ContentType, img.Size, img.Caption, img.SortOrder,
                 img.CreatedAt, img.AlbumId, null, SyncshellGalleryImageStatus.Published,
-                img.LikeCount, img.LikedByMe, ImageMediaHash: img.ImageMediaHash));
+                img.LikeCount, img.LikedByMe, ImageMediaHash: img.ImageMediaHash,
+                ViewCount: img.ViewCount));
         }
     }
 
@@ -8604,6 +8611,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         try
         {
             var isOwnViewer = _profileViewerKey?.StartsWith("own:", StringComparison.Ordinal) == true;
+            EnsureProfileImageViewMarked(_profileViewerIndex, isOwnViewer);
             var keepOpen = SyncshellImageViewer.Draw(_profileViewerImages, _profileViewerIndex,
                 "hubprofile:", _profileViewerKey ?? string.Empty, closeOnBackdrop: true,
                 setIndex: i => _profileViewerIndex = i,
@@ -8680,6 +8688,60 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         return "My Gallery";
     }
 
+    /// <summary>
+    /// Reports the visible profile-gallery photo as viewed once per session -
+    /// own-gallery reads and the "pub:" preview of a non-member's photo both count for the owner, never for self.
+    /// </summary>
+    private void EnsureProfileImageViewMarked(int index, bool isOwnViewer)
+    {
+        if (isOwnViewer || index < 0 || index >= _profileViewerImages.Count)
+        {
+            return;
+        }
+        var img = _profileViewerImages[index];
+        if (!_galleryViewsMarked.Add($"{_profileViewerKey}:{img.Id}"))
+        {
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _apiController.UserMarkProfileGalleryImageViewed(
+                    new UserProfileGalleryImageRequestDto(
+                        new UserData(_apiController.UID), img.Id))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Failed to mark profile photo {Id} viewed", img.Id);
+            }
+        });
+    }
+
+    /// <summary>Fire-and-forget "seen" marker for a community photo - the uploader's own reads never count.</summary>
+    private void MarkCommunityImageViewed(GroupData groupData, SyncshellGalleryImageDto img)
+    {
+        if (img.Id <= 0
+            || string.Equals(img.UploadedByUid, _apiController.UID, StringComparison.Ordinal))
+        {
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _apiController.GroupMarkCommunityGalleryImageViewed(
+                    new SyncshellGalleryImageRequestDto(groupData, img.Id))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Failed to mark gallery image {Id} viewed", img.Id);
+            }
+        });
+    }
+
     /// <summary>Opens a feed thumbnail in the image-viewer popout; photo rows resolve their canonical gallery payload after opening.</summary>
     private void OpenFeedItemPhoto(SyncshellCommunityFeedItemDto item)
     {
@@ -8687,7 +8749,9 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             item.GroupGID ?? string.Empty, item.ThumbnailBase64, null, null, null,
             item.Title, 0, item.TimestampUtc, null, item.ActorUid,
             SyncshellGalleryImageStatus.Published,
-            ImageMediaHash: item.FullMediaHash ?? item.ThumbnailMediaHash);
+            LikeCount: item.LikeCount ?? 0, LikedByMe: item.LikedByMe,
+            ImageMediaHash: item.FullMediaHash ?? item.ThumbnailMediaHash,
+            ViewCount: item.ViewCount);
         Mediator.Publish(new OpenSyncshellImageViewerMessage(
             new List<SyncshellGalleryImageDto> { img }, 0,
             item.GroupGID ?? string.Empty, item.Title,
@@ -11120,7 +11184,8 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
                         NavigateTo(new HubLocation(SpheneHubPage.Friends, null, pair, SubPage: 0));
                     }
                 }),
-            onLikeImage: img => ToggleCommunityImageLike(group.Group, img));
+            onLikeImage: img => ToggleCommunityImageLike(group.Group, img),
+            onImageViewed: img => MarkCommunityImageViewed(group.Group, img));
 
         if (isAreaBound && CanLeave(group))
         {
@@ -11904,7 +11969,11 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         }
         SpheneUI.Profile.Hero(name, string.Empty, profile, avatar, banner,
             profile.ProfileTheme.Value, accent, theme.AccentBlue,
-            isNsfw: dto?.IsNsfw ?? false, actions: actions, host: heroHost);
+            isNsfw: dto?.IsNsfw ?? false,
+            drawStats: dto?.FollowerCount is { } pubFollowers
+                ? _ => DrawFollowStats(pubFollowers, dto.FollowingCount ?? 0)
+                : null,
+            actions: actions, host: heroHost);
 
         // Profile/Chat split - the tab strip mirrors the friend view's pattern.
         // Chat stays reachable on NSFW-gated profiles: contact is not content.

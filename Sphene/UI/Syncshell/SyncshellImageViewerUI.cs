@@ -25,6 +25,8 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
     /// <summary>Image ids whose full-content outcome is known - keeps the preview+spinner state alive only while a resolution is genuinely in flight.</summary>
     private readonly HashSet<long> _fullResolutionSettled = [];
     private readonly System.Threading.Lock _fullResolutionLock = new();
+    /// <summary>"{gid}:{imageId}" keys already reported as viewed this open - the server dedups again, this just saves repeat calls.</summary>
+    private readonly HashSet<string> _viewMarked = [];
     private List<SyncshellGalleryImageDto> _images = [];
     private int _index;
     private string _gid = string.Empty;
@@ -60,6 +62,7 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
                 _fullResolutionRequested.Clear();
                 _fullResolutionSettled.Clear();
             }
+            _viewMarked.Clear();
             _images = msg.Images;
             _index = msg.StartIndex;
             _gid = msg.GroupGid;
@@ -108,6 +111,7 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
         }
 
         EnsureFullImageResolution(_index);
+        EnsureImageViewMarked(_index);
         var keepOpen = SyncshellImageViewer.Draw(_images, _index, "viewer-popout:",
             _gid, closeOnBackdrop: false,
             setIndex: i => _index = i,
@@ -190,6 +194,65 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
     private bool IsResolvingFullImage(SyncshellGalleryImageDto img)
         => _resolveFullImages && !_fullResolutionSettled.Contains(img.Id);
 
+    /// <summary>
+    /// Reports the visible photo as viewed once per open - same gid routing as the like toggle;
+    /// the uploader's own reads and the own-profile surface never count.
+    /// </summary>
+    private void EnsureImageViewMarked(int index)
+    {
+        if (index < 0 || index >= _images.Count)
+        {
+            return;
+        }
+        var img = _images[index];
+        var key = $"{_gid}:{img.Id}";
+        if (!_viewMarked.Add(key))
+        {
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (IsProfileGalleryKey())
+                {
+                    if (IsOwnProfileKey())
+                    {
+                        return;
+                    }
+                    await _apiController.UserMarkProfileGalleryImageViewed(
+                        new UserProfileGalleryImageRequestDto(
+                            new UserData(_apiController.UID), img.Id))
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    if (string.Equals(img.UploadedByUid, _apiController.UID, StringComparison.Ordinal))
+                    {
+                        return;
+                    }
+                    await _apiController.GroupMarkCommunityGalleryImageViewed(
+                        new SyncshellGalleryImageRequestDto(new GroupData(_gid), img.Id))
+                        .ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Popout photo view mark failed gid={Gid} image={ImageId}",
+                    _gid, img.Id);
+            }
+        });
+    }
+
+    private bool IsProfileGalleryKey()
+        => string.IsNullOrEmpty(_gid)
+            || _gid.StartsWith("own:", StringComparison.Ordinal)
+            || _gid.StartsWith("friend:", StringComparison.Ordinal)
+            || _gid.StartsWith("pub:", StringComparison.Ordinal);
+
+    private bool IsOwnProfileKey()
+        => _gid.StartsWith("own:", StringComparison.Ordinal);
+
     private async Task ResolveFullImageAsync(int serial, string gid, long imageId, bool profilePhoto)
     {
         FullImageResolution resolution;
@@ -207,7 +270,7 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
                     profile.ContentType, profile.Size, profile.Caption, profile.SortOrder,
                     profile.CreatedAt, profile.AlbumId, null,
                     SyncshellGalleryImageStatus.Published, profile.LikeCount, profile.LikedByMe,
-                    ImageMediaHash: profile.ImageMediaHash);
+                    ImageMediaHash: profile.ImageMediaHash, ViewCount: profile.ViewCount);
             }
             else
             {
