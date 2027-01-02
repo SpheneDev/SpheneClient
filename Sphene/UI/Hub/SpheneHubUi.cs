@@ -8552,7 +8552,7 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
             target.Add(new SyncshellGalleryImageDto(img.Id, ownerKey, img.ImageBase64,
                 img.FileName, img.ContentType, img.Size, img.Caption, img.SortOrder,
                 img.CreatedAt, img.AlbumId, null, SyncshellGalleryImageStatus.Published,
-                img.LikeCount, img.LikedByMe));
+                img.LikeCount, img.LikedByMe, ImageMediaHash: img.ImageMediaHash));
         }
     }
 
@@ -9208,6 +9208,10 @@ internal sealed class SpheneHubUi : WindowMediatorSubscriberBase
         try
         {
             _galleryUploadPhase = "Uploading photo...";
+            // Media-store copy first, mirroring the avatar save path - the server
+            // stamps the content hash only once the bytes are fetchable.
+            await _communityMedia.UploadImageAsync(prepared.Bytes, prepared.ContentType,
+                CancellationToken.None).ConfigureAwait(false);
             var me = new UserData(_apiController.UID);
             var result = await _apiController.UserUpsertProfileGalleryImage(
                 new UserProfileGalleryImageUpdateDto(me, 0, prepared.Base64,

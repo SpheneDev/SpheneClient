@@ -167,6 +167,13 @@ public partial class ApiController
         return await _spheneHub!.InvokeAsync<UserProfileGalleryImageLikeResultDto?>(nameof(UserToggleProfileGalleryImageLike), dto).ConfigureAwait(false);
     }
 
+    /// <summary>Single profile-photo read - the viewer upgrades a feed thumbnail to the canonical full payload on demand.</summary>
+    public async Task<UserProfileGalleryImageDto?> UserGetProfileGalleryImage(UserProfileGalleryImageRequestDto dto)
+    {
+        if (!IsConnected) return null;
+        return await _spheneHub!.InvokeAsync<UserProfileGalleryImageDto?>(nameof(UserGetProfileGalleryImage), dto).ConfigureAwait(false);
+    }
+
     public async Task<UserProfileBlogPostDto?> UserUpsertProfileBlogPost(UserProfileBlogPostUpdateDto dto)
     {
         if (!IsConnected) return null;

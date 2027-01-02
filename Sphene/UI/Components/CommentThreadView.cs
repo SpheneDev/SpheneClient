@@ -46,6 +46,8 @@ public sealed class CommentThreadView
         public int Generation;
         public long RetryAt;
         public bool Loaded, Loading;
+        /// <summary>Tick of the last applied load/refresh - the soft-revalidation clock for warm threads.</summary>
+        public long LoadedAtTicks;
         public List<CommunityCommentDto> Roots = [];
         public readonly Dictionary<long, List<CommunityCommentDto>> Replies = [];
         public readonly HashSet<long> Expanded = [];
@@ -102,6 +104,10 @@ public sealed class CommentThreadView
 
     /// <summary>Replies rendered inline before the "Show N more" affordance - matches the server's 3-per-root preview slice.</summary>
     private const int PreviewReplyLimit = 3;
+
+    /// <summary>Warm-thread revalidation window - pushes miss readers the hub does not track, so a visible thread softly
+    /// refetches on the same 60s window the feeds use when it is (still) being viewed.</summary>
+    private const long ThreadRevalidationMs = 60_000;
 
     /// <summary>Author avatar edge size - thread rail and reply indent derive from it so the rail passes through the avatar column's center.</summary>
     private const float AuthorAvatarSize = 28f;
@@ -196,6 +202,7 @@ public sealed class CommentThreadView
                 if (kv.Value.Count > PreviewReplyLimit) st.Expanded.Add(kv.Key);
             }
             st.NextCursor = null;
+            st.LoadedAtTicks = Environment.TickCount64;
         }
     }
 #endif
@@ -277,12 +284,20 @@ public sealed class CommentThreadView
                             {
                                 captured.Replies[kv.Key] = kv.Value;
                             }
+                            captured.LoadedAtTicks = Environment.TickCount64;
                         }
                         captured.Loaded = page != null;
                         if (page == null) captured.RetryAt = Environment.TickCount64 + 5000;
                         captured.Loading = false;
                     }
                 });
+            }
+            // Pushes miss readers the hub does not track - a warm thread softly
+            // revalidates while it stays on screen instead of going stale.
+            if (st.Loaded && !st.Refreshing && !st.RefreshPending
+                && Environment.TickCount64 - st.LoadedAtTicks >= ThreadRevalidationMs)
+            {
+                st.RefreshPending = true;
             }
             if (st.RefreshPending && !st.Refreshing && !st.Loading
                 && ops.LoadRoots != null)
@@ -1109,6 +1124,7 @@ public sealed class CommentThreadView
                 {
                     st.Replies[kv.Key] = kv.Value;
                 }
+                st.LoadedAtTicks = Environment.TickCount64;
                 st.Refreshing = false;
             }
         });

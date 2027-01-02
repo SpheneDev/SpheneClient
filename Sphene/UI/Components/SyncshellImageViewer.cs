@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.Textures.TextureWraps;
 using ImGui = Dalamud.Bindings.ImGui.ImGui;
 using Sphene.API.Dto.Group;
 using Sphene.UI.Design;
@@ -28,7 +29,8 @@ internal static class SyncshellImageViewer
         float openT = 1f, Action<int>? onLike = null,
         bool editOpen = false, Action? onEditToggle = null,
         Action<SyncshellGalleryImageDto, Vector2, float>? drawEditor = null,
-        float? editHeight = null)
+        float? editHeight = null,
+        Func<SyncshellGalleryImageDto, bool>? isResolvingFullImage = null)
     {
         if (images.Count == 0)
         {
@@ -60,9 +62,27 @@ internal static class SyncshellImageViewer
         var imgMin = center + (areaMin - center) * grow + new Vector2(0f, drift);
         var imgMax = center + (areaMax - center) * grow + new Vector2(0f, drift);
 
-        var wrap = SpheneUI.Media.Texture($"{texturePrefix}gallery:{gid}:{img.Id}:"
-                + SyncshellCommunityView.MediaVersion(img.ImageMediaHash, img.ImageBase64),
-            SyncshellCommunityView.ResolveBytes(img.ImageMediaHash, img.ImageBase64));
+        // Feed rows ship a thumbnail in ImageBase64 while the full payload resolves
+        // separately - a resolving image never falls back to its own thumb under the
+        // full key (a failed CDN fetch would cache the 256px blob as "full").
+        var resolving = isResolvingFullImage?.Invoke(img) == true;
+        // A resolving image without a media hash has no full source yet - the hub upgrade swaps the DTO in,
+        // so a lazy resolve against "no source" would only spin the 5s retry while the hub call is in flight.
+        var wrap = resolving && img.ImageMediaHash == null
+            ? null
+            : SpheneUI.Media.Texture($"{texturePrefix}gallery:{gid}:{img.Id}:"
+                    + SyncshellCommunityView.MediaVersion(img.ImageMediaHash, img.ImageBase64),
+                SyncshellCommunityView.ResolveBytes(img.ImageMediaHash,
+                    resolving ? null : img.ImageBase64));
+        IDalamudTextureWrap? preview = null;
+        if (resolving && !string.IsNullOrEmpty(img.ImageBase64))
+        {
+            preview = SpheneUI.Media.Texture($"{texturePrefix}gallery-preview:{gid}:{img.Id}:"
+                    + SyncshellCommunityView.MediaVersion(null, img.ImageBase64),
+                SyncshellCommunityView.ResolveBlurredPreviewBytes(img.ImageBase64));
+        }
+        var hero = wrap ?? preview;
+        var loading = wrap == null && (resolving || img.ImageMediaHash != null || img.ImageBase64 != null);
         var winRounding = ImGui.GetStyle().WindowRounding;
 
         ImGui.PushClipRect(winMin, winMax, false);
@@ -73,16 +93,16 @@ internal static class SyncshellImageViewer
             // veil. The base stays translucent so the window blur still frosts through.
             dl.AddRectFilled(winMin, winMax, SpheneUI.ColorUtils.ToU32(
                 new Vector4(0f, 0f, 0f, 0.76f * ease)), winRounding);
-            if (wrap != null)
+            if (hero != null)
             {
                 var ambA = 0.5f * ease;
-                SpheneUI.Media.ImageInRect(dl, wrap, winMin, winMax, ImageFit.Cover,
+                SpheneUI.Media.ImageInRect(dl, hero, winMin, winMax, ImageFit.Cover,
                     tint: new Vector4(1f, 1f, 1f, ambA * 0.5f),
                     rounding: winRounding, zoom: 1.05f);
-                SpheneUI.Media.ImageInRect(dl, wrap, winMin, winMax, ImageFit.Cover,
+                SpheneUI.Media.ImageInRect(dl, hero, winMin, winMax, ImageFit.Cover,
                     tint: new Vector4(1f, 1f, 1f, ambA * 0.32f),
                     rounding: winRounding, zoom: 1.14f);
-                SpheneUI.Media.ImageInRect(dl, wrap, winMin, winMax, ImageFit.Cover,
+                SpheneUI.Media.ImageInRect(dl, hero, winMin, winMax, ImageFit.Cover,
                     tint: new Vector4(1f, 1f, 1f, ambA * 0.22f),
                     rounding: winRounding, zoom: 1.26f);
             }
@@ -112,11 +132,19 @@ internal static class SyncshellImageViewer
             ImGui.PopClipRect();
         }
 
-        if (wrap != null)
+        if (hero != null)
         {
             SpheneUI.Fx.SoftShadow(dl, imgMin, imgMax, 10f * scale, 1.4f * ease);
-            SpheneUI.Media.ImageInRect(dl, wrap, imgMin, imgMax, ImageFit.Fit,
-                tint: new Vector4(1f, 1f, 1f, ease), rounding: 10f * scale);
+            // The preview is a genuinely blurred copy of the thumbnail (pixel-level blur
+            // baked once into its own texture) - kept slightly dimmed so the swap to the
+            // full payload still reads as a sharpen.
+            SpheneUI.Media.ImageInRect(dl, hero, imgMin, imgMax, ImageFit.Fit,
+                tint: new Vector4(1f, 1f, 1f, ease * (wrap == null ? 0.82f : 1f)),
+                rounding: 10f * scale);
+        }
+        if (loading)
+        {
+            DrawLoadingChip(dl, (imgMin + imgMax) * 0.5f, scale, ease);
         }
 
         // ImGui hit order is first-submitted-wins: controls on the photo claim clicks before the swallow zone and backdrop.
@@ -300,6 +328,20 @@ internal static class SyncshellImageViewer
             dl.AddText(center - gs * 0.5f, SpheneUI.ColorUtils.ToU32(
                 enabled ? Vector4.One : new Vector4(1f, 1f, 1f, 0.35f)), g);
         }
+    }
+
+    /// <summary>Centered "resolving" affordance - a dark chip carrying the compact orbital mark while the full payload lands.</summary>
+    private static void DrawLoadingChip(ImDrawListPtr dl, Vector2 center, float scale, float alpha)
+    {
+        var half = 23f * scale;
+        var min = center - new Vector2(half, half);
+        var max = center + new Vector2(half, half);
+        dl.AddRectFilled(min, max, SpheneUI.ColorUtils.ToU32(
+            new Vector4(0f, 0f, 0f, 0.55f * alpha)), 12f * scale);
+        dl.AddRect(min, max, SpheneUI.ColorUtils.ToU32(
+            new Vector4(1f, 1f, 1f, 0.10f * alpha)), 12f * scale);
+        SpheneUI.Loading.Spinner(dl, center, 13f * scale,
+            SpheneLoadingTheme.Media, alpha);
     }
 
     /// <summary>Like heart · fills with the danger/rose tone when liked, pulses on hover.</summary>

@@ -42,6 +42,18 @@ internal static partial class SyncshellCommunityView
     };
 
     /// <summary>
+    /// Preview byte source for the viewer's pending state: a genuinely blurred copy of the shipped
+    /// thumbnail (pixel-level Gaussian, cached like any other texture) - the raw payload is the
+    /// fallback so a blur failure never leaves the frame empty.
+    /// </summary>
+    internal static Func<Task<byte[]?>> ResolveBlurredPreviewBytes(string? base64) => async () =>
+    {
+        var blurred = await Task.Run(() => Utils.MediaBlur.BlurBase64Image(base64))
+            .ConfigureAwait(false);
+        return blurred ?? (!string.IsNullOrEmpty(base64) ? Convert.FromBase64String(base64) : null);
+    };
+
+    /// <summary>
     /// Texture-cache key segment versioned by content and state: "p" while a hash payload downloads, "f" once the file lands;
     /// base64 gets a fingerprint. Versioned keys make manual Media.Evict unnecessary.
     /// </summary>

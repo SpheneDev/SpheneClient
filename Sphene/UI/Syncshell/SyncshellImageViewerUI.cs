@@ -2,6 +2,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Sphene.API.Data;
+using Sphene.API.Data.Enum;
 using Sphene.API.Dto.Group;
 using Sphene.API.Dto.User;
 using Sphene.Services;
@@ -21,6 +22,8 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
 {
     private readonly ApiController _apiController;
     private readonly HashSet<long> _fullResolutionRequested = [];
+    /// <summary>Image ids whose full-content outcome is known - keeps the preview+spinner state alive only while a resolution is genuinely in flight.</summary>
+    private readonly HashSet<long> _fullResolutionSettled = [];
     private readonly System.Threading.Lock _fullResolutionLock = new();
     private List<SyncshellGalleryImageDto> _images = [];
     private int _index;
@@ -55,6 +58,7 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
                 _fullResolutionPending = false;
                 _completedFullImageResolution = null;
                 _fullResolutionRequested.Clear();
+                _fullResolutionSettled.Clear();
             }
             _images = msg.Images;
             _index = msg.StartIndex;
@@ -108,7 +112,8 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
                 IsOpen = false;
             },
             onPopOut: null, standalone: true,
-            onLike: i => _ = ToggleImageLike(i));
+            onLike: i => _ = ToggleImageLike(i),
+            isResolvingFullImage: IsResolvingFullImage);
         if (!keepOpen)
         {
             _logger.LogDebug("[CommUi] viewer close via keepOpen (popout)");
@@ -131,9 +136,13 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
         {
             return;
         }
-        if (string.IsNullOrWhiteSpace(_gid)
-            || _gid.StartsWith("own:", StringComparison.Ordinal)
-            || _gid.StartsWith("friend:", StringComparison.Ordinal))
+        // Profile-gallery surfaces carry their own key prefixes and always ship
+        // full payloads - only a gid-less feed photo resolves through the hub.
+        var profilePhoto = string.IsNullOrWhiteSpace(_gid);
+        if (!profilePhoto
+            && (_gid.StartsWith("own:", StringComparison.Ordinal)
+                || _gid.StartsWith("friend:", StringComparison.Ordinal)
+                || _gid.StartsWith("pub:", StringComparison.Ordinal)))
         {
             return;
         }
@@ -166,17 +175,41 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
             _fullResolutionPending = true;
             serial = _openSerial;
         }
-        _ = ResolveFullImageAsync(serial, _gid, imageId);
+        _ = ResolveFullImageAsync(serial, _gid, imageId, profilePhoto);
     }
 
-    private async Task ResolveFullImageAsync(int serial, string gid, long imageId)
+    /// <summary>
+    /// True while the image still shows a thumbnail preview with the full content pending -
+    /// feed rows carry resolving state until the hub upgrade lands or hash-backed bytes arrive.
+    /// </summary>
+    private bool IsResolvingFullImage(SyncshellGalleryImageDto img)
+        => _resolveFullImages && !_fullResolutionSettled.Contains(img.Id);
+
+    private async Task ResolveFullImageAsync(int serial, string gid, long imageId, bool profilePhoto)
     {
         FullImageResolution resolution;
         try
         {
-            var image = await _apiController.GroupGetCommunityGalleryImage(
-                new SyncshellGalleryImageRequestDto(new GroupData(gid), imageId))
-                .ConfigureAwait(false);
+            SyncshellGalleryImageDto? image;
+            if (profilePhoto)
+            {
+                // Gid-less feed rows are profile-gallery photos - the owner is resolved server-side from the image id.
+                var profile = await _apiController.UserGetProfileGalleryImage(
+                    new UserProfileGalleryImageRequestDto(new UserData(_apiController.UID), imageId))
+                    .ConfigureAwait(false);
+                image = profile == null ? null : new SyncshellGalleryImageDto(
+                    profile.Id, string.Empty, profile.ImageBase64, profile.FileName,
+                    profile.ContentType, profile.Size, profile.Caption, profile.SortOrder,
+                    profile.CreatedAt, profile.AlbumId, null,
+                    SyncshellGalleryImageStatus.Published, profile.LikeCount, profile.LikedByMe,
+                    ImageMediaHash: profile.ImageMediaHash);
+            }
+            else
+            {
+                image = await _apiController.GroupGetCommunityGalleryImage(
+                    new SyncshellGalleryImageRequestDto(new GroupData(gid), imageId))
+                    .ConfigureAwait(false);
+            }
             resolution = new FullImageResolution(serial, gid, imageId, image, null);
         }
         catch (Exception ex)
@@ -216,12 +249,14 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
             _logger.LogDebug(resolution.Error,
                 "Popout full image resolve failed gid={Gid} image={ImageId}",
                 resolution.Gid, resolution.ImageId);
+            _fullResolutionSettled.Add(resolution.ImageId);
             return;
         }
         if (resolution.Image == null)
         {
             _logger.LogDebug("Popout full image unavailable gid={Gid} image={ImageId}",
                 resolution.Gid, resolution.ImageId);
+            _fullResolutionSettled.Add(resolution.ImageId);
             return;
         }
 
@@ -239,6 +274,7 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
             LikeCount = current.LikeCount
         };
         _images = upgraded;
+        _fullResolutionSettled.Add(resolution.ImageId);
         _logger.LogDebug("[CommUi] viewer full image resolved gid={Gid} image={ImageId}",
             resolution.Gid, resolution.ImageId);
     }
@@ -261,8 +297,10 @@ public sealed class SyncshellImageViewerUI : WindowMediatorSubscriberBase
         };
         try
         {
-            var isProfile = _gid.StartsWith("own:", StringComparison.Ordinal)
-                || _gid.StartsWith("friend:", StringComparison.Ordinal);
+            var isProfile = string.IsNullOrEmpty(_gid)
+                || _gid.StartsWith("own:", StringComparison.Ordinal)
+                || _gid.StartsWith("friend:", StringComparison.Ordinal)
+                || _gid.StartsWith("pub:", StringComparison.Ordinal);
             if (isProfile)
             {
                 var result = await _apiController.UserToggleProfileGalleryImageLike(

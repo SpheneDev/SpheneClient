@@ -19,6 +19,15 @@ public static partial class SpheneUI
         public static string FlavorLine(SpheneLoadingTheme theme, double elapsedSeconds, string? seed = null)
             => SpheneLoadingCopy.FlavorLine(theme, elapsedSeconds, seed);
 
+        /// <summary>Draws just the compact animated orbital mark - for in-content pending states that carry their own chip/chrome.</summary>
+        public static void Spinner(ImDrawListPtr drawList, Vector2 center, float radius,
+            SpheneLoadingTheme theme = SpheneLoadingTheme.Media, float opacity = 1f, Vector4? accent = null)
+        {
+            var spec = Spec(theme, accent);
+            DrawOrbitalMark(drawList, center, radius, spec.Accent, spec.Secondary,
+                (float)ImGui.GetTime(), opacity, compact: true);
+        }
+
         /// <summary>Draws a compact animated loading row with theme iconography and one witty flavor line.</summary>
         public static void Inline(SpheneLoadingTheme theme, string status, string? seed = null, Vector4? accent = null)
         {
