@@ -33,7 +33,8 @@ public sealed class SessionContentGate : DisposableMediatorSubscriberBase
 {
     private readonly record struct SessionIdentity(string ServerKey, string AccountKey)
     {
-        public bool IsBound => ServerKey.Length > 0 && AccountKey.Length > 0;
+        // default(SessionIdentity) leaves both keys null - Length would NRE on the first bind.
+        public bool IsBound => ServerKey is { Length: > 0 } && AccountKey is { Length: > 0 };
     }
 
     private readonly record struct WipeRegistration(string Name, Action Wipe);
@@ -89,10 +90,13 @@ public sealed class SessionContentGate : DisposableMediatorSubscriberBase
         {
             if (!identity.Equals(_identity))
             {
-                var hadServer = _identity.IsBound;
-                reason = hadServer && !string.Equals(identity.ServerKey, _identity.ServerKey, StringComparison.Ordinal)
-                    ? SessionWipeReason.ServerSwitch
-                    : SessionWipeReason.AccountSwitch;
+                var wasBound = _identity.IsBound;
+                // Unbound -> bound is a session start, not a switch - there is no
+                // older session content to wipe, so skip the wipe pipeline.
+                reason = !wasBound ? null
+                    : !string.Equals(identity.ServerKey, _identity.ServerKey, StringComparison.Ordinal)
+                        ? SessionWipeReason.ServerSwitch
+                        : SessionWipeReason.AccountSwitch;
                 _identity = identity;
                 _contentRoot = null;
                 _contextData = null;

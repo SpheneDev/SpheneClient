@@ -560,6 +560,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
                         return;
                     }
 
+                    await TeardownPartialConnectionAsync().ConfigureAwait(false);
                     ServerState = ServerState.Reconnecting;
                     Logger.LogInformation("Failed to establish connection, retrying");
 
@@ -583,6 +584,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
                     Logger.LogWarning(ex, "Exception on Connection");
                     _healthMonitor.RecordConnectionFailure(ex);
 
+                    await TeardownPartialConnectionAsync().ConfigureAwait(false);
+                    ServerState = ServerState.Reconnecting;
                     Logger.LogInformation("Failed to establish connection, retrying");
 
                     var delay = CalculateRetryDelay(_healthMonitor.ConsecutiveFailures);
@@ -1070,8 +1073,36 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase, IS
         return requireReconnect;
     }
 
+    /// <summary>
+    /// Tears down a half-open connection after a mid-connect failure (e.g. a crash during
+    /// session establishment after ServerState.Connected was already set). Without this the
+    /// retry loop leaves ServerState=Connected on a dead session - ConnectedMessage never
+    /// published, FilesCdnUri stays null and every ConnectedMessage subscriber stays stale.
+    /// </summary>
+    private async Task TeardownPartialConnectionAsync()
+    {
+        if (_spheneHub is null && !_hasPendingDisconnectGrace && ServerState is not ServerState.Connected)
+        {
+            return;
+        }
+        try
+        {
+            await StopConnectionAsync(ServerState.Disconnected).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Post-failure connection teardown threw - continuing retry anyway");
+        }
+    }
+
     private async Task StopConnectionAsync(ServerState state, bool useGrace = false)
     {
+        if (_spheneHub is null && !_hasPendingDisconnectGrace)
+        {
+            _connectionDto = null;
+            ServerState = state;
+            return;
+        }
         if (useGrace && _connectionDto != null)
         {
             _hasPendingDisconnectGrace = true;
